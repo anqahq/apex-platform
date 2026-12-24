@@ -13,6 +13,12 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 
 **Entry shape**
 ```
+## 2026-12-24 · mypy to zero (`mypy src/apex --ignore-missing-imports`)
+**Commit:** (this commit)
+**What:** 98 → 0 errors. Real bugs fixed: `repo.update(id, dict)` calls in `tool_service`, `knowledge_service` and the knowledge tool route (the repo takes `**kwargs`, so these raised `TypeError`); `Optional` results of `update()`/`get_agent()` used unchecked (404/ValueError/fallthrough now); `AgentVersionRepository | None` used unchecked; `FineTuningExportService` annotation name undefined; `min_items` → `min_length` in knowledge schemas; `blpop` takes a list of keys. Added the `pydantic.mypy` plugin (understands `Field(None, ...)` defaults). `RoleResponse.from_orm` renamed `from_role` (shadowed pydantic's). Remaining `type: ignore`s are commented: redis sync/async union typing, `Result.rowcount`, dict→model coercion by pydantic, `async with` on `ChatModel`, multimodal `ainvoke` content.
+**Why:** Make mypy enforceable in CI.
+**Alternatives rejected:** loosening mypy config (`disable_error_code`) — hides the real Optional bugs; adding `__aenter__` to conduit's `ChatModel` ABC — cross-package change out of this task's scope.
+
 ## 2026-12-24 · Fix drifted unit/integration tests; 422 handler serialises ValueError ctx
 **Commit:** (this commit)
 **What:** Tests: `enterprise`/`community` fixtures in `tests/integration/api/conftest.py` set the underlying `apex_license_key` (a validly signed key / empty) via `monkeypatch` instead of assigning the read-only `settings.is_enterprise`; an autouse fixture disposes the engine after every API integration test (covers tests that use `AsyncSessionLocal` directly); tests read `user.current_org_id`, create a real connection+model_ref before creating agents, seed real agents for `chat_events`, use `/knowledge/knowledge-bases`; `test_evaluation_judge.py`, `test_evaluation_service.py`, `test_vector_store_multi_kb.py` follow the current judge/service/store signatures. Code: the `RequestValidationError` handler in `apex/api/main.py` now encodes errors with `jsonable_encoder(custom_encoder={Exception: str})`, so validators raising `ValueError` give 422 instead of 500.

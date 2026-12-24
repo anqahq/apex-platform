@@ -134,8 +134,8 @@ class ChatEventRepository(BaseRepository[ChatEvent]):
             result = await self.session.execute(
                 delete(ChatEvent).where(ChatEvent.id.in_(subq))
             )
-            total += result.rowcount
-            if result.rowcount == 0:
+            total += result.rowcount  # type: ignore[attr-defined]
+            if result.rowcount == 0:  # type: ignore[attr-defined]
                 break
         return total
 

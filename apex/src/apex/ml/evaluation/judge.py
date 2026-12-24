@@ -216,7 +216,7 @@ async def run_judge(
         response = await model.chat(messages, opts)
     else:
         m = create_judge_model(config)
-        async with m:
+        async with m:  # type: ignore[attr-defined]
             response = await m.chat(messages, opts)
     content = response.extract_content()
     return _parse_judge_response(content)

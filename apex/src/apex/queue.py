@@ -18,7 +18,7 @@ async def enqueue_evaluation_run(redis: Redis, run_id: UUID) -> None:
     if redis is None:
         raise ValueError("Redis client is required to enqueue evaluation jobs")
     key = EVAL_QUEUE_KEY
-    await redis.rpush(key, str(run_id))
+    await redis.rpush(key, str(run_id))  # type: ignore[misc]
     logger.info("Enqueued evaluation run %s", run_id)
 
 
@@ -32,7 +32,7 @@ async def dequeue_evaluation_job(
     """
     if redis is None:
         return None
-    result = await redis.blpop(EVAL_QUEUE_KEY, timeout=timeout_seconds)
+    result = await redis.blpop([EVAL_QUEUE_KEY], timeout=timeout_seconds)  # type: ignore[misc]
     if result is None:
         return None
     # result is (key, value) e.g. (b'apex:evaluation:queue', b'...uuid...')
@@ -54,7 +54,7 @@ async def enqueue_webhook_delivery(redis: Redis, delivery_id: UUID) -> None:
     """Push a webhook delivery ID onto the queue. Worker processes it via BLPOP."""
     if redis is None:
         return
-    await redis.rpush(WEBHOOK_DELIVERY_QUEUE_KEY, str(delivery_id))
+    await redis.rpush(WEBHOOK_DELIVERY_QUEUE_KEY, str(delivery_id))  # type: ignore[misc]
     logger.debug("Enqueued webhook delivery %s", delivery_id)
 
 
@@ -65,7 +65,7 @@ async def dequeue_webhook_delivery(
     """Block until a delivery job is available or timeout. Returns delivery_id or None."""
     if redis is None:
         return None
-    result = await redis.blpop(WEBHOOK_DELIVERY_QUEUE_KEY, timeout=timeout_seconds)
+    result = await redis.blpop([WEBHOOK_DELIVERY_QUEUE_KEY], timeout=timeout_seconds)  # type: ignore[misc]
     if result is None:
         return None
     _, value = result

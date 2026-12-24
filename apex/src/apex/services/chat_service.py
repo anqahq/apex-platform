@@ -398,7 +398,7 @@ class ChatService:
                 )
                 user_content = self._build_user_content(user_message, attachments or [])
                 result = await agent_instance.ainvoke(
-                    user_content,
+                    user_content,  # type: ignore[arg-type]  # multimodal content blocks
                     initial_messages=initial_messages if initial_messages else None,
                 )
         except Exception as e:

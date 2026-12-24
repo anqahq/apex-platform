@@ -215,6 +215,8 @@ async def update_judge_config(
             )
     update_data = body.model_dump(exclude_unset=True)
     config = await judge_repo.update(config_id, **update_data)
+    if config is None:
+        raise HTTPException(status_code=404, detail="Judge config not found")
     return JudgeConfigResponse(
         id=config.id,
         name=config.name,
@@ -345,7 +347,7 @@ async def persist_conversation(
         redis,
         ttl_seconds=settings.conversation_state_ttl_seconds,
     )
-    state = await store.get(user_id, body.conversation_id)
+    state = await store.get(str(user_id), body.conversation_id)
     if not state:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -446,6 +448,7 @@ async def _resolve_judge_config_snapshot(
         return snapshot
 
     # Inline (required model_ref_id)
+    assert inline_judge_config is not None  # guaranteed by the checks above
     if inline_judge_config.model_ref_id is None:
         raise ValueError(
             "inline_judge_config must include model_ref_id; evaluation requires explicit judge model"
@@ -988,8 +991,8 @@ async def compare_suite_runs(
         ))
 
     scored_items = [i for i in items if i.baseline_avg_score is not None and i.new_avg_score is not None]
-    baseline_overall = round(sum(i.baseline_avg_score for i in scored_items) / len(scored_items), 2) if scored_items else None
-    new_overall = round(sum(i.new_avg_score for i in scored_items) / len(scored_items), 2) if scored_items else None
+    baseline_overall = round(sum(i.baseline_avg_score or 0.0 for i in scored_items) / len(scored_items), 2) if scored_items else None
+    new_overall = round(sum(i.new_avg_score or 0.0 for i in scored_items) / len(scored_items), 2) if scored_items else None
     overall_delta = round(new_overall - baseline_overall, 2) if new_overall is not None and baseline_overall is not None else None
 
     return SuiteCompareResponse(
@@ -1032,8 +1035,8 @@ async def get_weak_spots(
                 theme=c.theme,
                 items=[
                     WeakSpotItem(
-                        score_id=i.score_id,
-                        saved_conversation_id=i.saved_conversation_id,
+                        score_id=UUID(i.score_id),
+                        saved_conversation_id=UUID(i.saved_conversation_id),
                         label=i.label,
                         avg_score=i.avg_score,
                         preview_text=i.preview_text,

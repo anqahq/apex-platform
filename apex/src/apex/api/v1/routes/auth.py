@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from apex.api.v1.schemas.auth import (
+    OrganizationInfo,
     AcceptInviteRequest,
     InviteRequest,
     LoginRequest,
@@ -370,7 +371,7 @@ async def get_current_user_info(
     if not memberships:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User has no active organization memberships")
 
-    orgs = [{"id": str(org.id), "name": org.name, "role": member.role} for member, org in memberships]
+    orgs = [OrganizationInfo(id=str(org.id), name=org.name, role=member.role) for member, org in memberships]
     org_member, organization = memberships[0]
     if current_user.is_super_admin:
         permissions = ["*"]
@@ -567,7 +568,7 @@ async def saml_acs(
     relay_raw = post_data.get("RelayState", "")
 
     try:
-        verify_relay_state(relay_raw)
+        verify_relay_state(str(relay_raw))
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Invalid relay state: {exc}")
 
