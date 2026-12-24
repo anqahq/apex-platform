@@ -1,6 +1,6 @@
 """Agent configuration models."""
 
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 from uuid import UUID
 
 from sqlalchemy import Boolean, ForeignKey, JSON, String, Text
@@ -8,6 +8,11 @@ from sqlalchemy.dialects.postgresql import ARRAY, UUID as PostgresUUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from apex.models.base import BaseModel
+
+if TYPE_CHECKING:
+    from apex.models.model_ref import ModelRef
+    from apex.models.schedule import AgentSchedule
+    from apex.models.tool import AgentTool
 
 
 class Agent(BaseModel):

@@ -4,12 +4,10 @@ import logging
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from apex.api.dependencies import AgentSession, get_agent_session
 from apex.api.v1.routes.chat import get_chat_service
 from apex.api.v1.schemas.public import PublicChatRequest, PublicChatResponse
-from apex.core.database import get_db
 from apex.services.chat_service import ChatService
 
 logger = logging.getLogger(__name__)

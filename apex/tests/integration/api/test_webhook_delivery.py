@@ -10,7 +10,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from tests.integration.api.conftest import register_and_login
 
@@ -105,7 +104,7 @@ async def test_retry_poller_returns_due_deliveries(client: AsyncClient):
     webhook_id = uuid.UUID(create_resp.json()["id"])
 
     async with await _get_db_session() as session:
-        from apex.repositories.webhook_repository import WebhookRepository, WebhookDeliveryRepository
+        from apex.repositories.webhook_repository import WebhookDeliveryRepository
 
         delivery_repo = WebhookDeliveryRepository(session)
 

@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from apex.api.dependencies import get_current_principal, require_enterprise, require_permission
+from apex.api.dependencies import require_enterprise, require_permission
 from apex.core.database import get_db
 from apex.models.role import Role, RoleAssignment
 from apex.models.user import OrganizationMember
@@ -158,7 +158,7 @@ async def assign_role(
         select(OrganizationMember).where(
             OrganizationMember.user_id == user_id,
             OrganizationMember.organization_id == org_id,
-            OrganizationMember.is_active == True,
+            OrganizationMember.is_active.is_(True),
         )
     )
     if not result.scalar_one_or_none():

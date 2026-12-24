@@ -30,7 +30,6 @@ async def _seed_scored_conversation(client: AsyncClient, token: str) -> str:
     """Save a conversation and create a completed eval run with a score. Returns saved_conv id."""
     from apex.core.database import AsyncSessionLocal
     from apex.models.evaluation import EvaluationRun, EvaluationScore, SavedConversation
-    from sqlalchemy import select
 
     # Get org_id from token
     resp = await client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"})

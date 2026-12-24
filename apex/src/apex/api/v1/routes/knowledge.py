@@ -17,7 +17,6 @@ from fastapi import (
     status,
 )
 from sqlalchemy.ext.asyncio import AsyncSession
-from typing import Optional
 
 from apex.api.dependencies import get_current_principal
 from apex.core.audit_actions import Action
