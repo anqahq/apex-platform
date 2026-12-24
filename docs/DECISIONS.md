@@ -21,6 +21,24 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
+## 2026-12-25 · Contract tests for the chat journey (E2-T2)
+
+**What:** `apex/tests/integration/contracts/test_chat_contract.py` pins the chat journey over HTTP:
+response shape, usage fields, multi-turn history (via the conversation-state endpoint), one KB tool
+call followed by text, and rejection of missing/invalid tokens, cross-org and unknown agents. A
+`contracts/conftest.py` re-exports the API integration fixtures. A `MemoryConversationStateStore` is
+injected into `app.state` because the ASGI test client does not run the app lifespan.
+
+**Why:** E3 (runtime swap) needs a user-visible safety net. Assertions are on schema and status codes
+only; rejections accept the documented set of codes (401/403 unauthenticated, 400/403/404 cross-org)
+so a later move from 400 to 404 does not break the contract. History is asserted through the public
+state endpoint, not internals.
+
+**Alternatives rejected:** *Asserting exact status 400 for cross-org* (couples to the current
+ValueError mapping). *Real Redis for state* (the store contract is identical and CI Redis is not
+needed). *Moving fixtures to a top-level conftest* (out of scope; churns existing tests).
+
+
 ## 2026-12-24 · Close test-double gaps from E2-T1 review (E2-T7)
 
 **What:** `FakeEmbeddingService` now has `embedding_model` (a `FakeEmbeddingModel` with
