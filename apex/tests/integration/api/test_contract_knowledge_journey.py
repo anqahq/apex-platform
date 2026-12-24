@@ -25,6 +25,7 @@ TEXT_DOCS = [
     {"content": f"Quarterly report: {TEXT_PHRASE}.", "source": "south.txt"},
     {"content": "Quarterly report: the eastern region reported steady revenue growth.", "source": "east.txt"},
 ]
+OTHER_DOC = {"content": f"Archive memo: {TEXT_PHRASE}.", "source": "other-org.txt"}
 PDF_PHRASE = "quartz lighthouse manual"
 DOCX_PHRASE = "velvet orbit handbook"
 DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
@@ -103,8 +104,7 @@ async def _search(client: AsyncClient, base: str, headers: dict, query: str, k: 
     return resp.json()["results"]
 
 
-@pytest.mark.asyncio
-async def test_knowledge_journey(client: AsyncClient, pgvector_store):
+async def _journey(client: AsyncClient, pgvector_store, created: list) -> None:
     from apex.storage.pgvector_store import PgVectorStore
 
     assert isinstance(pgvector_store.store, PgVectorStore)
@@ -117,6 +117,25 @@ async def test_knowledge_journey(client: AsyncClient, pgvector_store):
     assert kb.status_code == 201, kb.text
     kb_id = kb.json()["id"]
     base = f"/api/v1/knowledge/knowledge-bases/{kb_id}"
+    created.append((base, headers))
+
+    # KB B lives in a second org and holds a chunk with the very same exact phrase.
+    token_b = await register_and_login(client, f"kj-b-{suffix}@test.example", "Test1234!", f"KJB-{suffix}")
+    headers_b = {"Authorization": f"Bearer {token_b}"}
+    kb_b = await client.post("/api/v1/knowledge/knowledge-bases", headers=headers_b, json={"name": "kj-kb-b"})
+    assert kb_b.status_code == 201, kb_b.text
+    kb_b_id = kb_b.json()["id"]
+    base_b = f"/api/v1/knowledge/knowledge-bases/{kb_b_id}"
+    created.append((base_b, headers_b))
+    up_b = await client.post(f"{base_b}/documents", headers=headers_b, json={"documents": [OTHER_DOC]})
+    assert up_b.status_code == 201, up_b.text
+    await _wait_ready(client, base_b, headers_b, expected=1)
+
+    def assert_no_kb_b(results: list[dict]) -> None:
+        for r in results:
+            assert r["metadata"].get("source") != OTHER_DOC["source"]
+            assert r["metadata"].get("knowledge_base_id", kb_id) == kb_id
+            assert "Archive memo" not in r["content"]
 
     up = await client.post(f"{base}/documents", headers=headers, json={"documents": TEXT_DOCS})
     assert up.status_code == 201, up.text
@@ -142,6 +161,7 @@ async def test_knowledge_journey(client: AsyncClient, pgvector_store):
     assert TEXT_PHRASE in ranked[0]["content"]
     assert ranked[0]["metadata"].get("source") == "south.txt"
     assert all(TEXT_PHRASE not in r["content"] for r in ranked[1:])
+    assert_no_kb_b(ranked)
 
     for phrase in (PDF_PHRASE, DOCX_PHRASE):
         results = await _search(client, base, headers, phrase)
@@ -155,6 +175,7 @@ async def test_knowledge_journey(client: AsyncClient, pgvector_store):
 
     after = await _search(client, base, headers, TEXT_PHRASE)
     assert {r["metadata"].get("source") for r in after} >= {"north.txt", "east.txt"}
+    assert_no_kb_b(after)
     for r in after:
         assert TEXT_PHRASE not in r["content"]
         assert r["metadata"].get("source") != "south.txt"
@@ -178,3 +199,24 @@ async def test_knowledge_journey(client: AsyncClient, pgvector_store):
     assert leftovers == []
     unfiltered = await pgvector_store.search_with_score(fake_embedding(TEXT_PHRASE), k=1000)
     assert all(d.metadata.get("knowledge_base_id") != kb_id for d, _ in unfiltered)
+
+    # KB B is untouched by KB A's deletion: its chunk is still returned by a search in KB B.
+    in_b = await _search(client, base_b, headers_b, TEXT_PHRASE)
+    assert in_b and TEXT_PHRASE in in_b[0]["content"]
+    assert in_b[0]["metadata"].get("source") == OTHER_DOC["source"]
+    assert all(r["metadata"].get("knowledge_base_id", kb_b_id) == kb_b_id for r in in_b)
+    in_b_store = await pgvector_store.search_with_score(
+        fake_embedding(TEXT_PHRASE), k=1000, knowledge_base_id=uuid.UUID(kb_b_id)
+    )
+    assert any(TEXT_PHRASE in d.content for d, _ in in_b_store)
+
+
+@pytest.mark.asyncio
+async def test_knowledge_journey(client: AsyncClient, pgvector_store):
+    created: list[tuple[str, dict]] = []
+    try:
+        await _journey(client, pgvector_store, created)
+    finally:
+        # Best-effort: remove KBs (and their vectors) even when an assertion failed midway.
+        for base, headers in reversed(created):
+            await client.delete(base, headers=headers)
