@@ -27,7 +27,7 @@ async def _register(client: AsyncClient, email: str, password: str = "Test1234!"
 # ── Built-in roles seeded on org creation ────────────────────────────────────
 
 @pytest.mark.asyncio
-async def test_builtin_roles_seeded_on_register(client: AsyncClient):
+async def test_builtin_roles_seeded_on_register(client: AsyncClient, enterprise):
     data = await _register(client, "rbac-seed@test.com")
     token = data["access_token"]
 
@@ -43,7 +43,7 @@ async def test_builtin_roles_seeded_on_register(client: AsyncClient):
 # ── System role protection ────────────────────────────────────────────────────
 
 @pytest.mark.asyncio
-async def test_system_role_cannot_be_deleted(client: AsyncClient):
+async def test_system_role_cannot_be_deleted(client: AsyncClient, enterprise):
     data = await _register(client, "rbac-sysrole@test.com")
     token = data["access_token"]
 
@@ -58,7 +58,7 @@ async def test_system_role_cannot_be_deleted(client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_system_role_cannot_be_patched(client: AsyncClient):
+async def test_system_role_cannot_be_patched(client: AsyncClient, enterprise):
     data = await _register(client, "rbac-syspatch@test.com")
     token = data["access_token"]
 
@@ -76,7 +76,7 @@ async def test_system_role_cannot_be_patched(client: AsyncClient):
 # ── Custom role creation ──────────────────────────────────────────────────────
 
 @pytest.mark.asyncio
-async def test_create_custom_role(client: AsyncClient):
+async def test_create_custom_role(client: AsyncClient, enterprise):
     data = await _register(client, "rbac-custom@test.com")
     token = data["access_token"]
 
@@ -95,7 +95,7 @@ async def test_create_custom_role(client: AsyncClient):
 # ── Org isolation ─────────────────────────────────────────────────────────────
 
 @pytest.mark.asyncio
-async def test_org_isolation(client: AsyncClient):
+async def test_org_isolation(client: AsyncClient, enterprise):
     data_a = await _register(client, "rbac-org-a@test.com", org_name="Org-A")
     data_b = await _register(client, "rbac-org-b@test.com", org_name="Org-B")
 

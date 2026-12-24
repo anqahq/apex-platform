@@ -74,7 +74,7 @@ async def test_knowledge_base_isolation(client: AsyncClient):
 
     # Org A creates a knowledge base
     resp = await client.post(
-        "/api/v1/knowledge",
+        "/api/v1/knowledge/knowledge-bases",
         json={"name": f"Private KB {suffix}", "description": "Org A only"},
         headers=headers_a,
     )
@@ -82,14 +82,14 @@ async def test_knowledge_base_isolation(client: AsyncClient):
     kb_id = resp.json()["id"]
 
     # Org B cannot read it
-    resp = await client.get(f"/api/v1/knowledge/{kb_id}", headers=headers_b)
+    resp = await client.get(f"/api/v1/knowledge/knowledge-bases/{kb_id}", headers=headers_b)
     assert resp.status_code == 404
 
     # Org B cannot delete it
-    resp = await client.delete(f"/api/v1/knowledge/{kb_id}", headers=headers_b)
+    resp = await client.delete(f"/api/v1/knowledge/knowledge-bases/{kb_id}", headers=headers_b)
     assert resp.status_code == 404
 
     # Org A can still access its own KB
-    resp = await client.get(f"/api/v1/knowledge/{kb_id}", headers=headers_a)
+    resp = await client.get(f"/api/v1/knowledge/knowledge-bases/{kb_id}", headers=headers_a)
     assert resp.status_code == 200
     assert resp.json()["id"] == kb_id

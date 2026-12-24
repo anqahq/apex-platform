@@ -34,7 +34,7 @@ async def _seed_scored_conversation(client: AsyncClient, token: str) -> str:
     # Get org_id from token
     resp = await client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"})
     assert resp.status_code == 200
-    org_id = resp.json()["organization_id"]
+    org_id = resp.json()["current_org_id"]
 
     async with AsyncSessionLocal() as db:
         conv = SavedConversation(
@@ -73,9 +73,7 @@ async def _seed_scored_conversation(client: AsyncClient, token: str) -> str:
 
 
 @pytest.mark.asyncio
-async def test_export_403_in_community_edition(client: AsyncClient, monkeypatch):
-    from apex.core import config
-    monkeypatch.setattr(config.settings, "is_enterprise", False)
+async def test_export_403_in_community_edition(client: AsyncClient, community):
     token = await _register_and_login(client, f"ft_ce_{uuid.uuid4().hex[:6]}@test.com", f"CE-{uuid.uuid4().hex[:4]}")
     resp = await client.post(
         "/api/v1/evaluation/export",
@@ -86,9 +84,7 @@ async def test_export_403_in_community_edition(client: AsyncClient, monkeypatch)
 
 
 @pytest.mark.asyncio
-async def test_export_jsonl_for_seeded_scored_conversations(client: AsyncClient, monkeypatch):
-    from apex.core import config
-    monkeypatch.setattr(config.settings, "is_enterprise", True)
+async def test_export_jsonl_for_seeded_scored_conversations(client: AsyncClient, enterprise):
     token = await _register_and_login(client, f"ft_jsonl_{uuid.uuid4().hex[:6]}@test.com", f"FT-{uuid.uuid4().hex[:4]}")
     await _seed_scored_conversation(client, token)
     resp = await client.post(
@@ -103,9 +99,7 @@ async def test_export_jsonl_for_seeded_scored_conversations(client: AsyncClient,
 
 
 @pytest.mark.asyncio
-async def test_export_sets_content_disposition_attachment(client: AsyncClient, monkeypatch):
-    from apex.core import config
-    monkeypatch.setattr(config.settings, "is_enterprise", True)
+async def test_export_sets_content_disposition_attachment(client: AsyncClient, enterprise):
     token = await _register_and_login(client, f"ft_cd_{uuid.uuid4().hex[:6]}@test.com", f"FT2-{uuid.uuid4().hex[:4]}")
     resp = await client.post(
         "/api/v1/evaluation/export",
@@ -119,9 +113,7 @@ async def test_export_sets_content_disposition_attachment(client: AsyncClient, m
 
 
 @pytest.mark.asyncio
-async def test_export_min_human_score_filter(client: AsyncClient, monkeypatch):
-    from apex.core import config
-    monkeypatch.setattr(config.settings, "is_enterprise", True)
+async def test_export_min_human_score_filter(client: AsyncClient, enterprise):
     token = await _register_and_login(client, f"ft_hs_{uuid.uuid4().hex[:6]}@test.com", f"FT3-{uuid.uuid4().hex[:4]}")
     await _seed_scored_conversation(client, token)
     # high floor — seed conv has human_score=4.5, so floor=5.0 should exclude it
@@ -135,9 +127,7 @@ async def test_export_min_human_score_filter(client: AsyncClient, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_export_org_isolation(client: AsyncClient, monkeypatch):
-    from apex.core import config
-    monkeypatch.setattr(config.settings, "is_enterprise", True)
+async def test_export_org_isolation(client: AsyncClient, enterprise):
     token_a = await _register_and_login(client, f"ft_oa_{uuid.uuid4().hex[:6]}@test.com", f"OrgA-{uuid.uuid4().hex[:4]}")
     token_b = await _register_and_login(client, f"ft_ob_{uuid.uuid4().hex[:6]}@test.com", f"OrgB-{uuid.uuid4().hex[:4]}")
     await _seed_scored_conversation(client, token_a)
