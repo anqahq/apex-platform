@@ -13,7 +13,6 @@ from unittest.mock import patch
 import fakeredis.aioredis as fakeredis
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import text
 
 pytestmark = pytest.mark.skipif(
     not os.getenv("DATABASE_URL"),
@@ -128,7 +127,7 @@ async def test_worker_deletes_old_chat_events_keeps_new():
     """Worker deletes ChatEvents older than cutoff; newer rows survive."""
     from apex.core.database import AsyncSessionLocal
     from apex.models.chat_event import ChatEvent
-    from apex.models.user import Organization, User
+    from apex.models.user import Organization
     from apex.retention_worker import run_once
     from apex.repositories.retention_repository import RetentionPolicyRepository
 

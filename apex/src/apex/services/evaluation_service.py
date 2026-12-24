@@ -10,7 +10,7 @@ from uuid import UUID
 
 from apex.ml.evaluation.judge import JudgeConfig, JudgeResult, TurnInput, create_judge_model, run_judge
 from apex.ml.evaluation.turn_resolver import messages_to_full_transcript, messages_to_turn_input
-from apex.models.evaluation import EvaluationRun, EvaluationScore
+from apex.models.evaluation import EvaluationRun
 from apex.repositories.evaluation_repository import (
     EvaluationRunRepository,
     EvaluationScoreRepository,

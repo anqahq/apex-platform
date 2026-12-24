@@ -1,6 +1,6 @@
 """Model reference models."""
 
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 from uuid import UUID
 
 from sqlalchemy import ForeignKey, JSON, String
@@ -8,6 +8,10 @@ from sqlalchemy.dialects.postgresql import UUID as PostgresUUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from apex.models.base import BaseModel
+
+if TYPE_CHECKING:
+    from apex.models.agent import Agent
+    from apex.models.connection import Connection
 
 
 class ModelRef(BaseModel):

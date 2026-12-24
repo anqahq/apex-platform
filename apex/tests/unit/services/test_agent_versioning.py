@@ -135,7 +135,6 @@ async def test_restore_snapshots_current_then_applies_target():
 @pytest.mark.asyncio
 async def test_restore_resyncs_tools():
     tool_id_1 = str(uuid4())
-    tool_id_2 = str(uuid4())
 
     at1 = MagicMock()
     at1.id = uuid4()

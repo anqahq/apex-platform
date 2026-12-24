@@ -1,6 +1,6 @@
 """Knowledge base and document models."""
 
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 from uuid import UUID
 
 from sqlalchemy import JSON, ForeignKey, String, Text
@@ -8,6 +8,9 @@ from sqlalchemy.dialects.postgresql import UUID as PostgresUUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from apex.models.base import BaseModel
+
+if TYPE_CHECKING:
+    from apex.models.tool import Tool
 
 
 class KnowledgeBase(BaseModel):

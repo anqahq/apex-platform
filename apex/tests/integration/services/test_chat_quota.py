@@ -1,6 +1,6 @@
 """Integration tests for quota enforcement in chat_service."""
 
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
 import pytest

@@ -1,7 +1,6 @@
 """Service for creating and managing RAG tools."""
 
 import logging
-from typing import Optional
 from uuid import UUID
 
 from conduit.rag import RAGChain, VectorRetriever

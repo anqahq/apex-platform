@@ -35,6 +35,12 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 **Alternatives rejected:** bolting a `DialogTrigger` onto the hand-rolled Dialog (would need to render children while closed); changing the `quotaApi`/`retentionApi`/`auditLogsApi` helpers to return `.data` (touches every caller).
 
 
+## 2026-12-24 · Lint to zero under ruff's default rules; rule set not widened
+**Commit:** (this commit)
+**What:** `ruff check` is clean (122 → 0) with `E4,E7,E9,F`. `--fix` removed unused imports; `== True` SQL filters became `.is_(True)`; string-annotation names in models and `knowledge_service` are imported under `TYPE_CHECKING`; unused locals dropped; `_UNSET` moved below imports in `agent_service`. `main.py` and the three worker entry points get a per-file `E402` ignore, and `psycopg2` in `migrations/env.py` has `noqa: F401` (availability probe).
+**Why:** `backend-lint` must pass so lint can be a required check. The E402 files call `load_dotenv()` before importing modules that read settings at import time, so reordering would change behaviour. `.is_(True)` is the SQLAlchemy-idiomatic form and keeps the explicit `IS true` semantics (bare column truthiness would be a different SQL expression style).
+**Alternatives rejected:** widening to `I`, `B`, `UP` now — 1137 errors under a broad set, mostly churn (import sorting) that would bury review of real fixes; left for a separate task. Blanket `--unsafe-fixes` — it rewrites SQL comparisons and drops assignments with side effects.
+
 ## 2026-12-24 · CPU-only torch
 **Commit:** see git log
 **What:** `torch` is pinned to 2.7.1 from the PyTorch CPU index

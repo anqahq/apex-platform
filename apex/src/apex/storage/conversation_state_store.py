@@ -10,7 +10,6 @@ from redis.asyncio import Redis
 
 from apex.storage.conversation_state import (
     ConversationState,
-    ConversationStateMetadata,
     state_key,
     principal_pattern,
 )

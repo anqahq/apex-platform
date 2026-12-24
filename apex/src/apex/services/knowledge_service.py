@@ -2,7 +2,7 @@
 
 import logging
 import re
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 from uuid import UUID
 
 from conduit.rag import Document as ConduitDocument
@@ -14,6 +14,10 @@ from apex.repositories.knowledge_repository import (
     KnowledgeBaseRepository,
 )
 from apex.storage.vector_store import ApexVectorStore
+
+if TYPE_CHECKING:
+    from apex.models.knowledge import Document
+    from apex.models.knowledge import KnowledgeBase
 
 logger = logging.getLogger(__name__)
 

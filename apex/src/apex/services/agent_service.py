@@ -4,8 +4,6 @@ import logging
 from typing import Optional
 from uuid import UUID
 
-_UNSET = object()
-
 from apex.models.agent import Agent
 from apex.repositories.agent_repository import AgentRepository
 from apex.repositories.agent_version_repository import AgentVersionRepository
@@ -13,6 +11,8 @@ from apex.repositories.model_ref_repository import ModelRefRepository
 from apex.repositories.tool_repository import AgentToolRepository, ToolRepository
 
 logger = logging.getLogger(__name__)
+
+_UNSET = object()
 
 
 class AgentService:

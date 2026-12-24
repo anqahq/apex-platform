@@ -86,7 +86,7 @@ def run_migrations_online() -> None:
     
     # Import psycopg2 exceptions if available (for sync migrations)
     try:
-        import psycopg2
+        import psycopg2  # noqa: F401
         from psycopg2 import OperationalError as Psycopg2OperationalError
         from psycopg2 import errors as psycopg2_errors
         # Combine exception types that might be raised
