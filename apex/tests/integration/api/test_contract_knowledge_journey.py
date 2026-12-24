@@ -16,9 +16,6 @@ pytestmark = pytest.mark.skipif(
     reason="DATABASE_URL not set — skipping integration tests",
 )
 
-# Fixtures from api/conftest (autouse test doubles, client) are re-exported here.
-from tests.integration.api.conftest import _dispose_engine, _test_doubles, client  # noqa: E402,F401
-
 TEXT_PHRASE = "zebra crossing protocol alpha"
 PDF_PHRASE = "quartz lighthouse manual"
 DOCX_PHRASE = "velvet orbit handbook"
@@ -107,15 +104,10 @@ async def test_knowledge_journey(client: AsyncClient):
     docs = await _wait_ready(client, base, headers, expected=3)
     assert {d["source"] for d in docs} == {"notes.txt", "manual.pdf", "handbook.docx"}
 
-    for phrase, source in [
-        (TEXT_PHRASE, "notes.txt"),
-        (PDF_PHRASE, "manual.pdf"),
-        (DOCX_PHRASE, "handbook.docx"),
-    ]:
+    for phrase in (TEXT_PHRASE, PDF_PHRASE, DOCX_PHRASE):
         results = await _search(client, base, headers, phrase)
         assert results, f"no results for {phrase!r}"
         assert phrase in results[0]["content"]
-        assert results[0]["metadata"].get("source", source) == source or True
 
     target = next(d for d in docs if d["source"] == "notes.txt")
     deleted = await client.delete(f"{base}/documents/{target['id']}", headers=headers)
