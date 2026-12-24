@@ -6,6 +6,7 @@ import os
 import uuid
 
 import pytest
+import pytest_asyncio
 from docx import Document
 from httpx import AsyncClient
 
@@ -16,10 +17,39 @@ pytestmark = pytest.mark.skipif(
     reason="DATABASE_URL not set — skipping integration tests",
 )
 
-TEXT_PHRASE = "zebra crossing protocol alpha"
+# Text documents deliberately share most of their words so ranking is not trivially decided
+# by disjoint vocabularies; only TEXT_PHRASE (the southern one) occurs in exactly one document.
+TEXT_PHRASE = "the southern region reported falling revenue"
+TEXT_DOCS = [
+    {"content": "Quarterly report: the northern region reported steady revenue growth.", "source": "north.txt"},
+    {"content": f"Quarterly report: {TEXT_PHRASE}.", "source": "south.txt"},
+    {"content": "Quarterly report: the eastern region reported steady revenue growth.", "source": "east.txt"},
+]
 PDF_PHRASE = "quartz lighthouse manual"
 DOCX_PHRASE = "velvet orbit handbook"
 DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+
+@pytest_asyncio.fixture
+async def pgvector_store(monkeypatch):
+    """Explicit pgvector store shared by the ingestion task and the search route, whatever
+    VECTOR_STORE_TYPE says, so this journey always exercises PgVectorStore."""
+    from apex.api import providers
+    from apex.core.config import settings
+    from apex.services import document_ingestion_tasks
+    from apex.storage.pgvector_store import PgVectorStore
+    from apex.storage.vector_store import ApexVectorStore
+
+    backend = PgVectorStore(
+        settings.database_url,
+        table_name=settings.vector_embeddings_table,
+        embedding_dimension=settings.embedding_dimension,
+    )
+    store = ApexVectorStore(backend)
+    monkeypatch.setattr(providers, "_vector_store", store)
+    monkeypatch.setattr(document_ingestion_tasks, "create_vector_store", lambda: store)
+    yield store
+    await backend.close()
 
 
 def make_pdf(text: str) -> bytes:
@@ -74,7 +104,11 @@ async def _search(client: AsyncClient, base: str, headers: dict, query: str, k: 
 
 
 @pytest.mark.asyncio
-async def test_knowledge_journey(client: AsyncClient):
+async def test_knowledge_journey(client: AsyncClient, pgvector_store):
+    from apex.storage.pgvector_store import PgVectorStore
+
+    assert isinstance(pgvector_store.store, PgVectorStore)
+
     suffix = uuid.uuid4().hex[:8]
     token = await register_and_login(client, f"kj-{suffix}@test.example", "Test1234!", f"KJ-{suffix}")
     headers = {"Authorization": f"Bearer {token}"}
@@ -84,11 +118,7 @@ async def test_knowledge_journey(client: AsyncClient):
     kb_id = kb.json()["id"]
     base = f"/api/v1/knowledge/knowledge-bases/{kb_id}"
 
-    up = await client.post(
-        f"{base}/documents",
-        headers=headers,
-        json={"documents": [{"content": f"Notes: {TEXT_PHRASE}.", "source": "notes.txt"}]},
-    )
+    up = await client.post(f"{base}/documents", headers=headers, json={"documents": TEXT_DOCS})
     assert up.status_code == 201, up.text
 
     files = await client.post(
@@ -101,22 +131,50 @@ async def test_knowledge_journey(client: AsyncClient):
     )
     assert files.status_code == 201, files.text
 
-    docs = await _wait_ready(client, base, headers, expected=3)
-    assert {d["source"] for d in docs} == {"notes.txt", "manual.pdf", "handbook.docx"}
+    docs = await _wait_ready(client, base, headers, expected=5)
+    assert {d["source"] for d in docs} == {
+        "north.txt", "south.txt", "east.txt", "manual.pdf", "handbook.docx"
+    }
 
-    for phrase in (TEXT_PHRASE, PDF_PHRASE, DOCX_PHRASE):
+    # The three text chunks share most words; the exact phrase is in exactly one of them.
+    ranked = await _search(client, base, headers, TEXT_PHRASE)
+    assert len(ranked) >= 3
+    assert TEXT_PHRASE in ranked[0]["content"]
+    assert ranked[0]["metadata"].get("source") == "south.txt"
+    assert all(TEXT_PHRASE not in r["content"] for r in ranked[1:])
+
+    for phrase in (PDF_PHRASE, DOCX_PHRASE):
         results = await _search(client, base, headers, phrase)
         assert results, f"no results for {phrase!r}"
         assert phrase in results[0]["content"]
 
-    target = next(d for d in docs if d["source"] == "notes.txt")
+    # Delete one document: others still come back, nothing from the deleted one does.
+    target = next(d for d in docs if d["source"] == "south.txt")
     deleted = await client.delete(f"{base}/documents/{target['id']}", headers=headers)
     assert deleted.status_code == 204, deleted.text
 
     after = await _search(client, base, headers, TEXT_PHRASE)
-    assert all(TEXT_PHRASE not in r["content"] for r in after)
+    assert {r["metadata"].get("source") for r in after} >= {"north.txt", "east.txt"}
+    for r in after:
+        assert TEXT_PHRASE not in r["content"]
+        assert r["metadata"].get("source") != "south.txt"
+        assert r["metadata"].get("document_id", "") != target["id"]
     remaining = await client.get(f"{base}/documents", headers=headers)
     assert target["id"] not in {d["id"] for d in remaining.json()}
 
+    # Delete the KB: API 404s, and its vectors are gone from the store itself.
     assert (await client.delete(base, headers=headers)).status_code == 204
     assert (await client.get(base, headers=headers)).status_code == 404
+    assert (await client.get(f"{base}/documents", headers=headers)).status_code == 404
+    assert (
+        await client.post(f"{base}/search", headers=headers, json={"query": TEXT_PHRASE, "k": 5})
+    ).status_code == 404
+
+    from apex.ml.rag.fake_embeddings import fake_embedding
+
+    leftovers = await pgvector_store.search_with_score(
+        fake_embedding(TEXT_PHRASE), k=1000, knowledge_base_id=uuid.UUID(kb_id)
+    )
+    assert leftovers == []
+    unfiltered = await pgvector_store.search_with_score(fake_embedding(TEXT_PHRASE), k=1000)
+    assert all(d.metadata.get("knowledge_base_id") != kb_id for d, _ in unfiltered)

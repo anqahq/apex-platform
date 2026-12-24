@@ -21,6 +21,14 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
+## 2026-12-25 · Knowledge contract test runs on pgvector (E2-T8)
+
+**What:** `test_contract_knowledge_journey.py` builds a `PgVectorStore` explicitly (fixture `pgvector_store`), shares it between the ingestion task and the search route, and asserts the type, so it no longer depends on `VECTOR_STORE_TYPE` (CI sets `memory`). Ranking uses three text docs sharing most words with the exact phrase in one; delete asserts remaining docs still return and none match the deleted content/source/id; KB delete asserts 404s and that the store (filtered and unfiltered) holds no vectors of that KB.
+
+**Why:** A contract test that never touches pgvector cannot protect E4 retrieval changes. It fails if the store drops the `knowledge_base_id` filter (the post-delete filtered search would return other KBs' rows from the shared DB, so `leftovers == []` fails once any other KB has vectors; the search is also not filtered by name, so a missing filter is only caught when the DB holds other data) or does not delete vectors (deleted chunk still returned by search; leftovers non-empty).
+
+**Alternatives rejected:** changing CI `VECTOR_STORE_TYPE` to `pgvector` (workflow files out of scope, would change all integration tests); optional CI diff: set `VECTOR_STORE_TYPE: pgvector` in `.github/workflows/backend.yml`.
+
 ## 2026-12-24 · Contract test: knowledge journey (E2-T3)
 
 **What:** `tests/integration/api/test_contract_knowledge_journey.py` drives the HTTP API end to end: create KB, upload text (JSON) plus a generated PDF and DOCX (multipart), wait for all chunks to be `ready`, exact-phrase search returns the matching chunk first, delete a document and search no longer returns it, delete the KB (404 afterwards).
