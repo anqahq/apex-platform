@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from apex.api.dependencies import get_current_principal
 from apex.core.database import get_db
 from apex.core.exceptions import NotFoundError
-from apex.ml.rag.embeddings import EmbeddingService, create_embedding_service_from_settings
+from apex.ml.rag.embeddings import EmbeddingServiceLike, create_embedding_service_from_settings
 from apex.models.knowledge import KnowledgeBase
 from apex.repositories.knowledge_repository import (
     DocumentRepository,
@@ -21,7 +21,7 @@ from apex.storage.vector_store import ApexVectorStore, create_vector_store
 
 # Fallback process-wide instances, used when app.state has none preloaded.
 _vector_store: ApexVectorStore | None = None
-_embedding_service: EmbeddingService | None = None
+_embedding_service: EmbeddingServiceLike | None = None
 
 
 def get_vector_store(request: Request) -> ApexVectorStore:
@@ -36,7 +36,7 @@ def get_vector_store(request: Request) -> ApexVectorStore:
     return _vector_store
 
 
-def get_embedding_service(request: Request) -> EmbeddingService:
+def get_embedding_service(request: Request) -> EmbeddingServiceLike:
     """Embedding service from app state, else a lazily created process-wide fallback."""
     preloaded = getattr(request.app.state, "embedding_service", None)
     if preloaded:
@@ -57,7 +57,7 @@ def get_knowledge_base_repository(
 def get_knowledge_service(
     db: AsyncSession = Depends(get_db),
     vector_store: ApexVectorStore = Depends(get_vector_store),
-    embedding_service: EmbeddingService = Depends(get_embedding_service),
+    embedding_service: EmbeddingServiceLike = Depends(get_embedding_service),
 ) -> KnowledgeService:
     return KnowledgeService(
         knowledge_base_repo=KnowledgeBaseRepository(db),

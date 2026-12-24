@@ -21,6 +21,22 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
+## 2026-12-24 · Close test-double gaps from E2-T1 review (E2-T7)
+
+**What:** `FakeEmbeddingService` now has `embedding_model` (a `FakeEmbeddingModel` with
+`embed_query`/`embed_texts`), so KB-tool and merged-KB RAG work under the fakes. The embedding
+factory returns an `EmbeddingServiceLike` Protocol, so the `type: ignore` is gone. The model
+factory's environment guard uses `environment if environment is not None else settings.environment`
+(`""` no longer falls back to the process setting). `mock` is no longer in `KEYLESS_PROVIDERS`;
+`ensure_provider_allowed` / `is_keyless_provider` reject it outside `test` with
+`Unsupported provider: mock` before key resolution (chat service, judge, factory).
+
+**Why:** the fake lacked a member real callers read (AttributeError at chat time); `or` made the
+guard depend on process state; `mock` failed late with an unrelated key error.
+
+**Alternatives rejected:** a plain string `embedding_model` on the fake (retrievers call
+`embed_query` on it); keeping `type: ignore` (hides the next missing member).
+
 ## E2-T4: evaluation-journey contract test; worker job handler extracted
 
 **What:** `tests/integration/api/test_evaluation_journey.py` pins judge config -> run over a saved
