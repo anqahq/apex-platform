@@ -21,6 +21,19 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
+## E2-T4: evaluation-journey contract test; worker job handler extracted
+
+**What:** `tests/integration/api/test_evaluation_journey.py` pins judge config -> run over a saved
+conversation -> job handler -> scores -> human review. The body of the worker loop moved verbatim
+into `apex.worker.process_evaluation_job(run_id, redis, session_factory)`; the loop just calls it.
+
+**Why:** The handler must be callable without a worker process or Redis queue. The test uses
+fakeredis for conversation state/enqueue and scripts the judge reply via the test-only mock model
+(the judge snapshot carries no ModelRef config, so the mock would otherwise return non-JSON).
+
+**Alternative rejected:** driving the real `run_worker_loop` with a live Redis (slow, needs shutdown
+signalling); changing the snapshot to carry ModelRef config (product change, out of scope).
+
 ## 2026-12-24 · Deterministic test doubles for LLM and embeddings (E2-T1)
 
 **What:** New `settings.environment` (default `development`) and `settings.embedding_provider`.
