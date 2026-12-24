@@ -1,5 +1,5 @@
 # Portal Frontend Development Dockerfile
-FROM node:18-alpine
+FROM node:26-alpine
 
 # Install dependencies
 RUN apk add --no-cache libc6-compat
