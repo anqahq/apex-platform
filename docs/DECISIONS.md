@@ -21,6 +21,21 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
+## 2026-12-24 · Permissions and audit on knowledge endpoints (E1-T5)
+
+**What:** Knowledge routes now use `require_permission`: `knowledge:view` for reads/search,
+`knowledge:create` for KB create, `knowledge:edit` for KB update, uploads and KB tool update,
+`knowledge:delete` for KB/document/bulk/tool deletes. Bulk delete writes one audit entry
+(new `Action.DOCUMENT_BULK_DELETED`, payload holds the ids); KB tool update/delete reuse
+`TOOL_UPDATED`/`TOOL_DELETED`.
+
+**Why:** No knowledge endpoint enforced roles, so any member could write; bulk delete and tool
+changes left no audit trail. Permission names are the ones already in `core/security.py`.
+
+**Alternatives rejected:** one audit entry per deleted document (noisy, N writes); a
+`knowledge:upload` permission (not defined by roles; uploads are edits); `require_scope`
+(API-key oriented, `require_permission` covers both caller kinds).
+
 ## 2026-12-24 — E1-T4: knowledge routes are thin; logic moves to `KnowledgeService`, uploads and domain errors
 
 **What:** `routes/knowledge.py` now only validates, calls one service method and maps the result.

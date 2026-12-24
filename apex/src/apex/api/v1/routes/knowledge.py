@@ -13,7 +13,7 @@ from fastapi import (
     status,
 )
 
-from apex.api.dependencies import get_current_principal
+from apex.api.dependencies import get_current_principal, require_permission
 from apex.api.providers import KnowledgeServiceDep, OwnedKnowledgeBase
 from apex.api.rate_limit import org_rate_limit
 from apex.api.v1.mappers import document_row_to_response, kb_to_response, tool_to_response
@@ -40,8 +40,13 @@ from apex.services.uploads import extract_documents
 
 router = APIRouter(prefix="/knowledge", tags=["knowledge"])
 
+_view = [Depends(require_permission("knowledge:view"))]
+_create = [Depends(require_permission("knowledge:create"))]
+_edit = [Depends(require_permission("knowledge:edit"))]
+_delete = [Depends(require_permission("knowledge:delete"))]
 
-@router.post("/knowledge-bases", response_model=KnowledgeBaseResponse, status_code=status.HTTP_201_CREATED)
+
+@router.post("/knowledge-bases", response_model=KnowledgeBaseResponse, status_code=status.HTTP_201_CREATED, dependencies=_create)
 async def create_knowledge_base(
     kb_data: KnowledgeBaseCreate,
     request: Request,
@@ -108,7 +113,7 @@ async def _ingest(
     )
 
 
-@router.get("/knowledge-bases", response_model=list[KnowledgeBaseResponse])
+@router.get("/knowledge-bases", response_model=list[KnowledgeBaseResponse], dependencies=_view)
 async def list_knowledge_bases(
     knowledge_service: KnowledgeServiceDep,
     user_data: dict = Depends(get_current_principal),
@@ -118,13 +123,13 @@ async def list_knowledge_bases(
     return [kb_to_response(kb) for kb in kbs]
 
 
-@router.get("/knowledge-bases/{kb_id}", response_model=KnowledgeBaseResponse)
+@router.get("/knowledge-bases/{kb_id}", response_model=KnowledgeBaseResponse, dependencies=_view)
 async def get_knowledge_base(kb: OwnedKnowledgeBase):
     """Get a knowledge base by ID."""
     return kb_to_response(kb)
 
 
-@router.put("/knowledge-bases/{kb_id}", response_model=KnowledgeBaseResponse)
+@router.put("/knowledge-bases/{kb_id}", response_model=KnowledgeBaseResponse, dependencies=_edit)
 async def update_knowledge_base(
     kb: OwnedKnowledgeBase,
     kb_data: KnowledgeBaseUpdate,
@@ -152,7 +157,7 @@ async def update_knowledge_base(
     return kb_to_response(updated_kb)
 
 
-@router.delete("/knowledge-bases/{kb_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/knowledge-bases/{kb_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=_delete)
 async def delete_knowledge_base(
     kb: OwnedKnowledgeBase,
     request: Request,
@@ -171,14 +176,14 @@ async def delete_knowledge_base(
     )
 
 
-@router.get("/knowledge-bases/{kb_id}/documents", response_model=list[DocumentResponse])
+@router.get("/knowledge-bases/{kb_id}/documents", response_model=list[DocumentResponse], dependencies=_view)
 async def list_documents(kb: OwnedKnowledgeBase, knowledge_service: KnowledgeServiceDep):
     """List all documents for a knowledge base."""
     documents = await knowledge_service.list_documents(kb.id)
     return [document_row_to_response(doc) for doc in documents]
 
 
-@router.post("/knowledge-bases/{kb_id}/search", response_model=KnowledgeSearchResponse)
+@router.post("/knowledge-bases/{kb_id}/search", response_model=KnowledgeSearchResponse, dependencies=_view)
 async def search_documents(
     kb: OwnedKnowledgeBase,
     search_request: KnowledgeSearchRequest,
@@ -195,7 +200,9 @@ async def search_documents(
 
 
 @router.delete(
-    "/knowledge-bases/{kb_id}/documents/{doc_id}", status_code=status.HTTP_204_NO_CONTENT
+    "/knowledge-bases/{kb_id}/documents/{doc_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=_delete,
 )
 async def delete_document(
     kb: OwnedKnowledgeBase,
@@ -220,20 +227,36 @@ async def delete_document(
 @router.post(
     "/knowledge-bases/{kb_id}/documents/bulk-delete",
     status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=_delete,
 )
 async def bulk_delete_documents(
     kb: OwnedKnowledgeBase,
     delete_request: BulkDeleteRequest,
+    request: Request,
     knowledge_service: KnowledgeServiceDep,
+    user_data: dict = Depends(get_current_principal),
+    audit: AuditLogger = Depends(get_audit_logger),
 ):
     """Bulk delete documents from a knowledge base."""
     await knowledge_service.delete_documents(kb.id, delete_request.document_ids)
+    await audit.log(
+        action=Action.DOCUMENT_BULK_DELETED,
+        resource_type="document",
+        resource_id=kb.id,
+        payload={
+            "knowledge_base_id": str(kb.id),
+            "document_ids": [str(i) for i in delete_request.document_ids],
+        },
+        principal=user_data,
+        request=request,
+    )
 
 
 @router.post(
     "/knowledge-bases/{kb_id}/documents",
     response_model=DocumentUploadResponse,
     status_code=status.HTTP_201_CREATED,
+    dependencies=_edit,
 )
 async def upload_documents(
     kb: OwnedKnowledgeBase,
@@ -268,7 +291,10 @@ async def upload_documents(
     "/knowledge-bases/{kb_id}/documents/upload-files",
     response_model=DocumentUploadResponse,
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(org_rate_limit(limit=20, window=60, prefix="doc_upload"))],
+    dependencies=[
+        Depends(require_permission("knowledge:edit")),
+        Depends(org_rate_limit(limit=20, window=60, prefix="doc_upload")),
+    ],
 )
 async def upload_files(
     kb: OwnedKnowledgeBase,
@@ -300,19 +326,22 @@ async def upload_files(
     )
 
 
-@router.get("/knowledge-bases/{kb_id}/tools", response_model=list[ToolResponse])
+@router.get("/knowledge-bases/{kb_id}/tools", response_model=list[ToolResponse], dependencies=_view)
 async def list_tools(kb: OwnedKnowledgeBase, knowledge_service: KnowledgeServiceDep):
     """List all tools for a knowledge base."""
     tools = await knowledge_service.list_tools(kb.id)
     return [tool_to_response(tool) for tool in tools]
 
 
-@router.put("/knowledge-bases/{kb_id}/tools/{tool_id}", response_model=ToolResponse)
+@router.put("/knowledge-bases/{kb_id}/tools/{tool_id}", response_model=ToolResponse, dependencies=_edit)
 async def update_tool(
     kb: OwnedKnowledgeBase,
     tool_id: UUID,
     tool_data: ToolUpdate,
+    request: Request,
     knowledge_service: KnowledgeServiceDep,
+    user_data: dict = Depends(get_current_principal),
+    audit: AuditLogger = Depends(get_audit_logger),
 ):
     """Update a tool for a knowledge base (config is merged)."""
     tool = await knowledge_service.update_tool(
@@ -322,14 +351,37 @@ async def update_tool(
         description=tool_data.description,
         config=tool_data.config,
     )
+    await audit.log(
+        action=Action.TOOL_UPDATED,
+        resource_type="tool",
+        resource_id=tool_id,
+        payload={"knowledge_base_id": str(kb.id), "after": {"name": tool.name}},
+        principal=user_data,
+        request=request,
+    )
     return tool_to_response(tool)
 
 
 @router.delete(
-    "/knowledge-bases/{kb_id}/tools/{tool_id}", status_code=status.HTTP_204_NO_CONTENT
+    "/knowledge-bases/{kb_id}/tools/{tool_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=_delete,
 )
 async def delete_tool(
-    kb: OwnedKnowledgeBase, tool_id: UUID, knowledge_service: KnowledgeServiceDep
+    kb: OwnedKnowledgeBase,
+    tool_id: UUID,
+    request: Request,
+    knowledge_service: KnowledgeServiceDep,
+    user_data: dict = Depends(get_current_principal),
+    audit: AuditLogger = Depends(get_audit_logger),
 ):
     """Delete a tool from a knowledge base."""
     await knowledge_service.delete_tool(kb.id, tool_id)
+    await audit.log(
+        action=Action.TOOL_DELETED,
+        resource_type="tool",
+        resource_id=tool_id,
+        payload={"knowledge_base_id": str(kb.id)},
+        principal=user_data,
+        request=request,
+    )
