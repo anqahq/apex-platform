@@ -7,10 +7,9 @@ from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from apex.api.dependencies import get_current_principal
-from apex.core.config import settings
 from apex.core.database import get_db
 from apex.core.exceptions import NotFoundError
-from apex.ml.rag.embeddings import EmbeddingService
+from apex.ml.rag.embeddings import EmbeddingService, create_embedding_service_from_settings
 from apex.models.knowledge import KnowledgeBase
 from apex.repositories.knowledge_repository import (
     DocumentRepository,
@@ -45,10 +44,7 @@ def get_embedding_service(request: Request) -> EmbeddingService:
 
     global _embedding_service
     if _embedding_service is None:
-        _embedding_service = EmbeddingService(
-            model_name=settings.embedding_model,
-            batch_size=settings.embedding_batch_size,
-        )
+        _embedding_service = create_embedding_service_from_settings()
     return _embedding_service
 
 

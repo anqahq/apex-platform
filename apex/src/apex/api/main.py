@@ -61,14 +61,11 @@ async def lifespan(app: FastAPI):
     print("Preloading embedding model...", flush=True)
     logger.info(f"Preloading embedding model: {settings.embedding_model}")
     try:
-        from apex.ml.rag.embeddings import EmbeddingService
+        from apex.ml.rag.embeddings import create_embedding_service_from_settings
         from apex.storage.vector_store import create_vector_store
         
         # Preload embedding service
-        embedding_service = EmbeddingService(
-            model_name=settings.embedding_model,
-            batch_size=settings.embedding_batch_size,
-        )
+        embedding_service = create_embedding_service_from_settings()
         # Warm up the model with a dummy embedding to ensure it's loaded
         await embedding_service.embed("warmup")
         
