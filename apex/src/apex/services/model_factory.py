@@ -16,6 +16,16 @@ from apex.core.config import settings
 TEST_ENVIRONMENT = "test"
 
 
+class ScriptedModel(MockModel):
+    """MockModel usable as an async context manager, like the real providers."""
+
+    async def __aenter__(self) -> "ScriptedModel":
+        return self
+
+    async def __aexit__(self, *exc: Any) -> None:
+        return None
+
+
 def _scripted_response(index: int, reply: str | dict[str, Any]) -> Response:
     """Build a Response from a scripted reply: plain text, or {"tool_call": {...}, "text": ...}."""
     usage = Usage(input_tokens=10, output_tokens=5, total_tokens=15)
@@ -35,10 +45,10 @@ def _scripted_response(index: int, reply: str | dict[str, Any]) -> Response:
     )
 
 
-def create_scripted_model(model_id: str, config: dict[str, Any] | None) -> MockModel:
+def create_scripted_model(model_id: str, config: dict[str, Any] | None) -> ScriptedModel:
     """Build a MockModel replaying config["replies"] in order (cycled)."""
     replies = (config or {}).get("replies") or ["Mock response"]
-    return MockModel(
+    return ScriptedModel(
         responses=[_scripted_response(i, r) for i, r in enumerate(replies)], model=model_id
     )
 

@@ -2,6 +2,7 @@
 
 import hmac
 import hashlib
+import asyncio
 import os
 import uuid
 from dataclasses import dataclass
@@ -185,4 +186,16 @@ async def kb_with_docs(client: AsyncClient, org_with_agent: OrgWithAgent) -> KbW
         json={"documents": DEFAULT_DOCS},
     )
     assert up.status_code == 201, up.text
+    for _ in range(50):
+        docs = await client.get(
+            f"/api/v1/knowledge/knowledge-bases/{kb_id}/documents", headers=headers
+        )
+        assert docs.status_code == 200, docs.text
+        statuses = {d["status"] for d in docs.json()}
+        assert "failed" not in statuses, docs.text
+        if statuses == {"ready"}:
+            break
+        await asyncio.sleep(0.2)
+    else:
+        raise AssertionError(f"documents not ready: {statuses}")
     return KbWithDocs(org_with_agent, kb_id)
