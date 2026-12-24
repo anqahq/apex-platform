@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from apex.api.dependencies import get_current_principal
+from apex.api.providers import get_embedding_service
 from apex.core.audit_actions import Action
 from apex.services.audit_logger import AuditLogger, get_audit_logger
 from apex.api.v1.schemas.evaluation import (
@@ -54,23 +55,10 @@ from apex.repositories.evaluation_repository import (
     SavedConversationRepository,
     TestSuiteRepository,
 )
-from apex.ml.rag.embeddings import EmbeddingService
 from apex.repositories.model_ref_repository import ModelRefRepository
 from apex.services.evaluation_service import EvaluationService
 from apex.services.weak_spot_service import WeakSpotService
 from apex.storage.conversation_state_store import ConversationStateStore
-
-_weak_spot_embedding_service: EmbeddingService | None = None
-
-
-def _get_embedding_service(request: Request) -> EmbeddingService:
-    if hasattr(request.app.state, "embedding_service") and request.app.state.embedding_service:
-        return request.app.state.embedding_service
-    global _weak_spot_embedding_service
-    if _weak_spot_embedding_service is None:
-        _weak_spot_embedding_service = EmbeddingService()
-    return _weak_spot_embedding_service
-
 
 def get_weak_spot_service(
     request: Request,
@@ -78,7 +66,7 @@ def get_weak_spot_service(
 ) -> WeakSpotService:
     return WeakSpotService(
         score_repo=EvaluationScoreRepository(db),
-        embedding_service=_get_embedding_service(request),
+        embedding_service=get_embedding_service(request),
     )
 
 logger = logging.getLogger(__name__)

@@ -18,6 +18,7 @@ class Action(StrEnum):
     # Document
     DOCUMENT_UPLOADED = "document.uploaded"
     DOCUMENT_DELETED = "document.deleted"
+    DOCUMENT_BULK_DELETED = "document.bulk_deleted"
 
     # Tool
     TOOL_CREATED = "tool.created"

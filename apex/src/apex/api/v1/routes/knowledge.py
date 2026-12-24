@@ -1,9 +1,5 @@
 """Knowledge upload/management endpoints."""
 
-import logging
-import os
-import re
-from typing import Any
 from uuid import UUID
 
 from fastapi import (
@@ -12,17 +8,15 @@ from fastapi import (
     Depends,
     File,
     Form,
-    HTTPException,
     Request,
     UploadFile,
     status,
 )
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from apex.api.dependencies import get_current_principal
-from apex.core.audit_actions import Action
-from apex.services.audit_logger import AuditLogger, get_audit_logger
+from apex.api.dependencies import get_current_principal, require_permission
+from apex.api.providers import KnowledgeServiceDep, OwnedKnowledgeBase
 from apex.api.rate_limit import org_rate_limit
+from apex.api.v1.mappers import document_row_to_response, kb_to_response, tool_to_response
 from apex.api.v1.schemas.knowledge import (
     BulkDeleteRequest,
     DocumentResponse,
@@ -36,119 +30,34 @@ from apex.api.v1.schemas.knowledge import (
     KnowledgeSearchResult,
 )
 from apex.api.v1.schemas.tools import ToolResponse, ToolUpdate
-from apex.core.database import get_db
+from apex.core.audit_actions import Action
 from apex.core.config import settings
-from apex.ml.rag.embeddings import EmbeddingService
-from apex.repositories.knowledge_repository import (
-    DocumentRepository,
-    KnowledgeBaseRepository,
-)
-from apex.repositories.tool_repository import ToolRepository
-from apex.utils.file_parser import parse_file
-from apex.models.knowledge import Document as DocumentRow
+from apex.models.knowledge import KnowledgeBase
+from apex.services.audit_logger import AuditLogger, get_audit_logger
 from apex.services.document_ingestion_tasks import finalize_document_embeddings_task
 from apex.services.knowledge_service import KnowledgeService
-from apex.storage.vector_store import ApexVectorStore
-
-logger = logging.getLogger(__name__)
+from apex.services.uploads import extract_documents
 
 router = APIRouter(prefix="/knowledge", tags=["knowledge"])
 
-# Mirrors what file_parser.py actually handles
-_ALLOWED_UPLOAD_MIME = frozenset({
-    "text/plain",
-    "text/markdown",
-    "text/x-markdown",
-    "application/pdf",
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    "application/msword",
-})
-
-_SAFE_FILENAME_RE = re.compile(r"[^\w.\-]")
+_view = [Depends(require_permission("knowledge:view"))]
+_create = [Depends(require_permission("knowledge:create"))]
+_edit = [Depends(require_permission("knowledge:edit"))]
+_delete = [Depends(require_permission("knowledge:delete"))]
 
 
-def document_row_to_response(doc: DocumentRow) -> DocumentResponse:
-    return DocumentResponse(
-        id=doc.id,
-        knowledge_base_id=doc.knowledge_base_id,
-        content=doc.content,
-        source=doc.source,
-        chunk_index=doc.chunk_index,
-        vector_id=doc.vector_id,
-        metadata=doc.meta_data,
-        status=doc.status,
-        status_message=doc.status_message,
-        created_at=doc.created_at.isoformat(),
-        updated_at=doc.updated_at.isoformat(),
-    )
-
-# Fallback global services (used if app state not available)
-_vector_store: ApexVectorStore | None = None
-_embedding_service: EmbeddingService | None = None
-
-
-def get_vector_store(request: Request) -> ApexVectorStore:
-    """Get vector store instance from app state or create fallback."""
-    # Try to get from app state (preloaded)
-    if hasattr(request.app.state, "vector_store") and request.app.state.vector_store:
-        return request.app.state.vector_store
-
-    # Fallback to global singleton (uses same config: pgvector or memory)
-    global _vector_store
-    if _vector_store is None:
-        from apex.storage.vector_store import create_vector_store
-        _vector_store = create_vector_store()
-    return _vector_store
-
-
-def get_embedding_service(request: Request) -> EmbeddingService:
-    """Get embedding service instance from app state or create fallback."""
-    # Try to get from app state (preloaded)
-    if hasattr(request.app.state, "embedding_service") and request.app.state.embedding_service:
-        return request.app.state.embedding_service
-    
-    # Fallback to lazy loading
-    global _embedding_service
-    if _embedding_service is None:
-        _embedding_service = EmbeddingService(
-            model_name=settings.embedding_model,
-            batch_size=settings.embedding_batch_size,
-        )
-    return _embedding_service
-
-
-@router.post("/knowledge-bases", response_model=KnowledgeBaseResponse, status_code=status.HTTP_201_CREATED)
+@router.post("/knowledge-bases", response_model=KnowledgeBaseResponse, status_code=status.HTTP_201_CREATED, dependencies=_create)
 async def create_knowledge_base(
     kb_data: KnowledgeBaseCreate,
     request: Request,
-    db: AsyncSession = Depends(get_db),
+    knowledge_service: KnowledgeServiceDep,
     user_data: dict = Depends(get_current_principal),
     audit: AuditLogger = Depends(get_audit_logger),
 ):
-    """Create a new knowledge base.
-
-    Args:
-        kb_data: Knowledge base creation data
-        db: Database session
-        user_data: Current user data from token
-
-    Returns:
-        Created knowledge base
-    """
-    # Get organization ID from user (simplified - in production, get from user_data)
-    organization_id = UUID(user_data.get("org_id"))
-
-    kb_repo = KnowledgeBaseRepository(db)
-    knowledge_service = KnowledgeService(
-        knowledge_base_repo=kb_repo,
-        document_repo=DocumentRepository(db),
-        vector_store=get_vector_store(request),
-        embedding_service=get_embedding_service(request),
-    )
-
+    """Create a new knowledge base."""
     kb = await knowledge_service.create_knowledge_base(
         name=kb_data.name,
-        organization_id=organization_id,
+        organization_id=UUID(user_data["org_id"]),
         description=kb_data.description,
         metadata=kb_data.metadata,
     )
@@ -161,129 +70,77 @@ async def create_knowledge_base(
         principal=user_data,
         request=request,
     )
-    return KnowledgeBaseResponse(
-        id=kb.id,
-        name=kb.name,
-        slug=kb.slug,
-        description=kb.description,
-        organization_id=kb.organization_id,
-        metadata=kb.meta_data,
-        created_at=kb.created_at.isoformat(),
-        updated_at=kb.updated_at.isoformat(),
+    return kb_to_response(kb)
+
+
+async def _ingest(
+    kb: KnowledgeBase,
+    documents: list[dict],
+    chunk_size: int,
+    chunk_overlap: int,
+    message: str,
+    audit_extra: dict,
+    knowledge_service: KnowledgeService,
+    background_tasks: BackgroundTasks,
+    audit: AuditLogger,
+    user_data: dict,
+    request: Request,
+) -> DocumentUploadResponse:
+    """Shared tail of both upload endpoints: ingest, audit, build the response."""
+    created = await knowledge_service.ingest_documents(
+        kb.id,
+        documents,
+        chunk_size,
+        chunk_overlap,
+        lambda kb_id, ids: background_tasks.add_task(
+            finalize_document_embeddings_task, kb_id, ids
+        ),
+    )
+    if not created:
+        return DocumentUploadResponse(documents=[], message="No document content to import")
+
+    await audit.log(
+        action=Action.DOCUMENT_UPLOADED,
+        resource_type="document",
+        resource_id=kb.id,
+        payload={"count": len(created), **audit_extra, "knowledge_base_id": str(kb.id)},
+        principal=user_data,
+        request=request,
+    )
+    return DocumentUploadResponse(
+        documents=[document_row_to_response(d) for d in created],
+        message=message.format(count=len(created)),
     )
 
 
-@router.get("/knowledge-bases", response_model=list[KnowledgeBaseResponse])
+@router.get("/knowledge-bases", response_model=list[KnowledgeBaseResponse], dependencies=_view)
 async def list_knowledge_bases(
-    db: AsyncSession = Depends(get_db),
+    knowledge_service: KnowledgeServiceDep,
     user_data: dict = Depends(get_current_principal),
 ):
-    """List all knowledge bases for the organization.
-
-    Args:
-        db: Database session
-        user_data: Current user data from token
-
-    Returns:
-        List of knowledge bases
-    """
-    organization_id = UUID(user_data.get("org_id"))
-
-    kb_repo = KnowledgeBaseRepository(db)
-    kbs = await kb_repo.get_by_organization(organization_id)
-
-    return [
-        KnowledgeBaseResponse(
-            id=kb.id,
-            name=kb.name,
-            slug=kb.slug,
-            description=kb.description,
-            organization_id=kb.organization_id,
-            metadata=kb.meta_data,
-            created_at=kb.created_at.isoformat(),
-            updated_at=kb.updated_at.isoformat(),
-        )
-        for kb in kbs
-    ]
+    """List all knowledge bases for the organization."""
+    kbs = await knowledge_service.list_knowledge_bases(UUID(user_data["org_id"]))
+    return [kb_to_response(kb) for kb in kbs]
 
 
-@router.get("/knowledge-bases/{kb_id}", response_model=KnowledgeBaseResponse)
-async def get_knowledge_base(
-    kb_id: UUID,
-    db: AsyncSession = Depends(get_db),
-    user_data: dict = Depends(get_current_principal),
-):
-    """Get a knowledge base by ID.
-
-    Args:
-        kb_id: Knowledge base ID
-        db: Database session
-        user_data: Current user data from token
-
-    Returns:
-        Knowledge base
-    """
-    organization_id = UUID(user_data.get("org_id"))
-
-    kb_repo = KnowledgeBaseRepository(db)
-    kb = await kb_repo.get(kb_id)
-
-    if not kb or kb.organization_id != organization_id:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Knowledge base not found"
-        )
-
-    return KnowledgeBaseResponse(
-        id=kb.id,
-        name=kb.name,
-        slug=kb.slug,
-        description=kb.description,
-        organization_id=kb.organization_id,
-        metadata=kb.meta_data,
-        created_at=kb.created_at.isoformat(),
-        updated_at=kb.updated_at.isoformat(),
-    )
+@router.get("/knowledge-bases/{kb_id}", response_model=KnowledgeBaseResponse, dependencies=_view)
+async def get_knowledge_base(kb: OwnedKnowledgeBase):
+    """Get a knowledge base by ID."""
+    return kb_to_response(kb)
 
 
-@router.put("/knowledge-bases/{kb_id}", response_model=KnowledgeBaseResponse)
+@router.put("/knowledge-bases/{kb_id}", response_model=KnowledgeBaseResponse, dependencies=_edit)
 async def update_knowledge_base(
-    kb_id: UUID,
+    kb: OwnedKnowledgeBase,
     kb_data: KnowledgeBaseUpdate,
     request: Request,
-    db: AsyncSession = Depends(get_db),
+    knowledge_service: KnowledgeServiceDep,
     user_data: dict = Depends(get_current_principal),
     audit: AuditLogger = Depends(get_audit_logger),
 ):
-    """Update a knowledge base.
-
-    Args:
-        kb_id: Knowledge base ID
-        kb_data: Knowledge base update data
-        db: Database session
-        user_data: Current user data from token
-
-    Returns:
-        Updated knowledge base
-    """
-    organization_id = UUID(user_data.get("org_id"))
-
-    kb_repo = KnowledgeBaseRepository(db)
-    kb = await kb_repo.get(kb_id)
-
-    if not kb or kb.organization_id != organization_id:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Knowledge base not found"
-        )
-
-    knowledge_service = KnowledgeService(
-        knowledge_base_repo=kb_repo,
-        document_repo=DocumentRepository(db),
-        vector_store=get_vector_store(request),
-        embedding_service=get_embedding_service(request),
-    )
-
+    """Update a knowledge base."""
     updated_kb = await knowledge_service.update_knowledge_base(
-        knowledge_base_id=kb_id,
+        knowledge_base_id=kb.id,
         name=kb_data.name,
         description=kb_data.description,
         metadata=kb_data.metadata,
@@ -292,195 +149,76 @@ async def update_knowledge_base(
     await audit.log(
         action=Action.KB_UPDATED,
         resource_type="knowledge_base",
-        resource_id=kb_id,
+        resource_id=kb.id,
         payload={"after": {"name": updated_kb.name}},
         principal=user_data,
         request=request,
     )
-    return KnowledgeBaseResponse(
-        id=updated_kb.id,
-        name=updated_kb.name,
-        slug=updated_kb.slug,
-        description=updated_kb.description,
-        organization_id=updated_kb.organization_id,
-        metadata=updated_kb.meta_data,
-        created_at=updated_kb.created_at.isoformat(),
-        updated_at=updated_kb.updated_at.isoformat(),
-    )
+    return kb_to_response(updated_kb)
 
 
-@router.delete("/knowledge-bases/{kb_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/knowledge-bases/{kb_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=_delete)
 async def delete_knowledge_base(
-    kb_id: UUID,
+    kb: OwnedKnowledgeBase,
     request: Request,
-    db: AsyncSession = Depends(get_db),
+    knowledge_service: KnowledgeServiceDep,
     user_data: dict = Depends(get_current_principal),
     audit: AuditLogger = Depends(get_audit_logger),
 ):
-    """Delete a knowledge base and all its documents.
-
-    Args:
-        kb_id: Knowledge base ID
-        db: Database session
-        user_data: Current user data from token
-    """
-    organization_id = UUID(user_data.get("org_id"))
-
-    kb_repo = KnowledgeBaseRepository(db)
-    kb = await kb_repo.get(kb_id)
-
-    if not kb or kb.organization_id != organization_id:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Knowledge base not found"
-        )
-
-    knowledge_service = KnowledgeService(
-        knowledge_base_repo=kb_repo,
-        document_repo=DocumentRepository(db),
-        vector_store=get_vector_store(request),
-        embedding_service=get_embedding_service(request),
-    )
-
-    await knowledge_service.delete_knowledge_base(knowledge_base_id=kb_id)
+    """Delete a knowledge base and all its documents."""
+    await knowledge_service.delete_knowledge_base(knowledge_base_id=kb.id)
     await audit.log(
         action=Action.KB_DELETED,
         resource_type="knowledge_base",
-        resource_id=kb_id,
+        resource_id=kb.id,
         principal=user_data,
         request=request,
     )
 
 
-@router.get("/knowledge-bases/{kb_id}/documents", response_model=list[DocumentResponse])
-async def list_documents(
-    kb_id: UUID,
-    db: AsyncSession = Depends(get_db),
-    user_data: dict = Depends(get_current_principal),
-):
-    """List all documents for a knowledge base.
-
-    Args:
-        kb_id: Knowledge base ID
-        db: Database session
-        user_data: Current user data from token
-
-    Returns:
-        List of documents
-    """
-    organization_id = UUID(user_data.get("org_id"))
-
-    kb_repo = KnowledgeBaseRepository(db)
-    kb = await kb_repo.get(kb_id)
-
-    if not kb or kb.organization_id != organization_id:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Knowledge base not found"
-        )
-
-    doc_repo = DocumentRepository(db)
-    documents = await doc_repo.get_by_knowledge_base(kb_id)
-
+@router.get("/knowledge-bases/{kb_id}/documents", response_model=list[DocumentResponse], dependencies=_view)
+async def list_documents(kb: OwnedKnowledgeBase, knowledge_service: KnowledgeServiceDep):
+    """List all documents for a knowledge base."""
+    documents = await knowledge_service.list_documents(kb.id)
     return [document_row_to_response(doc) for doc in documents]
 
 
-@router.post(
-    "/knowledge-bases/{kb_id}/search",
-    response_model=KnowledgeSearchResponse,
-)
+@router.post("/knowledge-bases/{kb_id}/search", response_model=KnowledgeSearchResponse, dependencies=_view)
 async def search_documents(
-    kb_id: UUID,
+    kb: OwnedKnowledgeBase,
     search_request: KnowledgeSearchRequest,
-    request: Request,
-    db: AsyncSession = Depends(get_db),
-    user_data: dict = Depends(get_current_principal),
+    knowledge_service: KnowledgeServiceDep,
 ):
-    """Search a knowledge base by semantic similarity (verifies embeddings in vector store).
-
-    Embeds the query and returns the top-k chunks with similarity scores.
-    Use this to confirm that uploaded documents have embeddings and retrieval works.
-    """
-    organization_id = UUID(user_data.get("org_id"))
-
-    kb_repo = KnowledgeBaseRepository(db)
-    kb = await kb_repo.get(kb_id)
-
-    if not kb or kb.organization_id != organization_id:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Knowledge base not found"
-        )
-
-    embedding_service = get_embedding_service(request)
-    vector_store = get_vector_store(request)
-
-    query_embedding = (await embedding_service.embed(search_request.query))["embeddings"][0]
-    results_with_scores = await vector_store.search_with_score(
-        query_embedding,
-        k=search_request.k,
-        knowledge_base_id=kb_id,
-    )
-
+    """Search a knowledge base by semantic similarity; returns top-k chunks with scores."""
+    results = await knowledge_service.search(kb.id, search_request.query, search_request.k)
     return KnowledgeSearchResponse(
         results=[
-            KnowledgeSearchResult(
-                content=doc.content,
-                score=score,
-                metadata=doc.metadata or {},
-            )
-            for doc, score in results_with_scores
+            KnowledgeSearchResult(content=doc.content, score=score, metadata=doc.metadata or {})
+            for doc, score in results
         ]
     )
 
 
 @router.delete(
-    "/knowledge-bases/{kb_id}/documents/{doc_id}", status_code=status.HTTP_204_NO_CONTENT
+    "/knowledge-bases/{kb_id}/documents/{doc_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=_delete,
 )
 async def delete_document(
-    kb_id: UUID,
+    kb: OwnedKnowledgeBase,
     doc_id: UUID,
     request: Request,
-    db: AsyncSession = Depends(get_db),
+    knowledge_service: KnowledgeServiceDep,
     user_data: dict = Depends(get_current_principal),
     audit: AuditLogger = Depends(get_audit_logger),
 ):
-    """Delete a document from a knowledge base.
-
-    Args:
-        kb_id: Knowledge base ID
-        doc_id: Document ID
-        db: Database session
-        user_data: Current user data from token
-    """
-    organization_id = UUID(user_data.get("org_id"))
-
-    kb_repo = KnowledgeBaseRepository(db)
-    kb = await kb_repo.get(kb_id)
-
-    if not kb or kb.organization_id != organization_id:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Knowledge base not found"
-        )
-
-    doc_repo = DocumentRepository(db)
-    doc = await doc_repo.get(doc_id)
-
-    if not doc or doc.knowledge_base_id != kb_id:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Document not found"
-        )
-
-    knowledge_service = KnowledgeService(
-        knowledge_base_repo=kb_repo,
-        document_repo=doc_repo,
-        vector_store=get_vector_store(request),
-        embedding_service=get_embedding_service(request),
-    )
-
-    await knowledge_service.delete_document(document_id=doc_id)
+    """Delete a document from a knowledge base."""
+    await knowledge_service.delete_document(doc_id, knowledge_base_id=kb.id)
     await audit.log(
         action=Action.DOCUMENT_DELETED,
         resource_type="document",
         resource_id=doc_id,
-        payload={"knowledge_base_id": str(kb_id)},
+        payload={"knowledge_base_id": str(kb.id)},
         principal=user_data,
         request=request,
     )
@@ -489,139 +227,63 @@ async def delete_document(
 @router.post(
     "/knowledge-bases/{kb_id}/documents/bulk-delete",
     status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=_delete,
 )
 async def bulk_delete_documents(
-    kb_id: UUID,
-    request: Request,
+    kb: OwnedKnowledgeBase,
     delete_request: BulkDeleteRequest,
-    db: AsyncSession = Depends(get_db),
+    request: Request,
+    knowledge_service: KnowledgeServiceDep,
     user_data: dict = Depends(get_current_principal),
+    audit: AuditLogger = Depends(get_audit_logger),
 ):
-    """Bulk delete documents from a knowledge base.
-
-    Args:
-        kb_id: Knowledge base ID
-        document_ids: List of document IDs to delete
-        db: Database session
-        user_data: Current user data from token
-    """
-    organization_id = UUID(user_data.get("org_id"))
-
-    kb_repo = KnowledgeBaseRepository(db)
-    kb = await kb_repo.get(kb_id)
-
-    if not kb or kb.organization_id != organization_id:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Knowledge base not found"
-        )
-
-    doc_repo = DocumentRepository(db)
-    document_ids = delete_request.document_ids
-    
-    # Verify all documents belong to this KB
-    for doc_id in document_ids:
-        doc = await doc_repo.get(doc_id)
-        if not doc or doc.knowledge_base_id != kb_id:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Document {doc_id} not found or doesn't belong to this knowledge base"
-            )
-
-    knowledge_service = KnowledgeService(
-        knowledge_base_repo=kb_repo,
-        document_repo=doc_repo,
-        vector_store=get_vector_store(request),
-        embedding_service=get_embedding_service(request),
+    """Bulk delete documents from a knowledge base."""
+    await knowledge_service.delete_documents(kb.id, delete_request.document_ids)
+    await audit.log(
+        action=Action.DOCUMENT_BULK_DELETED,
+        resource_type="document",
+        resource_id=kb.id,
+        payload={
+            "knowledge_base_id": str(kb.id),
+            "document_ids": [str(i) for i in delete_request.document_ids],
+        },
+        principal=user_data,
+        request=request,
     )
-
-    # Delete all documents
-    for doc_id in document_ids:
-        await knowledge_service.delete_document(document_id=doc_id)
 
 
 @router.post(
     "/knowledge-bases/{kb_id}/documents",
     response_model=DocumentUploadResponse,
     status_code=status.HTTP_201_CREATED,
+    dependencies=_edit,
 )
 async def upload_documents(
-    kb_id: UUID,
+    kb: OwnedKnowledgeBase,
     request: Request,
     upload_request: DocumentUploadRequest,
     background_tasks: BackgroundTasks,
-    db: AsyncSession = Depends(get_db),
+    knowledge_service: KnowledgeServiceDep,
     user_data: dict = Depends(get_current_principal),
     audit: AuditLogger = Depends(get_audit_logger),
 ):
-    """Upload documents to a knowledge base.
-
-    Args:
-        kb_id: Knowledge base ID
-        request: Document upload request
-        db: Database session
-        user_data: Current user data from token
-
-    Returns:
-        Upload response with created documents and tool info
-    """
-    organization_id = UUID(user_data.get("org_id"))
-
-    kb_repo = KnowledgeBaseRepository(db)
-    kb = await kb_repo.get(kb_id)
-
-    if not kb or kb.organization_id != organization_id:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Knowledge base not found"
-        )
-
-    # Convert upload_request to document format
+    """Upload text documents to a knowledge base."""
     documents = [
-        {
-            "content": doc.content,
-            "source": doc.source,
-            "metadata": doc.metadata,
-        }
+        {"content": doc.content, "source": doc.source, "metadata": doc.metadata}
         for doc in upload_request.documents
     ]
-
-    knowledge_service = KnowledgeService(
-        knowledge_base_repo=kb_repo,
-        document_repo=DocumentRepository(db),
-        vector_store=get_vector_store(request),
-        embedding_service=get_embedding_service(request),
-    )
-
-    created_docs = await knowledge_service.upload_documents(
-        knowledge_base_id=kb_id,
-        documents=documents,
-        chunk_size=upload_request.chunk_size,
-        chunk_overlap=upload_request.chunk_overlap,
-    )
-
-    if not created_docs:
-        return DocumentUploadResponse(
-            documents=[],
-            message="No document content to import",
-        )
-
-    await db.commit()
-    background_tasks.add_task(
-        finalize_document_embeddings_task,
-        kb_id,
-        [doc.id for doc in created_docs],
-    )
-
-    await audit.log(
-        action=Action.DOCUMENT_UPLOADED,
-        resource_type="document",
-        resource_id=kb_id,
-        payload={"count": len(created_docs), "knowledge_base_id": str(kb_id)},
-        principal=user_data,
-        request=request,
-    )
-    return DocumentUploadResponse(
-        documents=[document_row_to_response(d) for d in created_docs],
-        message=f"Queued {len(created_docs)} chunk(s) for embedding",
+    return await _ingest(
+        kb,
+        documents,
+        upload_request.chunk_size,
+        upload_request.chunk_overlap,
+        "Queued {count} chunk(s) for embedding",
+        {},
+        knowledge_service,
+        background_tasks,
+        audit,
+        user_data,
+        request,
     )
 
 
@@ -629,285 +291,97 @@ async def upload_documents(
     "/knowledge-bases/{kb_id}/documents/upload-files",
     response_model=DocumentUploadResponse,
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(org_rate_limit(limit=20, window=60, prefix="doc_upload"))],
+    dependencies=[
+        Depends(require_permission("knowledge:edit")),
+        Depends(org_rate_limit(limit=20, window=60, prefix="doc_upload")),
+    ],
 )
 async def upload_files(
-    kb_id: UUID,
+    kb: OwnedKnowledgeBase,
     request: Request,
     background_tasks: BackgroundTasks,
+    knowledge_service: KnowledgeServiceDep,
     files: list[UploadFile] = File(...),
     chunk_size: int = Form(1000),
     chunk_overlap: int = Form(200),
-    db: AsyncSession = Depends(get_db),
     user_data: dict = Depends(get_current_principal),
     audit: AuditLogger = Depends(get_audit_logger),
 ):
-    """Upload files to a knowledge base.
-    
-    Supports: .txt, .pdf, .docx files
-    
-    Args:
-        kb_id: Knowledge base ID
-        files: List of files to upload
-        chunk_size: Chunk size for text splitting
-        chunk_overlap: Chunk overlap for text splitting
-        db: Database session
-        user_data: Current user data from token
-    
-    Returns:
-        Upload response with created documents
-    """
-    organization_id = UUID(user_data.get("org_id"))
-
-    kb_repo = KnowledgeBaseRepository(db)
-    kb = await kb_repo.get(kb_id)
-
-    if not kb or kb.organization_id != organization_id:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Knowledge base not found"
-        )
-
-    max_bytes = settings.max_upload_size_mb * 1024 * 1024
-
-    # Parse files and extract text content
-    documents = []
-    for file in files:
-        # Sanitize filename — strip path separators and non-safe characters
-        safe_name = _SAFE_FILENAME_RE.sub("_", os.path.basename(file.filename or "upload"))
-
-        # MIME type allowlist check (before reading to fail fast)
-        if file.content_type not in _ALLOWED_UPLOAD_MIME:
-            raise HTTPException(
-                status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
-                detail=f"Unsupported file type '{file.content_type}' for '{safe_name}'. "
-                       f"Allowed: pdf, txt, md, docx.",
-            )
-
-        try:
-            file_content = await file.read()
-
-            # Size check after reading (Content-Length header can't be trusted)
-            if len(file_content) > max_bytes:
-                raise HTTPException(
-                    status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-                    detail=f"'{safe_name}' exceeds the {settings.max_upload_size_mb} MB upload limit.",
-                )
-
-            content = await parse_file(file_content, safe_name, file.content_type)
-
-            documents.append({
-                "content": content,
-                "source": safe_name,
-                "metadata": {"filename": safe_name, "content_type": file.content_type},
-            })
-        except HTTPException:
-            raise
-        except ValueError as e:
-            logger.warning(f"Failed to parse file {safe_name}: {e}")
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Failed to parse file '{safe_name}': {str(e)}",
-            )
-        except Exception as e:
-            logger.error(f"Error processing file {safe_name}: {e}", exc_info=True)
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail=f"Error processing file '{safe_name}': {str(e)}",
-            )
-
-    if not documents:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="No valid files were uploaded"
-        )
-
-    knowledge_service = KnowledgeService(
-        knowledge_base_repo=kb_repo,
-        document_repo=DocumentRepository(db),
-        vector_store=get_vector_store(request),
-        embedding_service=get_embedding_service(request),
+    """Upload files (.txt, .md, .pdf, .docx) to a knowledge base."""
+    documents = await extract_documents(
+        list(files), settings.max_upload_size_mb * 1024 * 1024
+    )
+    return await _ingest(
+        kb,
+        documents,
+        chunk_size,
+        chunk_overlap,
+        "Queued {count} chunk(s) from " + f"{len(files)} file(s) for embedding",
+        {"files": len(files)},
+        knowledge_service,
+        background_tasks,
+        audit,
+        user_data,
+        request,
     )
 
-    created_docs = await knowledge_service.upload_documents(
-        knowledge_base_id=kb_id,
-        documents=documents,
-        chunk_size=chunk_size,
-        chunk_overlap=chunk_overlap,
+
+@router.get("/knowledge-bases/{kb_id}/tools", response_model=list[ToolResponse], dependencies=_view)
+async def list_tools(kb: OwnedKnowledgeBase, knowledge_service: KnowledgeServiceDep):
+    """List all tools for a knowledge base."""
+    tools = await knowledge_service.list_tools(kb.id)
+    return [tool_to_response(tool) for tool in tools]
+
+
+@router.put("/knowledge-bases/{kb_id}/tools/{tool_id}", response_model=ToolResponse, dependencies=_edit)
+async def update_tool(
+    kb: OwnedKnowledgeBase,
+    tool_id: UUID,
+    tool_data: ToolUpdate,
+    request: Request,
+    knowledge_service: KnowledgeServiceDep,
+    user_data: dict = Depends(get_current_principal),
+    audit: AuditLogger = Depends(get_audit_logger),
+):
+    """Update a tool for a knowledge base (config is merged)."""
+    tool = await knowledge_service.update_tool(
+        kb.id,
+        tool_id,
+        name=tool_data.name,
+        description=tool_data.description,
+        config=tool_data.config,
     )
-
-    if not created_docs:
-        return DocumentUploadResponse(
-            documents=[],
-            message="No document content to import",
-        )
-
-    await db.commit()
-    background_tasks.add_task(
-        finalize_document_embeddings_task,
-        kb_id,
-        [doc.id for doc in created_docs],
-    )
-
     await audit.log(
-        action=Action.DOCUMENT_UPLOADED,
-        resource_type="document",
-        resource_id=kb_id,
-        payload={"count": len(created_docs), "files": len(files), "knowledge_base_id": str(kb_id)},
+        action=Action.TOOL_UPDATED,
+        resource_type="tool",
+        resource_id=tool_id,
+        payload={"knowledge_base_id": str(kb.id), "after": {"name": tool.name}},
         principal=user_data,
         request=request,
     )
-    return DocumentUploadResponse(
-        documents=[document_row_to_response(d) for d in created_docs],
-        message=f"Queued {len(created_docs)} chunk(s) from {len(files)} file(s) for embedding",
-    )
-
-
-@router.get("/knowledge-bases/{kb_id}/tools", response_model=list[ToolResponse])
-async def list_tools(
-    kb_id: UUID,
-    db: AsyncSession = Depends(get_db),
-    user_data: dict = Depends(get_current_principal),
-):
-    """List all tools for a knowledge base.
-
-    Args:
-        kb_id: Knowledge base ID
-        db: Database session
-        user_data: Current user data from token
-
-    Returns:
-        List of tools
-    """
-    organization_id = UUID(user_data.get("org_id"))
-
-    kb_repo = KnowledgeBaseRepository(db)
-    kb = await kb_repo.get(kb_id)
-
-    if not kb or kb.organization_id != organization_id:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Knowledge base not found"
-        )
-
-    tool_repo = ToolRepository(db)
-    tools = await tool_repo.get_by_knowledge_base(kb_id)
-
-    return [
-        ToolResponse(
-            id=tool.id,
-            name=tool.name,
-            description=tool.description,
-            tool_type=tool.tool_type,
-            knowledge_base_id=tool.knowledge_base_id,
-            config=tool.config,
-            organization_id=tool.organization_id,
-            created_at=tool.created_at.isoformat(),
-            updated_at=tool.updated_at.isoformat(),
-        )
-        for tool in tools
-    ]
-
-
-@router.put("/knowledge-bases/{kb_id}/tools/{tool_id}", response_model=ToolResponse)
-async def update_tool(
-    kb_id: UUID,
-    tool_id: UUID,
-    tool_data: ToolUpdate,
-    db: AsyncSession = Depends(get_db),
-    user_data: dict = Depends(get_current_principal),
-):
-    """Update a tool for a knowledge base.
-
-    Args:
-        kb_id: Knowledge base ID
-        tool_id: Tool ID
-        tool_data: Tool update data
-        db: Database session
-        user_data: Current user data from token
-
-    Returns:
-        Updated tool
-    """
-    organization_id = UUID(user_data.get("org_id"))
-
-    kb_repo = KnowledgeBaseRepository(db)
-    kb = await kb_repo.get(kb_id)
-
-    if not kb or kb.organization_id != organization_id:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Knowledge base not found"
-        )
-
-    tool_repo = ToolRepository(db)
-    tool = await tool_repo.get(tool_id)
-
-    if not tool or tool.knowledge_base_id != kb_id or tool.organization_id != organization_id:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Tool not found"
-        )
-
-    update_data: dict[str, Any] = {}
-    if tool_data.name is not None:
-        update_data["name"] = tool_data.name
-    if tool_data.description is not None:
-        update_data["description"] = tool_data.description
-    if tool_data.config is not None:
-        # Merge config: existing config updated with provided keys
-        existing = tool.config or {}
-        update_data["config"] = {**existing, **tool_data.config}
-
-    if update_data:
-        updated_tool = await tool_repo.update(tool_id, **update_data)
-        if updated_tool is None:
-            raise HTTPException(status_code=404, detail="Tool not found")
-    else:
-        updated_tool = tool
-
-    return ToolResponse(
-        id=updated_tool.id,
-        name=updated_tool.name,
-        description=updated_tool.description,
-        tool_type=updated_tool.tool_type,
-        knowledge_base_id=updated_tool.knowledge_base_id,
-        config=updated_tool.config,
-        organization_id=updated_tool.organization_id,
-        created_at=updated_tool.created_at.isoformat(),
-        updated_at=updated_tool.updated_at.isoformat(),
-    )
+    return tool_to_response(tool)
 
 
 @router.delete(
-    "/knowledge-bases/{kb_id}/tools/{tool_id}", status_code=status.HTTP_204_NO_CONTENT
+    "/knowledge-bases/{kb_id}/tools/{tool_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=_delete,
 )
 async def delete_tool(
-    kb_id: UUID,
+    kb: OwnedKnowledgeBase,
     tool_id: UUID,
-    db: AsyncSession = Depends(get_db),
+    request: Request,
+    knowledge_service: KnowledgeServiceDep,
     user_data: dict = Depends(get_current_principal),
+    audit: AuditLogger = Depends(get_audit_logger),
 ):
-    """Delete a tool from a knowledge base.
-
-    Args:
-        kb_id: Knowledge base ID
-        tool_id: Tool ID
-        db: Database session
-        user_data: Current user data from token
-    """
-    organization_id = UUID(user_data.get("org_id"))
-
-    kb_repo = KnowledgeBaseRepository(db)
-    kb = await kb_repo.get(kb_id)
-
-    if not kb or kb.organization_id != organization_id:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Knowledge base not found"
-        )
-
-    tool_repo = ToolRepository(db)
-    tool = await tool_repo.get(tool_id)
-
-    if not tool or tool.knowledge_base_id != kb_id or tool.organization_id != organization_id:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Tool not found"
-        )
-
-    await tool_repo.delete(tool_id)
+    """Delete a tool from a knowledge base."""
+    await knowledge_service.delete_tool(kb.id, tool_id)
+    await audit.log(
+        action=Action.TOOL_DELETED,
+        resource_type="tool",
+        resource_id=tool_id,
+        payload={"knowledge_base_id": str(kb.id)},
+        principal=user_data,
+        request=request,
+    )
