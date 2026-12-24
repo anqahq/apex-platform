@@ -107,7 +107,9 @@ class ChatService:
 
         return api_key
 
-    def _create_model(self, connection: Connection, runtime_id: str):
+    def _create_model(
+        self, connection: Connection, runtime_id: str, model_config: dict[str, Any] | None = None
+    ):
         """Create a Conduit model instance from Connection + ModelRef runtime id."""
         provider = (connection.provider or "").lower()
         conn_type = (connection.connection_type or "").lower()
@@ -119,6 +121,7 @@ class ChatService:
             api_key=api_key,
             base_url=connection.base_url,
             api_version=config.get("api_version"),
+            config=model_config,
         )
 
     @staticmethod
@@ -247,6 +250,7 @@ class ChatService:
             model = self._create_model(
                 connection=agent.model_ref.connection,
                 runtime_id=agent.model_ref.runtime_id,
+                model_config=agent.model_ref.config,
             )
         except ValueError as e:
             logger.error(f"Failed to create model: {e}")

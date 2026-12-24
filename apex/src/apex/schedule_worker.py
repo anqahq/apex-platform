@@ -20,7 +20,7 @@ load_dotenv(override=True)
 
 from apex.core.config import settings
 from apex.core.database import AsyncSessionLocal, close_db
-from apex.ml.rag.embeddings import EmbeddingService
+from apex.ml.rag.embeddings import create_embedding_service_from_settings
 from apex.repositories.agent_repository import AgentRepository
 from apex.repositories.schedule_repository import ScheduleRepository
 from apex.repositories.tool_repository import AgentToolRepository, ToolRepository
@@ -91,10 +91,7 @@ async def main() -> None:
     signal.signal(signal.SIGINT, _handle_signal)
 
     logger.info("Loading embedding model: %s", settings.embedding_model)
-    embedding_service = EmbeddingService(
-        model_name=settings.embedding_model,
-        batch_size=settings.embedding_batch_size,
-    )
+    embedding_service = create_embedding_service_from_settings()
     await embedding_service.embed("warmup")
     logger.info("Embedding model ready")
 

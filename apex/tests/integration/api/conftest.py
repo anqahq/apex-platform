@@ -3,6 +3,9 @@
 import hmac
 import hashlib
 import os
+import uuid
+from dataclasses import dataclass
+
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
@@ -12,6 +15,19 @@ pytestmark = pytest.mark.skipif(
     not os.getenv("DATABASE_URL"),
     reason="DATABASE_URL not set — skipping integration tests",
 )
+
+
+@pytest.fixture(autouse=True)
+def _test_doubles(monkeypatch):
+    """Run the API with the scripted mock LLM provider and fake embeddings (no network, no keys)."""
+    from apex.api import providers
+    from apex.core.config import settings
+
+    monkeypatch.setattr(settings, "environment", "test")
+    monkeypatch.setattr(settings, "embedding_provider", "fake")
+    monkeypatch.setattr(providers, "_embedding_service", None)
+    yield
+    providers._embedding_service = None
 
 
 @pytest_asyncio.fixture(autouse=True)
@@ -92,3 +108,81 @@ async def create_model_ref(client: AsyncClient, token: str) -> str:
     })
     assert ref.status_code == 201, ref.text
     return ref.json()["id"]
+
+
+@dataclass(frozen=True)
+class OrgWithAgent:
+    token: str
+    headers: dict[str, str]
+    connection_id: str
+    model_ref_id: str
+    agent_id: str
+
+
+async def create_org_with_agent(
+    client: AsyncClient,
+    *,
+    replies: list | None = None,
+    tool_ids: list[str] | None = None,
+) -> OrgWithAgent:
+    """Register an org and create connection (mock provider), model ref (scripted replies) and agent."""
+    suffix = uuid.uuid4().hex[:8]
+    token = await register_and_login(client, f"e2-{suffix}@test.example", "Test1234!", f"E2-{suffix}")
+    headers = {"Authorization": f"Bearer {token}"}
+    conn = await client.post("/api/v1/connections", headers=headers, json={
+        "name": f"mock-conn-{suffix}",
+        "connection_type": "vendor_api",
+        "provider": "mock",
+        "auth_type": "none",
+    })
+    assert conn.status_code == 201, conn.text
+    ref = await client.post("/api/v1/model-refs", headers=headers, json={
+        "name": f"mock-model-{suffix}",
+        "runtime_id": "mock",
+        "connection_id": conn.json()["id"],
+        "config": {"replies": replies or ["Hello from the mock model."]},
+    })
+    assert ref.status_code == 201, ref.text
+    agent_body = {
+        "name": f"agent-{suffix}",
+        "model_ref_id": ref.json()["id"],
+        "system_message": "You are a test agent.",
+    }
+    if tool_ids:
+        agent_body["tool_ids"] = tool_ids
+    agent = await client.post("/api/v1/agents", headers=headers, json=agent_body)
+    assert agent.status_code == 201, agent.text
+    return OrgWithAgent(token, headers, conn.json()["id"], ref.json()["id"], agent.json()["id"])
+
+
+@pytest_asyncio.fixture
+async def org_with_agent(client: AsyncClient) -> OrgWithAgent:
+    return await create_org_with_agent(client)
+
+
+DEFAULT_DOCS = [
+    {"content": "The capital of France is Paris.", "source": "france.txt"},
+    {"content": "Photosynthesis converts sunlight into chemical energy in plants.", "source": "plants.txt"},
+]
+
+
+@dataclass(frozen=True)
+class KbWithDocs:
+    org: OrgWithAgent
+    kb_id: str
+
+
+@pytest_asyncio.fixture
+async def kb_with_docs(client: AsyncClient, org_with_agent: OrgWithAgent) -> KbWithDocs:
+    """A knowledge base in the org with two small documents ingested using fake embeddings."""
+    headers = org_with_agent.headers
+    kb = await client.post("/api/v1/knowledge/knowledge-bases", headers=headers, json={"name": "e2-kb"})
+    assert kb.status_code == 201, kb.text
+    kb_id = kb.json()["id"]
+    up = await client.post(
+        f"/api/v1/knowledge/knowledge-bases/{kb_id}/documents",
+        headers=headers,
+        json={"documents": DEFAULT_DOCS},
+    )
+    assert up.status_code == 201, up.text
+    return KbWithDocs(org_with_agent, kb_id)

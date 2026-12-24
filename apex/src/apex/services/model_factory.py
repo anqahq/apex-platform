@@ -1,14 +1,49 @@
 """Shared factory for instantiating conduit chat models from provider primitives."""
 
+from typing import Any
+
 from conduit.core.protocols import ChatModel
 from conduit.providers.anthropic import AnthropicModel
 from conduit.providers.azure_openai import AzureOpenAIModel
 from conduit.providers.groq import GroqModel
 from conduit.providers.openai import OpenAIModel
+from conduit.providers.mock import MockModel
 from conduit.providers.openai_compatible import OpenAICompatibleModel
+from conduit.schema.responses import FunctionCall, Response, ToolCall, Usage
+
+from apex.core.config import settings
+
+TEST_ENVIRONMENT = "test"
+
+
+def _scripted_response(index: int, reply: str | dict[str, Any]) -> Response:
+    """Build a Response from a scripted reply: plain text, or {"tool_call": {...}, "text": ...}."""
+    usage = Usage(input_tokens=10, output_tokens=5, total_tokens=15)
+    if isinstance(reply, str):
+        return Response(content=reply, stop_reason="end_turn", usage=usage)
+    call = reply["tool_call"]
+    return Response(
+        content=reply.get("text", ""),
+        stop_reason="tool_use",
+        usage=usage,
+        tool_calls=[
+            ToolCall(
+                id=call.get("id", f"call_{index}"),
+                function=FunctionCall(name=call["name"], arguments=call.get("arguments", {})),
+            )
+        ],
+    )
+
+
+def create_scripted_model(model_id: str, config: dict[str, Any] | None) -> MockModel:
+    """Build a MockModel replaying config["replies"] in order (cycled)."""
+    replies = (config or {}).get("replies") or ["Mock response"]
+    return MockModel(
+        responses=[_scripted_response(i, r) for i, r in enumerate(replies)], model=model_id
+    )
 
 # Providers that do not require an API key by default (self-hosted, local)
-KEYLESS_PROVIDERS = {"openai_compatible", "ollama"}
+KEYLESS_PROVIDERS = {"openai_compatible", "ollama", "mock"}
 
 
 def create_conduit_model(
@@ -17,6 +52,8 @@ def create_conduit_model(
     api_key: str | None,
     base_url: str | None = None,
     api_version: str | None = None,
+    config: dict[str, Any] | None = None,
+    environment: str | None = None,
 ) -> ChatModel:
     """Instantiate the correct conduit ChatModel from provider primitives.
 
@@ -26,6 +63,8 @@ def create_conduit_model(
         api_key: API key, or None for keyless providers
         base_url: Override base URL (required for openai_compatible / azure_openai)
         api_version: Azure API version (azure_openai only)
+        config: ModelRef config; for the test-only ``mock`` provider, ``replies`` is the script
+        environment: Override of settings.environment (``mock`` requires "test")
 
     Returns:
         A conduit ChatModel ready to use as a context manager.
@@ -37,6 +76,9 @@ def create_conduit_model(
         raise ValueError("provider is required")
     provider = provider.lower()
     base_url = (base_url or "").strip() or None
+
+    if provider == "mock" and (environment or settings.environment) == TEST_ENVIRONMENT:
+        return create_scripted_model(model_id, config)
 
     if provider in ("openai_compatible", "ollama"):
         url = base_url or ("http://localhost:11434/v1" if provider == "ollama" else None)

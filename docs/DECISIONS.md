@@ -21,6 +21,23 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
+## 2026-12-24 · Deterministic test doubles for LLM and embeddings (E2-T1)
+
+**What:** New `settings.environment` (default `development`) and `settings.embedding_provider`.
+`create_conduit_model` accepts provider `mock` only when `environment == "test"`; replies come from
+the ModelRef `config["replies"]` (text, or `{"tool_call": {name, arguments}}`), and `ChatService`
+now passes `model_ref.config` through. `create_embedding_service` returns a hash-based 384-dim
+`FakeEmbeddingService` for `embedding_provider="fake"`, again only in the test environment; all
+four construction sites use it. Integration conftest enables both and adds `org_with_agent` and
+`kb_with_docs` fixtures.
+
+**Why:** Contract tests (E2) must run in CI without API keys or a model download, and the doubles
+must be impossible to switch on in a real deployment (both raise outside `test`).
+
+**Alternatives rejected:** monkeypatching `ChatService` / the embedding service in tests (does not
+exercise the real wiring and breaks when E3 swaps the runtime); a standalone mock server over HTTP
+(extra process, slower, needs a base URL on the connection).
+
 ## 2026-12-24 · Permissions and audit on knowledge endpoints (E1-T5)
 
 **What:** Knowledge routes now use `require_permission`: `knowledge:view` for reads/search,

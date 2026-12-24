@@ -52,3 +52,29 @@ class EmbeddingService:
             List of embedding vectors
         """
         return await self.embedding_model.embed_texts(texts)
+
+
+def create_embedding_service(
+    provider: str, model_name: str, batch_size: int, environment: str
+) -> EmbeddingService:
+    """Build the configured embedding service; the fake one is only allowed in the test env."""
+    if provider == "fake":
+        if environment != "test":
+            raise ValueError("The fake embedding provider is only available when ENVIRONMENT=test")
+        from apex.ml.rag.fake_embeddings import FakeEmbeddingService
+
+        return FakeEmbeddingService()  # type: ignore[return-value]
+    if provider != "huggingface":
+        raise ValueError(f"Unsupported embedding provider: {provider}")
+    return EmbeddingService(model_name=model_name, batch_size=batch_size)
+
+
+def create_embedding_service_from_settings() -> EmbeddingService:
+    from apex.core.config import settings
+
+    return create_embedding_service(
+        settings.embedding_provider,
+        settings.embedding_model,
+        settings.embedding_batch_size,
+        settings.environment,
+    )
