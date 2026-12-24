@@ -38,6 +38,13 @@ state endpoint, not internals.
 ValueError mapping). *Real Redis for state* (the store contract is identical and CI Redis is not
 needed). *Moving fixtures to a top-level conftest* (out of scope; churns existing tests).
 
+## 2026-12-25 · Knowledge contract test runs on pgvector (E2-T8)
+
+**What:** `test_contract_knowledge_journey.py` builds a `PgVectorStore` explicitly (fixture `pgvector_store`), shares it between the ingestion task and the search route, and asserts the type, so it no longer depends on `VECTOR_STORE_TYPE` (CI sets `memory`). Ranking uses three text docs sharing most words with the exact phrase in one; delete asserts remaining docs still return and none match the deleted content/source/id; KB delete asserts 404s and that the store (filtered and unfiltered) holds no vectors of that KB.
+
+**Why:** A contract test that never touches pgvector cannot protect E4 retrieval changes. It fails if the store drops the `knowledge_base_id` filter (the post-delete filtered search would return other KBs' rows from the shared DB, so `leftovers == []` fails once any other KB has vectors; the search is also not filtered by name, so a missing filter is only caught when the DB holds other data) or does not delete vectors (deleted chunk still returned by search; leftovers non-empty).
+
+**Alternatives rejected:** changing CI `VECTOR_STORE_TYPE` to `pgvector` (workflow files out of scope, would change all integration tests); optional CI diff: set `VECTOR_STORE_TYPE: pgvector` in `.github/workflows/backend.yml`.
 
 ## 2026-12-24 · Close test-double gaps from E2-T1 review (E2-T7)
 
