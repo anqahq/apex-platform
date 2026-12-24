@@ -23,10 +23,17 @@ def _test_doubles(monkeypatch):
     """Run the API with the scripted mock LLM provider and fake embeddings (no network, no keys)."""
     from apex.api import providers
     from apex.core.config import settings
+    from apex.services import document_ingestion_tasks
+    from apex.storage.vector_store import create_vector_store
 
     monkeypatch.setattr(settings, "environment", "test")
     monkeypatch.setattr(settings, "embedding_provider", "fake")
     monkeypatch.setattr(providers, "_embedding_service", None)
+    # With the in-memory store every create_vector_store() call is a separate instance, so the
+    # ingestion task and the search route would not see each other's vectors; share one.
+    shared_store = create_vector_store()
+    monkeypatch.setattr(providers, "_vector_store", shared_store)
+    monkeypatch.setattr(document_ingestion_tasks, "create_vector_store", lambda: shared_store)
     yield
     providers._embedding_service = None
 
