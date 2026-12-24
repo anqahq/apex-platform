@@ -28,6 +28,13 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 
 ---
 
+## 2026-12-24 · Portal: add shadcn switch/alert-dialog/badge, Radix Dialog, unwrap Axios `.data`
+**Commit:** (this commit)
+**What:** Added `ui/switch`, `ui/alert-dialog`, `ui/badge` (Radix `react-switch`, `react-alert-dialog`, `react-dialog` added to package.json). Rewrote `ui/dialog` on Radix Dialog (same exports plus `DialogTrigger`, `DialogClose`, close button). usage/audit-logs/retention pages now unwrap `response.data` in their `queryFn`s.
+**Why:** `npm run build` failed on missing components and `tsc` reported 27 errors. The usage/retention/audit pages read fields off the `AxiosResponse`, so they were also broken at runtime. The old custom Dialog returned null when closed, so a `DialogTrigger` could not live inside it; Radix gives it for free and is what shadcn ships.
+**Alternatives rejected:** bolting a `DialogTrigger` onto the hand-rolled Dialog (would need to render children while closed); changing the `quotaApi`/`retentionApi`/`auditLogsApi` helpers to return `.data` (touches every caller).
+
+
 ## 2026-12-24 · CPU-only torch
 **Commit:** see git log
 **What:** `torch` is pinned to 2.7.1 from the PyTorch CPU index
