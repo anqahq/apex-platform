@@ -138,7 +138,7 @@ async def test_resolve_scope_items_single_ref_loads_from_store():
         ],
         metadata=ConversationStateMetadata(
             conversation_id=str(conv_id),
-            user_id=str(user_id),
+            principal=str(user_id),
             agent_id=str(uuid4()),
             created_at="",
             last_activity_at="",
@@ -223,6 +223,8 @@ async def test_execute_run_empty_scope_sets_completed_with_error():
         async def get_with_scores(self, id):
             return type("Run", (), {
                 "id": run_id,
+                "organization_id": uuid4(),
+                "agent_id": None,
                 "status": "pending",
                 "scope_type": "single",
                 "scope_payload": {"conversation_id": str(uuid4()), "user_id": str(uuid4())},
@@ -261,6 +263,8 @@ async def test_execute_run_calls_judge_and_persists_scores(judge_snapshot):
         async def get_with_scores(self, id):
             r = type("Run", (), {
                 "id": run_id,
+                "organization_id": uuid4(),
+                "agent_id": None,
                 "status": "pending",
                 "scope_type": "single",
                 "scope_payload": {
@@ -278,7 +282,7 @@ async def test_execute_run_calls_judge_and_persists_scores(judge_snapshot):
         async def create(self, **kwargs):
             scores_created.append(kwargs)
 
-    async def mock_run_judge(turn, config):
+    async def mock_run_judge(turn, config, *, model=None):
         return JudgeResult(scores={"accuracy": 4}, raw_output="{}", comment=None)
 
     svc = EvaluationService(
@@ -288,12 +292,22 @@ async def test_execute_run_calls_judge_and_persists_scores(judge_snapshot):
     )
     # Patch run_judge so we don't call real LLM
     import apex.services.evaluation_service as evs
+    class FakeJudgeModel:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return None
+
     original = evs.run_judge
+    original_create = evs.create_judge_model
     evs.run_judge = mock_run_judge
+    evs.create_judge_model = lambda config: FakeJudgeModel()
     try:
         await svc.execute_run(run_id)
     finally:
         evs.run_judge = original
+        evs.create_judge_model = original_create
 
     assert any(u.get("status") == "running" for u in runs_seen)
     assert any(u.get("status") == "completed" for u in runs_seen)
