@@ -21,8 +21,23 @@ def fake_embedding(text: str, dim: int = FAKE_EMBEDDING_DIM) -> list[float]:
     return [v / norm for v in vec]
 
 
+class FakeEmbeddingModel:
+    """Stand-in for conduit's EmbeddingModel (what retrievers call)."""
+
+    async def embed_query(self, text: str) -> list[float]:
+        return fake_embedding(text)
+
+    async def embed_texts(
+        self, texts: list[str], *, batch_size: int | None = None
+    ) -> list[list[float]]:
+        return [fake_embedding(t) for t in texts]
+
+
 class FakeEmbeddingService:
     """Drop-in for EmbeddingService with deterministic 384-dim vectors."""
+
+    def __init__(self) -> None:
+        self.embedding_model = FakeEmbeddingModel()
 
     async def embed(self, texts: str | list[str]) -> dict[str, Any]:
         items = [texts] if isinstance(texts, str) else texts

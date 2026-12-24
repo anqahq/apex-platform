@@ -22,7 +22,11 @@ from apex.storage.conversation_state import (
     ConversationState,
     ConversationStateMetadata,
 )
-from apex.services.model_factory import KEYLESS_PROVIDERS, create_conduit_model
+from apex.services.model_factory import (
+    create_conduit_model,
+    ensure_provider_allowed,
+    is_keyless_provider,
+)
 from apex.storage.conversation_state_store import ConversationStateStore
 from conduit.agent import make_agent
 from conduit.schema.messages import ImageBlock, ImageSource, Message as ConduitMessage, TextBlock
@@ -85,9 +89,10 @@ class ChatService:
 
         provider = (connection.provider or "").lower()
         conn_type = (connection.connection_type or "").lower()
+        ensure_provider_allowed(provider)
 
         # Keyless providers (Ollama, self-hosted): only look up a key if explicitly configured
-        if provider in KEYLESS_PROVIDERS or conn_type in KEYLESS_PROVIDERS:
+        if is_keyless_provider(provider) or is_keyless_provider(conn_type):
             env_var = connection.api_key_env_var
             return os.getenv(env_var) if env_var else None
 
@@ -116,7 +121,7 @@ class ChatService:
         api_key = self._resolve_api_key(connection)
         config = connection.config or {}
         return create_conduit_model(
-            provider=conn_type if conn_type in KEYLESS_PROVIDERS else provider,
+            provider=conn_type if is_keyless_provider(conn_type) else provider,
             model_id=runtime_id,
             api_key=api_key,
             base_url=connection.base_url,
