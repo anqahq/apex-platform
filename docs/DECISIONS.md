@@ -37,6 +37,14 @@ guard depend on process state; `mock` failed late with an unrelated key error.
 **Alternatives rejected:** a plain string `embedding_model` on the fake (retrievers call
 `embed_query` on it); keeping `type: ignore` (hides the next missing member).
 
+## 2026-12-24 · Contract test: knowledge journey (E2-T3)
+
+**What:** `tests/integration/api/test_contract_knowledge_journey.py` drives the HTTP API end to end: create KB, upload text (JSON) plus a generated PDF and DOCX (multipart), wait for all chunks to be `ready`, exact-phrase search returns the matching chunk first, delete a document and search no longer returns it, delete the KB (404 afterwards).
+
+**Why:** Pins user-visible knowledge behaviour so E3/E4/E5 can change internals safely. Fixtures are generated in-test (hand-built PDF, python-docx), so no binary files are committed. It polls the document list rather than calling the finalize task, so it also covers the background task wiring.
+
+**Alternatives rejected:** committed binary fixtures (opaque in review); calling `finalize_document_embeddings_task` directly (skips the route's task scheduling).
+
 ## 2026-12-24 · Deterministic test doubles for LLM and embeddings (E2-T1)
 
 **What:** New `settings.environment` (default `development`) and `settings.embedding_provider`.
