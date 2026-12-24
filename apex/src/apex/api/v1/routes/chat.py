@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from apex.api.dependencies import get_current_principal
+from apex.api.providers import get_embedding_service, get_vector_store
 from apex.api.rate_limit import user_rate_limit
 from apex.api.v1.schemas.chat import (
     ChatRequest,
@@ -14,7 +15,6 @@ from apex.api.v1.schemas.chat import (
     ConversationStateMetadataResponse,
     ConversationStateResponse,
 )
-from apex.core.config import settings
 from apex.core.database import get_db
 from apex.repositories.agent_repository import AgentRepository
 from apex.repositories.chat_event_repository import ChatEventRepository
@@ -24,8 +24,6 @@ from apex.services.guardrail_service import GuardrailService
 from apex.services.pii_detector import PiiDetector
 from apex.services.rag_tool_service import RAGToolService
 from apex.repositories.audit_log_repository import AuditLogRepository
-from apex.ml.rag.embeddings import EmbeddingService
-from apex.storage.vector_store import ApexVectorStore
 from apex.storage.conversation_state_store import ConversationStateStore
 from apex.repositories.connection_repository import ConnectionRepository
 from apex.repositories.org_quota_repository import OrgQuotaRepository
@@ -37,41 +35,6 @@ from apex.core.exceptions import QuotaExceeded
 logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["chat"])
-
-# Fallback global services (used if app state not available)
-_vector_store: ApexVectorStore | None = None
-_embedding_service: EmbeddingService | None = None
-
-
-def get_vector_store(request: Request) -> ApexVectorStore:
-    """Get vector store instance from app state or create fallback."""
-    # Try to get from app state (preloaded)
-    if hasattr(request.app.state, "vector_store") and request.app.state.vector_store:
-        return request.app.state.vector_store
-    
-    # Fallback to global singleton
-    global _vector_store
-    if _vector_store is None:
-        from apex.storage.vector_store import create_vector_store
-        _vector_store = create_vector_store()
-    return _vector_store
-
-
-def get_embedding_service(request: Request) -> EmbeddingService:
-    """Get embedding service instance from app state or create fallback."""
-    # Try to get from app state (preloaded)
-    if hasattr(request.app.state, "embedding_service") and request.app.state.embedding_service:
-        return request.app.state.embedding_service
-    
-    # Fallback to lazy loading
-    global _embedding_service
-    if _embedding_service is None:
-        _embedding_service = EmbeddingService(
-            model_name=settings.embedding_model,
-            batch_size=settings.embedding_batch_size,
-        )
-    return _embedding_service
-
 
 def get_conversation_state_store(request: Request) -> ConversationStateStore | None:
     """Get conversation state store from app state."""
