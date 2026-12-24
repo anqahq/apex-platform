@@ -24,6 +24,7 @@ the same commands as `.github/workflows/backend.yml`:
 | integration | **38 failed, 5 errors, 13 passed** | (1) 26× `asyncpg InterfaceError: another operation is in progress`: module-scoped `client` fixture shares the app's global engine across event loops; (2) 10× tests assign `settings.is_enterprise`, now a read-only property; (3) 5× registration emails on special-use domains (`@test.com`/`.local`) rejected by email-validator → 422 |
 | conduit | 172 pass, 21 errors | `httpx_mock` fixture missing: CI must install Conduit's dev dependencies (`pytest-httpx`) |
 | portal lint | passes | |
+| portal build | **fails** | `@/components/ui/{switch,alert-dialog,badge}` are imported but were never created (shadcn components missing). Until 2026-12-24 the root `.gitignore` rule `lib/` also hid `portal/src/lib/`, so 11 portal files had never been committed |
 | portal type-check | **27 errors** | `settings/usage` (11), `settings/audit-logs` (7), `settings/retention` (7), `settings/roles` (1), `ExportPanel.tsx` (1). Usage page reads fields from the Axios response instead of `.data`, so it is likely broken at runtime too |
 
 ## Tasks
@@ -78,10 +79,13 @@ Scope:
 Done when:
 - `poetry run mypy src/apex --ignore-missing-imports` passes.
 
-### T5: Portal type errors
+### T5: Portal type errors and production build
 Outcome: pull-request
 Depends on: none
 Scope:
+- Add the missing shadcn/ui components `switch`, `alert-dialog` and `badge` to
+  `portal/src/components/ui/` (with their Radix dependencies), matching the style of
+  the existing ones.
 - Fix the 27 `tsc --noEmit` errors in `settings/usage`, `settings/audit-logs`,
   `settings/retention`, `settings/roles` and `ExportPanel.tsx`
   (`DialogTrigger` missing from `@/components/ui/dialog`; add it from shadcn).

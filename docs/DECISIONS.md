@@ -22,6 +22,20 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 
 ---
 
+## 2026-12-24 · Stop ignoring portal/src/lib
+**Commit:** follow-up to initial import
+**What:** Anchor the Python-template rules `lib/` and `lib64/` in `.gitignore` to the repo
+root (`/lib/`, `/lib64/`) and commit all of `portal/src/lib/` (API clients, auth store,
+hooks, types), including 11 files that had never been committed.
+**Why:** The unanchored `lib/` matched `portal/src/lib/`. Older files there were tracked
+only because they predated the rule; newer ones were silently ignored, so a clean clone
+could not build the portal. Found when the first public CI build failed with
+`Can't resolve '@/lib/api/auth'`.
+**Alternatives rejected:** *Force-add the files and keep the rule* — the next new file in
+`portal/src/lib/` would be ignored again.
+
+---
+
 ## 2026-12-24 · Fresh public repository, CI that runs, rebuild plan
 **Commit:** initial import
 **What:** Apex moves to a new public repository with a single import commit; the earlier

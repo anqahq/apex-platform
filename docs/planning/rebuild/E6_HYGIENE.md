@@ -71,6 +71,21 @@ Scope:
 Done when:
 - E2 contract tests pass; route modules hold no business logic.
 
+### T7: Dependency upgrade triage
+Outcome: report
+Depends on: none
+Scope:
+- Dependabot reported 367 open alerts on 2026-12-24 (9 critical, 141 high, 172
+  medium, 45 low) and opened PRs for major upgrades (Next 14 → 16, pypdf 4 → 7,
+  redis-py 5 → 8, zod 3 → 4, vite 5 → 8, lucide-react, @hookform/resolvers).
+  Automatic security-fix PRs are switched off; alerts stay on.
+- Group alerts by package; mark which are reachable in Apex; propose an upgrade
+  order (critical/high first, majors as their own tasks), noting packages that E3
+  (Conduit removal), E4 (sentence-transformers) or E7 (scope cut) will remove anyway.
+Done when:
+- The report lists each critical/high alert with package, fix version, whether it is
+  reachable, and the proposed task that fixes it.
+
 ### T6: PII detection decision
 Outcome: report
 Depends on: none
