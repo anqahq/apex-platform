@@ -152,9 +152,6 @@ async def test_input_redact_strips_email_before_llm(monkeypatch):
 
     captured_message: list[str] = []
 
-    from apex.services import chat_service as cs_mod
-    original_make_agent = __builtins__  # not used
-
     async def capture_invoke(content, **kw):
         captured_message.append(str(content))
         return _make_conduit_result("Redacted reply")

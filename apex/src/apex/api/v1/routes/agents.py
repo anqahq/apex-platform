@@ -211,7 +211,7 @@ async def get_default_agent(
 
     result = await db.execute(
         select(AgentModel)
-        .where(AgentModel.organization_id == organization_id, AgentModel.is_default == True)
+        .where(AgentModel.organization_id == organization_id, AgentModel.is_default.is_(True))
     )
     agent = result.scalar_one_or_none()
 
@@ -520,7 +520,6 @@ async def set_default_agent(
 
     organization_id = UUID(user_data.get("org_id"))
 
-    agent_repo = AgentRepository(db)
     result = await db.execute(
         select(AgentModel)
         .where(AgentModel.id == agent_id, AgentModel.organization_id == organization_id)

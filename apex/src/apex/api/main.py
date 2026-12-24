@@ -3,7 +3,6 @@
 import json
 import logging
 import os
-import sys
 from contextlib import asynccontextmanager
 
 from dotenv import load_dotenv

@@ -5,7 +5,7 @@ from uuid import uuid4
 import pytest
 
 from apex.ml.evaluation.judge import JudgeResult
-from apex.services.evaluation_service import EvaluationService, ScopeItem
+from apex.services.evaluation_service import EvaluationService
 
 
 @pytest.fixture
@@ -31,7 +31,6 @@ async def test_create_run(org_id, judge_snapshot):
     class FakeRunRepo:
         async def create(self, **kwargs):
             nonlocal created_run
-            from apex.models.evaluation import EvaluationRun
             created_run = type("Run", (), {"id": uuid4(), **kwargs})()
             return created_run
 

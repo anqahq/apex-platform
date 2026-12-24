@@ -1,6 +1,6 @@
 """User, Organization, and OrganizationMember models."""
 
-from typing import TYPE_CHECKING, List, Optional
+from typing import List, Optional
 from uuid import UUID
 
 from sqlalchemy import Boolean, ForeignKey, JSON, String, Text

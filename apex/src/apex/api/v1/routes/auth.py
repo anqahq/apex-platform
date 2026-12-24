@@ -3,10 +3,9 @@
 import json
 import logging
 import secrets
-from typing import List, Optional
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Body, Depends, Form, HTTPException, Request, Response, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response, status
 from fastapi.responses import RedirectResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -24,7 +23,7 @@ from apex.api.v1.schemas.auth import (
     TokenResponse,
     UserResponse,
 )
-from apex.api.dependencies import get_current_principal, get_current_user_token, require_enterprise, require_permission
+from apex.api.dependencies import get_current_user_token, require_enterprise, require_permission
 from apex.core.audit_actions import Action
 from apex.services.audit_logger import AuditLogger, get_audit_logger
 from apex.api.rate_limit import ip_rate_limit
@@ -35,7 +34,6 @@ from apex.core.security import (
     create_refresh_token,
     decode_access_token,
     get_password_hash,
-    get_role_permissions,
     verify_password,
 )
 from apex.repositories.role_repository import RoleRepository
@@ -249,7 +247,7 @@ async def login(
     _sso_check = await db.execute(
         select(OrganizationMember, Organization)
         .join(Organization)
-        .where(OrganizationMember.user_id == user.id, OrganizationMember.is_active == True)
+        .where(OrganizationMember.user_id == user.id, OrganizationMember.is_active.is_(True))
         .order_by(OrganizationMember.created_at)
         .limit(1)
     )
@@ -258,8 +256,8 @@ async def login(
         _sso_cfg = await db.execute(
             select(SsoConfig).where(
                 SsoConfig.organization_id == _first[1].id,
-                SsoConfig.force_sso == True,
-                SsoConfig.enabled == True,
+                SsoConfig.force_sso.is_(True),
+                SsoConfig.enabled.is_(True),
             )
         )
         if _sso_cfg.scalar_one_or_none():
@@ -271,7 +269,7 @@ async def login(
     result = await db.execute(
         select(OrganizationMember, Organization)
         .join(Organization)
-        .where(OrganizationMember.user_id == user.id, OrganizationMember.is_active == True)
+        .where(OrganizationMember.user_id == user.id, OrganizationMember.is_active.is_(True))
         .order_by(OrganizationMember.created_at)
     )
     memberships = result.all()
@@ -318,7 +316,7 @@ async def refresh_token_endpoint(
         .where(
             OrganizationMember.user_id == user.id,
             OrganizationMember.organization_id == UUID(org_id),
-            OrganizationMember.is_active == True,
+            OrganizationMember.is_active.is_(True),
         )
     )
     membership = result.first()
@@ -330,7 +328,7 @@ async def refresh_token_endpoint(
     result = await db.execute(
         select(OrganizationMember, Organization)
         .join(Organization)
-        .where(OrganizationMember.user_id == user.id, OrganizationMember.is_active == True)
+        .where(OrganizationMember.user_id == user.id, OrganizationMember.is_active.is_(True))
     )
     all_memberships = result.all()
     orgs = [{"id": str(org.id), "name": org.name, "role": member.role} for member, org in all_memberships]
@@ -366,7 +364,7 @@ async def get_current_user_info(
     result = await db.execute(
         select(OrganizationMember, Organization)
         .join(Organization)
-        .where(OrganizationMember.user_id == current_user.id, OrganizationMember.is_active == True)
+        .where(OrganizationMember.user_id == current_user.id, OrganizationMember.is_active.is_(True))
     )
     memberships = result.all()
     if not memberships:
@@ -406,7 +404,7 @@ async def switch_organization(
         .where(
             OrganizationMember.user_id == current_user.id,
             OrganizationMember.organization_id == UUID(body.org_id),
-            OrganizationMember.is_active == True,
+            OrganizationMember.is_active.is_(True),
         )
     )
     membership = result.first()
@@ -418,7 +416,7 @@ async def switch_organization(
     result = await db.execute(
         select(OrganizationMember, Organization)
         .join(Organization)
-        .where(OrganizationMember.user_id == current_user.id, OrganizationMember.is_active == True)
+        .where(OrganizationMember.user_id == current_user.id, OrganizationMember.is_active.is_(True))
     )
     all_memberships = result.all()
     orgs = [{"id": str(org.id), "name": org.name, "role": member.role} for member, org in all_memberships]
@@ -440,7 +438,7 @@ async def invite_user(
     """Admin invites a user to the current organization as end_user."""
     result = await db.execute(
         select(OrganizationMember)
-        .where(OrganizationMember.user_id == current_user.id, OrganizationMember.is_active == True)
+        .where(OrganizationMember.user_id == current_user.id, OrganizationMember.is_active.is_(True))
         .order_by(OrganizationMember.created_at)
         .limit(1)
     )
@@ -587,7 +585,7 @@ async def saml_acs(
         .join(Organization)
         .where(
             OrganizationMember.user_id == member.user_id,
-            OrganizationMember.is_active == True,
+            OrganizationMember.is_active.is_(True),
         )
     )
     all_memberships = result.all()
@@ -707,7 +705,7 @@ async def get_sso_config(
     """Return the SSO config for the caller's current org."""
     result = await db.execute(
         select(OrganizationMember)
-        .where(OrganizationMember.user_id == current_user.id, OrganizationMember.is_active == True)
+        .where(OrganizationMember.user_id == current_user.id, OrganizationMember.is_active.is_(True))
         .order_by(OrganizationMember.created_at)
         .limit(1)
     )
@@ -736,7 +734,7 @@ async def upsert_sso_config(
     result = await db.execute(
         select(OrganizationMember, Organization)
         .join(Organization)
-        .where(OrganizationMember.user_id == current_user.id, OrganizationMember.is_active == True)
+        .where(OrganizationMember.user_id == current_user.id, OrganizationMember.is_active.is_(True))
         .order_by(OrganizationMember.created_at)
         .limit(1)
     )
@@ -818,7 +816,7 @@ async def accept_invite(
     result = await db.execute(
         select(OrganizationMember, Organization)
         .join(Organization)
-        .where(OrganizationMember.user_id == user.id, OrganizationMember.is_active == True)
+        .where(OrganizationMember.user_id == user.id, OrganizationMember.is_active.is_(True))
         .limit(1)
     )
     membership = result.first()

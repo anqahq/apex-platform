@@ -116,7 +116,7 @@ def test_csv_format_yields_header_first():
 
 def test_iter_rows_skips_empty_messages():
     async def _run():
-        from unittest.mock import AsyncMock, MagicMock
+        from unittest.mock import MagicMock
 
         conv = MagicMock()
         conv.messages = None
