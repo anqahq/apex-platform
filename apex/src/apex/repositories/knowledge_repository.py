@@ -3,7 +3,7 @@
 from typing import Optional
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -99,6 +99,15 @@ class DocumentRepository(BaseRepository[Document]):
             select(Document).where(Document.id.in_(document_ids))
         )
         return list(result.scalars().all())
+
+    async def delete_by_ids(self, document_ids: list[UUID]) -> None:
+        """Delete all given documents with a single statement."""
+        if not document_ids:
+            return
+        await self.session.execute(
+            delete(Document).where(Document.id.in_(document_ids))
+        )
+        await self.session.flush()
 
     async def create_batch(self, documents: list[dict]) -> list[Document]:
         """Create multiple documents in batch.

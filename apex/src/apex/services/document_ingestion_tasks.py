@@ -10,6 +10,7 @@ from apex.repositories.knowledge_repository import (
     DocumentRepository,
     KnowledgeBaseRepository,
 )
+from apex.repositories.tool_repository import ToolRepository
 from apex.services.knowledge_service import KnowledgeService
 from apex.storage.vector_store import create_vector_store
 
@@ -34,6 +35,7 @@ async def finalize_document_embeddings_task(
             knowledge_service = KnowledgeService(
                 knowledge_base_repo=kb_repo,
                 document_repo=doc_repo,
+                tool_repo=ToolRepository(session),
                 vector_store=vector_store,
                 embedding_service=embedding_service,
             )

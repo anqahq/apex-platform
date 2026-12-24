@@ -24,6 +24,7 @@ if os.getenv("GROQ_API_KEY"):
 else:
     print("⚠ GROQ_API_KEY not found in environment", flush=True)
 
+from apex.api.error_handlers import register_error_handlers
 from apex.api.v1.routes import agents, auth, chat, connections, evaluation, fine_tuning, knowledge, model_refs, monitoring, schedules, tools, webhooks
 from apex.api.v1.routes.api_keys import router as api_keys_router
 from apex.api.v1.routes.audit_logs import router as audit_logs_router
@@ -304,6 +305,9 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
             "body": body_str if body_str != 'Empty body' else None
         },
     )
+
+
+register_error_handlers(app)
 
 
 # Global exception handler for all unhandled exceptions
