@@ -31,10 +31,19 @@ The checks were measured on 2026-12-24 (see [E0B_CI_BASELINE.md](E0B_CI_BASELINE
 most backend checks and the portal type-check fail. Only checks that pass are marked
 required in branch protection; each other check becomes required when E0B fixes it.
 
+Branch protection on `main` (since 2026-12-24): pull request required (0 approvals),
+no force pushes or deletion, admins may bypass. Required checks:
+`backend-migrations`, `conduit-tests`, `frontend-lint`, `gitleaks`, `codeql (python)`,
+`codeql (javascript-typescript)`. Not yet required (red): `backend-lint`,
+`backend-typecheck`, `backend-unit`, `backend-integration`, `frontend-type-check`,
+`frontend-build`. `docker-smoke` runs on `main` only and is not a PR check.
+
+Repository security: secret scanning with push protection, Dependabot alerts,
+private vulnerability reporting. Automatic Dependabot security-fix PRs are off until
+the triage in E6-T7; weekly version-update PRs stay on.
+
 ## Remaining operator steps
 
-- Branch protection on `main`: pull request required, required checks = the passing
-  ones, no force pushes.
 - Register the repo with the factory (`project add-url`) and give the Factory GitHub App
   access to it; set the project pipeline's `checks` to the required checks.
 - File the `apex-rebuild` epic and its features from this folder.

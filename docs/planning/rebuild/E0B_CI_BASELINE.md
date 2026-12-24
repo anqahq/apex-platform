@@ -16,7 +16,7 @@ the same commands as `.github/workflows/backend.yml`:
 
 | Check | Result | Root cause |
 |---|---|---|
-| ruff | **1137 errors**, 732 auto-fixable | Lint never enforced |
+| ruff | **~120 errors** with ruff's default rules (now explicit in `pyproject.toml`); 1137 under a broader rule set | Lint never enforced |
 | mypy | **110 errors in 33 files** | Type check never enforced |
 | ruff/mypy in CI | **would not start** | Neither is in `apex` dev dependencies; `poetry run ruff` fails |
 | unit | **collection error** + 4 failures (116 pass) | `tests/unit/ml/test_evaluation_judge.py` imports removed `_create_judge_model`; failures in `test_evaluation_service.py`, `test_vector_store_multi_kb.py` and others |
@@ -58,16 +58,18 @@ Scope:
 Done when:
 - `pytest tests/unit` and `pytest tests/integration` pass against Postgres + Redis.
 
-### T3: Lint and type-check dependencies and auto-fixes
+### T3: Lint to zero
 Outcome: pull-request
 Depends on: none
 Scope:
 - Add `ruff` and `mypy` to `apex` dev dependencies (pin versions).
-- `ruff check --fix` (safe fixes only) in one commit; then review the ruff rule set
-  in `pyproject.toml`: keep rules that catch bugs, drop pure-style rules that are
-  not worth 400 manual edits, and record the choice.
+- `ruff` and `mypy` are already pinned in dev dependencies and the default rule set
+  is explicit in `pyproject.toml` (done 2026-12-24).
+- Fix the ~120 errors under the default rules (`ruff check --fix` for safe fixes,
+  then by hand). Then consider widening the rule set (e.g. `I`, `B`, `UP`) in a
+  separate commit, recording the choice.
 Done when:
-- `poetry run ruff check .` passes, or the PR lists the remaining count by rule.
+- `backend-lint` passes in CI.
 
 ### T4: mypy to zero
 Outcome: pull-request
