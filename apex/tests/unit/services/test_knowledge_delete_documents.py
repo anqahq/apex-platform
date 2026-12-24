@@ -49,3 +49,16 @@ async def test_delete_documents_foreign_or_missing_deletes_nothing() -> None:
 
     vs.delete_documents.assert_not_awaited()
     doc_repo.delete_by_ids.assert_not_awaited()
+
+
+async def test_delete_documents_dedupes_duplicate_ids() -> None:
+    kb = uuid4()
+    docs = [SimpleNamespace(id=uuid4(), knowledge_base_id=kb, vector_id=f"v{i}") for i in range(2)]
+    svc, doc_repo, vs = _setup(docs)
+    a, b = docs[0].id, docs[1].id
+
+    await svc.delete_documents(kb, [a, b, a, b, a])
+
+    doc_repo.get_by_ids.assert_awaited_once_with([a, b])
+    vs.delete_documents.assert_awaited_once_with(["v0", "v1"], kb)
+    doc_repo.delete_by_ids.assert_awaited_once_with([a, b])
