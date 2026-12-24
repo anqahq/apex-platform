@@ -21,6 +21,12 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
+## 2026-12-24 · Regression tests for `BaseRepository.update` keyword-argument call sites
+**Commit:** (this commit)
+**What:** `tests/unit/services/test_repository_update_calls.py` covers KB rename (`KnowledgeService.update_knowledge_base`), KB tool update (route `update_tool`) and `ToolService.update_tool`: each asserts `update(id, **fields)` is called with keywords only and that a `None` result is handled (ValueError / 404 / `None`). A grep of `apex/src` found no remaining positional `.update(id, dict)` calls.
+**Why:** E0B fixed the three `TypeError` call sites but added no test, so a regression would go unnoticed.
+**Alternatives rejected:** a real-DB integration test — slower and not needed to pin the call signature; the mocks' side effect has the real `update(id, **kwargs)` signature.
+
 ---
 
 ## 2026-12-24 · Extend KB org-isolation test (E1-T2)
