@@ -28,23 +28,26 @@ path to a green baseline.
 ## Ratchet
 
 The checks were measured on 2026-12-24 (see [E0B_CI_BASELINE.md](E0B_CI_BASELINE.md)):
-most backend checks and the portal type-check fail. Only checks that pass are marked
-required in branch protection; each other check becomes required when E0B fixes it.
+most backend checks and the portal type-check failed. Only passing checks were required
+at first; each other check was to become required when E0B fixed it.
 
-Branch protection on `main` (since 2026-12-24): pull request required (0 approvals),
-no force pushes or deletion, admins may bypass. Required checks:
-`backend-migrations`, `conduit-tests`, `frontend-lint`, `gitleaks`, `codeql (python)`,
-`codeql (javascript-typescript)`. Not yet required (red): `backend-lint`,
-`backend-typecheck`, `backend-unit`, `backend-integration`, `frontend-type-check`,
-`frontend-build`. `docker-smoke` runs on `main` only and is not a PR check.
+**Ratchet complete (2026-12-24):** E0B (feature PR #25) turned every check green, and all
+twelve are now required, both in branch protection on `main` and in the factory pipeline's
+`checks` step: `backend-lint`, `backend-typecheck`, `backend-unit`, `backend-migrations`,
+`backend-integration`, `conduit-tests`, `frontend-lint`, `frontend-type-check`,
+`frontend-build`, `gitleaks`, `codeql (python)`, `codeql (javascript-typescript)`.
+Branch protection: pull request required (0 approvals), no force pushes or deletion,
+admins may bypass. `docker-smoke` runs on `main` only and is not a PR check.
 
 Repository security: secret scanning with push protection, Dependabot alerts,
 private vulnerability reporting. Dependabot opens no PRs until the triage in E6-T7
 (security-fix PRs off, version-update limit 0); the 22 PRs it opened on 2026-12-24
 were closed. Alerts stay on.
 
-## Remaining operator steps
+## Operator steps (done 2026-12-24)
 
-- Register the repo with the factory (`project add-url`) and give the Factory GitHub App
-  access to it; set the project pipeline's `checks` to the required checks.
-- File the `apex-rebuild` epic and its features from this folder.
+- Repo registered with the factory as `apex-platform`; Factory GitHub App installed;
+  snapshot built; pipeline requires all twelve checks and merges task PRs into
+  `feature/**` branches.
+- `apex-rebuild` epic filed; E0B finished. Remaining features are filed one at a time
+  from this folder.

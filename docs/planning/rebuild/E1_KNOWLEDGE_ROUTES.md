@@ -34,35 +34,41 @@ lines), `auth.py` (833) and `agents.py` (630) later.
 - The upload-files 500 path returns `str(e)` to the client.
 - No knowledge endpoint uses `require_permission` (`apex/src/apex/api/dependencies.py:194`),
   though `knowledge:*` permissions exist (see `tests/unit/api/test_require_permission.py`).
-- `tests/integration/api/test_org_isolation.py::test_knowledge_base_isolation` calls
+- `tests/integration/api/test_org_isolation.py::test_knowledge_base_isolation` called
   `/api/v1/knowledge` and `/api/v1/knowledge/{id}`; the real paths are
-  `/api/v1/knowledge/knowledge-bases[/{id}]`, so the test cannot pass.
+  `/api/v1/knowledge/knowledge-bases[/{id}]`, so the test could not pass.
+
+**Already fixed by E0B (PR #25):** the three `update(id, dict)` calls now pass
+`**data` and handle a `None` result (found by mypy in E0B-T4), and the isolation test
+uses the right URLs and covers get + delete (E0B-T2). Neither has a regression test for
+the `update` calls, and the isolation test does not cover update, documents, search or
+upload. T1 and T2 below cover only what is left.
 
 ## Tasks
 
-### T1: Fix positional-dict calls to BaseRepository.update
+### T1: Regression tests for the BaseRepository.update fixes
 Outcome: pull-request
 Depends on: none
 Scope:
-- Change the three call sites above to `update(id, **data)`.
-- Add unit tests (fake repository or AsyncMock) proving each service/route path
-  passes keyword arguments: KB rename, KB tool update, `ToolService.update_tool`.
-- Grep the codebase for any other `.update(<id>, <dict>)` call and fix it.
+- E0B already changed the three call sites (`knowledge_service.py` KB update,
+  `routes/knowledge.py` KB tool update, `tool_service.py` `update_tool`) to
+  `update(id, **data)`. Add unit tests (fake repository or `AsyncMock`) proving each
+  path passes keyword arguments and handles `update()` returning `None`: KB rename,
+  KB tool update, `ToolService.update_tool`.
+- Grep `apex/src` for any remaining `.update(<id>, <dict>)` positional call and fix it.
 Done when:
-- Renaming a knowledge base, updating a KB tool and `PUT /tools/{id}` no longer
-  raise `TypeError`; new unit tests fail on the old code and pass on the new.
-- `DECISIONS.md` entry added.
+- The new unit tests fail if a call site goes back to passing a dict positionally,
+  and pass now.
 
-### T2: Fix the knowledge-base org isolation test
+### T2: Extend the knowledge-base org isolation test
 Outcome: pull-request
 Depends on: none
 Scope:
-- Correct the URLs in `test_knowledge_base_isolation` to
-  `/api/v1/knowledge/knowledge-bases` and `/api/v1/knowledge/knowledge-bases/{id}`.
-- Extend it: org B also gets 404 on update (`PUT`), list documents, search and
+- `test_knowledge_base_isolation` already uses the right URLs and covers get and
+  delete. Extend it: org B also gets 404 on update (`PUT`), list documents, search and
   upload for org A's KB.
 Done when:
-- The test exercises real endpoints and passes against a database (CI integration job).
+- The test exercises those endpoints and passes in the CI integration job.
 
 ### T3: Shared knowledge dependencies
 Outcome: pull-request

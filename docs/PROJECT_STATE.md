@@ -47,7 +47,7 @@ Clear an item by moving it to the relevant "done" row in the Status table, or de
 | Evaluation — weak spot clustering | ✅ Done | |
 | Monitoring | ✅ Done | ChatEvent model, MonitoringService, `/monitoring` routes + portal page |
 | Multi-tenancy (org + members + roles) | ✅ Done | org isolation verified (Phase 0 audit complete) |
-| OSS readiness (Phase 0) | 🟡 Partial | LICENSE, enterprise gate, docs. CI workflows exist and run on push/PR since 2026-12-24, but most backend checks and the portal type-check fail; the KB org isolation test calls wrong URLs. See `planning/rebuild/E0B_CI_BASELINE.md` |
+| OSS readiness (Phase 0) | 🟡 Partial | LICENSE, enterprise gate, docs. Public repo `anqahq/apex-platform`. CI green on every check since 2026-12-24 (E0B), and all 12 checks are required on `main`. See `planning/rebuild/E0_PUBLIC_AND_CI.md` |
 | Docker Compose dev stack | ✅ Done | |
 | Self-querying RAG (Phase 1.1) | ✅ Done | `QueryParser` + `self_querying_enabled` agent flag + portal toggle |
 | Scores → improvement loop | ❌ TODO | how judge/human scores drive model/prompt/training choices |

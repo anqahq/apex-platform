@@ -79,11 +79,17 @@ factory epics are marked **(operator)**: the factory cannot push `.github/workfl
 - **Every task body is self-contained.** Workers see only the repo and the task body,
   not this conversation or other tasks. Each task lists the files, facts and a
   `Done when` section.
-- **Workers may not have Postgres/Redis.** Tasks write unit tests with fakes where
-  possible; integration tests run in CI on the PR.
+- **Workers have no Postgres/Redis.** Tasks write unit tests with fakes where
+  possible; integration tests run in CI on the PR. All twelve CI checks are required
+  in the pipeline, so a task PR merges into its feature branch only when everything
+  is green.
 - **Each task adds a `docs/DECISIONS.md` entry** (the `commit-msg` hook requires it
-  for changes under `apex/`, `portal/`, `conduit/`) and updates
+  for changes under `apex/`, `portal/`, `conduit/`) below the `<!-- New entries go
+  below this line -->` marker, never inside the template block, and updates
   `docs/PROJECT_STATE.md` when a feature ships.
+- **Tasks in one feature that run at the same time** often conflict on the top of
+  `DECISIONS.md` and can clash semantically (E0B: T2's test vs T4's signature fix).
+  The factory reworks conflicts by itself; required checks catch the clashes.
 - **Models** are chosen when filing, from the factory's `models` list.
 
 ## Task format
