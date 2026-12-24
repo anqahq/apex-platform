@@ -161,7 +161,7 @@ class ToolService:
         if not update_data:
             return tool
 
-        updated = await self.tool_repo.update(tool_id, update_data)
+        updated = await self.tool_repo.update(tool_id, **update_data)
         return updated
 
     async def delete_tool(

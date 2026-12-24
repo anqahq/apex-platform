@@ -88,7 +88,7 @@ class WeakSpotService:
         previews = [_messages_to_preview(r.messages) for r in raw]
 
         if total < _MIN_TO_CLUSTER:
-            clusters = [WeakSpotCluster(
+            small_clusters = [WeakSpotCluster(
                 cluster_id=0,
                 size=total,
                 avg_score=round(sum(r.avg_score for r in raw) / total, 2),
@@ -105,7 +105,7 @@ class WeakSpotService:
                 ],
             )]
             return WeakSpotResult(
-                clusters=clusters,
+                clusters=small_clusters,
                 total_weak_scores=total,
                 threshold=threshold,
                 note="Not enough data to form multiple clusters — run more evaluations.",

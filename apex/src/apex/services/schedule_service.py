@@ -67,7 +67,7 @@ class ScheduleService:
         cron_changed = data.cron_expression is not None
         enabled_changed = data.enabled is not None
 
-        if cron_changed:
+        if data.cron_expression is not None:
             _validate_cron(data.cron_expression)
             kwargs["cron_expression"] = data.cron_expression
         if enabled_changed:
@@ -84,6 +84,8 @@ class ScheduleService:
             )
 
         updated = await self.repo.update(schedule.id, **kwargs)
+        if updated is None:
+            raise LookupError(f"Schedule {id} not found")
         return updated
 
     async def delete(self, id: UUID, organization_id: UUID) -> None:

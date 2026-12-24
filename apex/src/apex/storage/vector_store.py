@@ -25,7 +25,7 @@ def create_vector_store() -> "ApexVectorStore":
     """
     store_type = (settings.vector_store_type or "pgvector").strip().lower()
     if store_type == "memory":
-        backend = MemoryVectorStore()
+        backend: VectorStore = MemoryVectorStore()
         logger.info("Using in-memory vector store (not persistent)")
     else:
         # Default: pgvector (persistent)

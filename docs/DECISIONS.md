@@ -13,6 +13,12 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 
 **Entry shape**
 ```
+## 2026-12-24 · mypy to zero (`mypy src/apex --ignore-missing-imports`)
+**Commit:** (this commit)
+**What:** 98 → 0 errors. Real bugs fixed: `repo.update(id, dict)` calls in `tool_service`, `knowledge_service` and the knowledge tool route (the repo takes `**kwargs`, so these raised `TypeError`); `Optional` results of `update()`/`get_agent()` used unchecked (404/ValueError/fallthrough now); `AgentVersionRepository | None` used unchecked; `FineTuningExportService` annotation name undefined; `min_items` → `min_length` in knowledge schemas; `blpop` takes a list of keys. Added the `pydantic.mypy` plugin (understands `Field(None, ...)` defaults). `RoleResponse.from_orm` renamed `from_role` (shadowed pydantic's). Remaining `type: ignore`s are commented: redis sync/async union typing, `Result.rowcount`, dict→model coercion by pydantic, `async with` on `ChatModel`, multimodal `ainvoke` content.
+**Why:** Make mypy enforceable in CI.
+**Alternatives rejected:** loosening mypy config (`disable_error_code`) — hides the real Optional bugs; adding `__aenter__` to conduit's `ChatModel` ABC — cross-package change out of this task's scope.
+
 ## 2026-12-24 · Integration tests: function-scoped `client` + engine dispose; no reserved email TLDs
 **Commit:** (this commit)
 **What:** One shared function-scoped `client` fixture in `tests/integration/api/conftest.py` (the six per-file module-scoped copies are removed). It disposes the app's global SQLAlchemy engine after each test. `test_roles.py` registers `@test.com` addresses with a random suffix instead of `@test.invalid`.

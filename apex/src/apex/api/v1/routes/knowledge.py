@@ -3,6 +3,7 @@
 import logging
 import os
 import re
+from typing import Any
 from uuid import UUID
 
 from fastapi import (
@@ -844,7 +845,7 @@ async def update_tool(
             status_code=status.HTTP_404_NOT_FOUND, detail="Tool not found"
         )
 
-    update_data = {}
+    update_data: dict[str, Any] = {}
     if tool_data.name is not None:
         update_data["name"] = tool_data.name
     if tool_data.description is not None:
@@ -855,7 +856,9 @@ async def update_tool(
         update_data["config"] = {**existing, **tool_data.config}
 
     if update_data:
-        updated_tool = await tool_repo.update(tool_id, update_data)
+        updated_tool = await tool_repo.update(tool_id, **update_data)
+        if updated_tool is None:
+            raise HTTPException(status_code=404, detail="Tool not found")
     else:
         updated_tool = tool
 

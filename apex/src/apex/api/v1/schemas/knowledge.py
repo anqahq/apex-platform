@@ -49,7 +49,7 @@ class DocumentUpload(BaseModel):
 class DocumentUploadRequest(BaseModel):
     """Schema for document upload request."""
 
-    documents: list[DocumentUpload] = Field(..., min_items=1, description="List of documents to upload")
+    documents: list[DocumentUpload] = Field(..., min_length=1, description="List of documents to upload")
     chunk_size: int = Field(1000, ge=100, le=5000, description="Chunk size for text splitting")
     chunk_overlap: int = Field(200, ge=0, le=500, description="Chunk overlap for text splitting")
 
@@ -104,4 +104,4 @@ class KnowledgeSearchResponse(BaseModel):
 class BulkDeleteRequest(BaseModel):
     """Schema for bulk delete request."""
 
-    document_ids: list[UUID] = Field(..., min_items=1, description="List of document IDs to delete")
+    document_ids: list[UUID] = Field(..., min_length=1, description="List of document IDs to delete")

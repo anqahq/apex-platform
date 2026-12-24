@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -58,7 +59,7 @@ def _agent_to_response(agent) -> AgentResponse:
         name=agent.name,
         description=agent.description,
         model_ref_id=agent.model_ref_id,
-        model_ref=(
+        model_ref=(  # type: ignore[arg-type]
             {
                 "id": agent.model_ref.id,
                 "name": agent.model_ref.name,
@@ -152,7 +153,9 @@ async def create_agent(
         )
 
     # Reload with tools
-    agent = await agent_service.get_agent(agent.id, organization_id)
+    reloaded = await agent_service.get_agent(agent.id, organization_id)
+    if reloaded is not None:
+        agent = reloaded
     await audit.log(
         action=Action.AGENT_CREATED,
         resource_type="agent",
@@ -325,7 +328,7 @@ async def update_agent(
     before_snapshot = {"name": before_agent.name} if before_agent else {}
 
     try:
-        update_kwargs = dict(
+        update_kwargs: dict[str, Any] = dict(
             agent_id=agent_id,
             organization_id=organization_id,
             name=agent_data.name,

@@ -81,8 +81,8 @@ class SavedConversationRepository(BaseRepository[SavedConversation]):
             result = await self.session.execute(
                 delete(SavedConversation).where(SavedConversation.id.in_(subq))
             )
-            total += result.rowcount
-            if result.rowcount == 0:
+            total += result.rowcount  # type: ignore[attr-defined]
+            if result.rowcount == 0:  # type: ignore[attr-defined]
                 break
         return total
 
@@ -310,8 +310,8 @@ class EvaluationScoreRepository(BaseRepository[EvaluationScore]):
             result = await self.session.execute(
                 delete(EvaluationScore).where(EvaluationScore.id.in_(subq))
             )
-            total += result.rowcount
-            if result.rowcount == 0:
+            total += result.rowcount  # type: ignore[attr-defined]
+            if result.rowcount == 0:  # type: ignore[attr-defined]
                 break
         return total
 

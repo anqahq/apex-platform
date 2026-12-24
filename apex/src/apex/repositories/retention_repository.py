@@ -37,13 +37,15 @@ class RetentionPolicyRepository(BaseRepository[RetentionPolicy]):
     ) -> RetentionPolicy:
         existing = await self.get_by_org(org_id)
         if existing:
-            return await self.update(
+            updated = await self.update(
                 existing.id,
                 retain_conversations_days=retain_conversations_days,
                 retain_audit_logs_days=retain_audit_logs_days,
                 retain_eval_scores_days=retain_eval_scores_days,
                 enabled=enabled,
             )
+            if updated is not None:
+                return updated
         return await self.create(
             organization_id=org_id,
             retain_conversations_days=retain_conversations_days,

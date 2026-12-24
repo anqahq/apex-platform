@@ -8,9 +8,13 @@ import json
 from collections.abc import AsyncIterator, Callable
 from datetime import datetime
 from enum import Enum
+from typing import TYPE_CHECKING
 from uuid import UUID
 
 from pydantic import BaseModel
+
+if TYPE_CHECKING:
+    from apex.repositories.evaluation_repository import EvaluationScoreRepository
 
 
 class ExportFormat(str, Enum):
@@ -84,7 +88,7 @@ _MEDIA: dict[ExportFormat, tuple[str, str]] = {
 
 
 class FineTuningExportService:
-    def __init__(self, eval_score_repo: "EvaluationScoreRepository"):  # noqa: F821
+    def __init__(self, eval_score_repo: "EvaluationScoreRepository"): 
         self._scores = eval_score_repo
 
     async def iter_rows(self, org_id: UUID, req: ExportRequest) -> AsyncIterator[dict]:

@@ -1,7 +1,7 @@
 """Agent lifecycle management service."""
 
 import logging
-from typing import Optional
+from typing import Any, Optional
 from uuid import UUID
 
 from apex.models.agent import Agent
@@ -278,7 +278,7 @@ class AgentService:
                     )
 
         # Build update dict
-        update_data = {}
+        update_data: dict[str, Any] = {}
         if name is not None:
             update_data["name"] = name
         if description is not None:
@@ -340,11 +340,15 @@ class AgentService:
         agent = await self.agent_repo.get(agent_id)
         if not agent or agent.organization_id != organization_id:
             return None
+        if self.version_repo is None:
+            return None
         return await self.version_repo.list_for_agent(agent_id)
 
     async def get_version(self, agent_id: UUID, organization_id: UUID, version_number: int):
         agent = await self.agent_repo.get(agent_id)
         if not agent or agent.organization_id != organization_id:
+            return None
+        if self.version_repo is None:
             return None
         return await self.version_repo.get_version(agent_id, version_number)
 
@@ -357,6 +361,8 @@ class AgentService:
     ) -> Optional[Agent]:
         agent = await self.agent_repo.get(agent_id)
         if not agent or agent.organization_id != organization_id:
+            return None
+        if self.version_repo is None:
             return None
 
         target = await self.version_repo.get_version(agent_id, version_number)
