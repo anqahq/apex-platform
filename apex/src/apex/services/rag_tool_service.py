@@ -8,7 +8,7 @@ from conduit.tools import Tool
 from pydantic import BaseModel, Field
 
 from apex.ml.rag.retriever import KnowledgeBaseRetriever, MultiKnowledgeBaseRetriever
-from apex.ml.rag.embeddings import EmbeddingService
+from apex.ml.rag.embeddings import EmbeddingServiceLike
 from apex.ml.rag.query_parser import QueryParser
 from apex.storage.vector_store import ApexVectorStore
 from apex.models.tool import Tool as ToolModel
@@ -33,7 +33,7 @@ class RAGToolService:
         tool_repository: ToolRepository,
         vector_retriever: VectorRetriever | ApexVectorStore,
         chat_model=None,
-        embedding_service: EmbeddingService | None = None,
+        embedding_service: EmbeddingServiceLike | None = None,
     ):
         """Initialize RAG tool service.
 

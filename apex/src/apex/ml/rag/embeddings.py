@@ -1,13 +1,34 @@
 """Embedding service wrapper."""
 
 import logging
-from typing import Any
+from typing import Any, Protocol
 
 from conduit.rag import EmbeddingModel
 
 from apex.ml.rag.huggingface_provider import HuggingFaceProvider
 
 logger = logging.getLogger(__name__)
+
+
+class EmbeddingModelLike(Protocol):
+    """The query/document embedding calls retrievers make."""
+
+    async def embed_query(self, text: str) -> list[float]: ...
+
+    async def embed_texts(
+        self, texts: list[str], *, batch_size: int | None = None
+    ) -> list[list[float]]: ...
+
+
+class EmbeddingServiceLike(Protocol):
+    """Public surface callers use; satisfied by EmbeddingService and the test fake."""
+
+    @property
+    def embedding_model(self) -> EmbeddingModelLike: ...
+
+    async def embed(self, texts: str | list[str]) -> dict[str, Any]: ...
+
+    async def embed_documents(self, texts: list[str]) -> list[list[float]]: ...
 
 
 class EmbeddingService:
@@ -56,20 +77,20 @@ class EmbeddingService:
 
 def create_embedding_service(
     provider: str, model_name: str, batch_size: int, environment: str
-) -> EmbeddingService:
+) -> EmbeddingServiceLike:
     """Build the configured embedding service; the fake one is only allowed in the test env."""
     if provider == "fake":
         if environment != "test":
             raise ValueError("The fake embedding provider is only available when ENVIRONMENT=test")
         from apex.ml.rag.fake_embeddings import FakeEmbeddingService
 
-        return FakeEmbeddingService()  # type: ignore[return-value]
+        return FakeEmbeddingService()
     if provider != "huggingface":
         raise ValueError(f"Unsupported embedding provider: {provider}")
     return EmbeddingService(model_name=model_name, batch_size=batch_size)
 
 
-def create_embedding_service_from_settings() -> EmbeddingService:
+def create_embedding_service_from_settings() -> EmbeddingServiceLike:
     from apex.core.config import settings
 
     return create_embedding_service(

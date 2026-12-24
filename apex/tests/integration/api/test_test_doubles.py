@@ -47,3 +47,19 @@ async def test_search_finds_ingested_document(client: AsyncClient, kb_with_docs:
     )
     assert resp.status_code == 200, resp.text
     assert "Paris" in str(resp.json())
+
+
+@pytest.mark.asyncio
+async def test_chat_with_kb_tool_works_under_fakes(client: AsyncClient, kb_with_docs: KbWithDocs):
+    org = kb_with_docs.org
+    upd = await client.put(
+        f"/api/v1/agents/{org.agent_id}",
+        headers=org.headers,
+        json={"knowledge_base_ids": [kb_with_docs.kb_id]},
+    )
+    assert upd.status_code == 200, upd.text
+    resp = await client.post(
+        f"/api/v1/agents/{org.agent_id}/chat", headers=org.headers, json={"message": "capital?"}
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["content"] == "Hello from the mock model."

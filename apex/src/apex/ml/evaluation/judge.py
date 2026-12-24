@@ -8,7 +8,11 @@ import os
 from dataclasses import dataclass
 from typing import Any
 
-from apex.services.model_factory import KEYLESS_PROVIDERS, create_conduit_model
+from apex.services.model_factory import (
+    create_conduit_model,
+    ensure_provider_allowed,
+    is_keyless_provider,
+)
 from conduit.core.protocols import ChatModel
 from conduit.schema.messages import Message
 from conduit.schema.options import ChatOptions
@@ -116,7 +120,8 @@ class JudgeConfig:
 def _resolve_judge_api_key(provider: str, api_key_env_var: str | None) -> str | None:
     """Resolve API key from env. Returns None for keyless providers with no explicit env var."""
     provider = provider.lower()
-    if provider in KEYLESS_PROVIDERS:
+    ensure_provider_allowed(provider)
+    if is_keyless_provider(provider):
         return os.getenv(api_key_env_var) if api_key_env_var else None
     env_var = api_key_env_var or {
         "openai": "OPENAI_API_KEY",

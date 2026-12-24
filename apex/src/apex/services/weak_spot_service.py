@@ -10,7 +10,7 @@ from uuid import UUID
 import numpy as np
 from sklearn.cluster import KMeans
 
-from apex.ml.rag.embeddings import EmbeddingService
+from apex.ml.rag.embeddings import EmbeddingServiceLike
 from apex.repositories.evaluation_repository import EvaluationScoreRepository
 
 logger = logging.getLogger(__name__)
@@ -64,7 +64,7 @@ class WeakSpotService:
     def __init__(
         self,
         score_repo: EvaluationScoreRepository,
-        embedding_service: EmbeddingService,
+        embedding_service: EmbeddingServiceLike,
     ):
         self.score_repo = score_repo
         self.embedding_service = embedding_service
