@@ -3,18 +3,20 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import Depends, HTTPException, Request, status
+from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from apex.api.dependencies import get_current_principal
 from apex.core.config import settings
 from apex.core.database import get_db
+from apex.core.exceptions import NotFoundError
 from apex.ml.rag.embeddings import EmbeddingService
 from apex.models.knowledge import KnowledgeBase
 from apex.repositories.knowledge_repository import (
     DocumentRepository,
     KnowledgeBaseRepository,
 )
+from apex.repositories.tool_repository import ToolRepository
 from apex.services.knowledge_service import KnowledgeService
 from apex.storage.vector_store import ApexVectorStore, create_vector_store
 
@@ -64,6 +66,7 @@ def get_knowledge_service(
     return KnowledgeService(
         knowledge_base_repo=KnowledgeBaseRepository(db),
         document_repo=DocumentRepository(db),
+        tool_repo=ToolRepository(db),
         vector_store=vector_store,
         embedding_service=embedding_service,
     )
@@ -77,9 +80,7 @@ async def get_owned_knowledge_base(
     """Return the KB in the path, or 404 unless it belongs to the principal's org."""
     kb = await kb_repo.get(kb_id)
     if kb is None or kb.organization_id != UUID(str(principal["org_id"])):
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Knowledge base not found"
-        )
+        raise NotFoundError("Knowledge base not found")
     return kb
 
 

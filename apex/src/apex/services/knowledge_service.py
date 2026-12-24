@@ -2,22 +2,25 @@
 
 import logging
 import re
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any, Callable, Optional
 from uuid import UUID
 
 from conduit.rag import Document as ConduitDocument
 from conduit.rag import RecursiveSplitter
 
+from apex.core.exceptions import NotFoundError
 from apex.ml.rag.embeddings import EmbeddingService
 from apex.repositories.knowledge_repository import (
     DocumentRepository,
     KnowledgeBaseRepository,
 )
+from apex.repositories.tool_repository import ToolRepository
 from apex.storage.vector_store import ApexVectorStore
 
 if TYPE_CHECKING:
     from apex.models.knowledge import Document
     from apex.models.knowledge import KnowledgeBase
+    from apex.models.tool import Tool
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +38,7 @@ class KnowledgeService:
         document_repo: DocumentRepository,
         vector_store: ApexVectorStore,
         embedding_service: EmbeddingService,
+        tool_repo: ToolRepository,
     ):
         """Initialize knowledge service.
 
@@ -43,11 +47,13 @@ class KnowledgeService:
             document_repo: Document repository
             vector_store: Vector store instance
             embedding_service: Embedding service
+            tool_repo: Tool repository (knowledge-base tools)
         """
         self.kb_repo = knowledge_base_repo
         self.doc_repo = document_repo
         self.vector_store = vector_store
         self.embedding_service = embedding_service
+        self.tool_repo = tool_repo
 
     def _generate_slug(self, name: str) -> str:
         """Generate URL-friendly slug from name.
@@ -127,7 +133,7 @@ class KnowledgeService:
         """
         kb = await self.kb_repo.get(knowledge_base_id)
         if not kb:
-            raise ValueError(f"Knowledge base {knowledge_base_id} not found")
+            raise NotFoundError(f"Knowledge base {knowledge_base_id} not found")
 
         update_data: dict[str, Any] = {}
         if name is not None:
@@ -142,7 +148,7 @@ class KnowledgeService:
         if update_data:
             updated_kb = await self.kb_repo.update(knowledge_base_id, **update_data)
             if updated_kb is None:
-                raise ValueError(f"Knowledge base {knowledge_base_id} not found")
+                raise NotFoundError(f"Knowledge base {knowledge_base_id} not found")
             logger.info(f"Updated knowledge base: {kb.name} (id: {kb.id})")
             return updated_kb
 
@@ -156,7 +162,7 @@ class KnowledgeService:
         """
         kb = await self.kb_repo.get(knowledge_base_id)
         if not kb:
-            raise ValueError(f"Knowledge base {knowledge_base_id} not found")
+            raise NotFoundError(f"Knowledge base {knowledge_base_id} not found")
 
         # Delete all documents from vector store
         documents = await self.doc_repo.get_by_knowledge_base(knowledge_base_id)
@@ -174,15 +180,15 @@ class KnowledgeService:
 
         logger.info(f"Deleted knowledge base: {kb.name} (id: {kb.id})")
 
-    async def delete_document(self, document_id: UUID) -> None:
-        """Delete a single document.
-
-        Args:
-            document_id: Document ID
-        """
+    async def delete_document(
+        self, document_id: UUID, knowledge_base_id: Optional[UUID] = None
+    ) -> None:
+        """Delete a single document, optionally requiring it to belong to a KB."""
         doc = await self.doc_repo.get(document_id)
-        if not doc:
-            raise ValueError(f"Document {document_id} not found")
+        if not doc or (
+            knowledge_base_id is not None and doc.knowledge_base_id != knowledge_base_id
+        ):
+            raise NotFoundError("Document not found")
 
         # Delete from vector store if vector_id exists
         if doc.vector_id:
@@ -192,6 +198,93 @@ class KnowledgeService:
         await self.doc_repo.delete(document_id)
 
         logger.info(f"Deleted document {document_id} from knowledge base {doc.knowledge_base_id}")
+
+    async def list_knowledge_bases(self, organization_id: UUID) -> list["KnowledgeBase"]:
+        return await self.kb_repo.get_by_organization(organization_id)
+
+    async def list_documents(self, knowledge_base_id: UUID) -> list["Document"]:
+        return await self.doc_repo.get_by_knowledge_base(knowledge_base_id)
+
+    async def search(
+        self, knowledge_base_id: UUID, query: str, k: int
+    ) -> list[tuple[Any, float]]:
+        """Embed the query and return the top-k (document, score) pairs."""
+        query_embedding = (await self.embedding_service.embed(query))["embeddings"][0]
+        return await self.vector_store.search_with_score(
+            query_embedding, k=k, knowledge_base_id=knowledge_base_id
+        )
+
+    async def delete_documents(
+        self, knowledge_base_id: UUID, document_ids: list[UUID]
+    ) -> None:
+        """Delete documents of one KB: one ownership query, one vector delete, one DB delete."""
+        unique_ids = list(dict.fromkeys(document_ids))
+        docs = await self.doc_repo.get_by_ids(unique_ids)
+        owned = {d.id: d for d in docs if d.knowledge_base_id == knowledge_base_id}
+        for doc_id in unique_ids:
+            if doc_id not in owned:
+                raise NotFoundError(
+                    f"Document {doc_id} not found or doesn't belong to this knowledge base"
+                )
+
+        vector_ids = [d.vector_id for d in owned.values() if d.vector_id and d.vector_id.strip()]
+        if vector_ids:
+            await self.vector_store.delete_documents(vector_ids, knowledge_base_id)
+        await self.doc_repo.delete_by_ids(unique_ids)
+
+    async def ingest_documents(
+        self,
+        knowledge_base_id: UUID,
+        documents: list[dict],
+        chunk_size: int,
+        chunk_overlap: int,
+        schedule_embedding: Callable[[UUID, list[UUID]], None],
+    ) -> list["Document"]:
+        """Chunk and persist documents, commit, then schedule background embedding."""
+        created = await self.upload_documents(
+            knowledge_base_id, documents, chunk_size, chunk_overlap
+        )
+        if created:
+            await self.doc_repo.session.commit()
+            schedule_embedding(knowledge_base_id, [d.id for d in created])
+        return created
+
+    async def list_tools(self, knowledge_base_id: UUID) -> list["Tool"]:
+        return await self.tool_repo.get_by_knowledge_base(knowledge_base_id)
+
+    async def _get_kb_tool(self, knowledge_base_id: UUID, tool_id: UUID) -> "Tool":
+        tool = await self.tool_repo.get(tool_id)
+        if not tool or tool.knowledge_base_id != knowledge_base_id:
+            raise NotFoundError("Tool not found")
+        return tool
+
+    async def update_tool(
+        self,
+        knowledge_base_id: UUID,
+        tool_id: UUID,
+        name: Optional[str] = None,
+        description: Optional[str] = None,
+        config: Optional[dict] = None,
+    ) -> "Tool":
+        """Update a KB tool; `config` is merged into the existing config."""
+        tool = await self._get_kb_tool(knowledge_base_id, tool_id)
+        update_data: dict[str, Any] = {}
+        if name is not None:
+            update_data["name"] = name
+        if description is not None:
+            update_data["description"] = description
+        if config is not None:
+            update_data["config"] = {**(tool.config or {}), **config}
+        if not update_data:
+            return tool
+        updated = await self.tool_repo.update(tool_id, **update_data)
+        if updated is None:
+            raise NotFoundError("Tool not found")
+        return updated
+
+    async def delete_tool(self, knowledge_base_id: UUID, tool_id: UUID) -> None:
+        await self._get_kb_tool(knowledge_base_id, tool_id)
+        await self.tool_repo.delete(tool_id)
 
     def _split_into_chunks(
         self,
@@ -229,7 +322,7 @@ class KnowledgeService:
         """Persist chunked rows as processing; embedding runs in a background task."""
         kb = await self.kb_repo.get(knowledge_base_id)
         if not kb:
-            raise ValueError(f"Knowledge base {knowledge_base_id} not found")
+            raise NotFoundError(f"Knowledge base {knowledge_base_id} not found")
 
         all_chunks = self._split_into_chunks(documents, chunk_size, chunk_overlap)
         logger.info(

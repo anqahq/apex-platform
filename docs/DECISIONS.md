@@ -21,6 +21,26 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
+## 2026-12-24 — E1-T4: knowledge routes are thin; logic moves to `KnowledgeService`, uploads and domain errors
+
+**What:** `routes/knowledge.py` now only validates, calls one service method and maps the result.
+`KnowledgeService` gained `list_knowledge_bases`, `list_documents`, `search`, `delete_documents`
+(one `get_by_ids` ownership query, one vector delete, one `DocumentRepository.delete_by_ids`),
+`ingest_documents` (shared by both upload endpoints: chunk, persist, commit, schedule embedding) and
+KB-tool `list/update/delete` (it takes a `ToolRepository`). File handling is pure functions in
+`services/uploads.py` (`sanitize_filename`, `validate_upload`, `extract_documents`). Domain errors
+(`NotFoundError`, `ValidationError`, `UnsupportedMediaError`, `PayloadTooLargeError`, `ProcessingError`
+in `core/exceptions.py`) are mapped to 404/400/415/413/500 by one handler (`api/error_handlers.py`)
+registered in `main.py`. The upload-files 500 now returns a generic message and logs the cause.
+Response mappers moved to `api/v1/mappers.py`. Paths, codes and shapes are unchanged.
+
+**Why:** the route duplicated the upload flow, built `HTTPException`s by hand, issued O(n) queries on
+bulk delete and leaked `str(e)` on 500.
+
+**Alternatives rejected:** delegating KB-tool operations to `ToolService` (it is org-scoped and has
+different conflict rules; the KB-scoped ownership check is simpler in the KB service); a status code
+attribute on each exception (HTTP concerns would leak into core).
+
 ## 2026-12-24 · Shared knowledge dependencies (E1-T3)
 **Commit:** (this commit)
 **What:** `apex/api/providers.py` now owns `get_vector_store` / `get_embedding_service` (deleted from `chat.py`, `knowledge.py`, `evaluation.py`) plus `get_knowledge_service` and `get_owned_knowledge_base` (404 unless the KB belongs to the principal's org), exposed as `KnowledgeServiceDep` / `OwnedKnowledgeBase`. `knowledge.py` uses them everywhere and maps rows via pure `kb_to_response` / `document_row_to_response` / `tool_to_response`. KB tool update/delete no longer re-check `tool.organization_id` (the tool must belong to an already org-checked KB). The evaluation fallback embedding service now uses the configured model/batch size like chat did.

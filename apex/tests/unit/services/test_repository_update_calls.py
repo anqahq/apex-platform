@@ -1,14 +1,12 @@
 """Regression: callers must pass update() fields as keyword arguments."""
 
-from datetime import datetime, timezone
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
 import pytest
-from fastapi import HTTPException
 
-from apex.api.v1.routes import knowledge as knowledge_routes
+from apex.core.exceptions import NotFoundError
 from apex.services.knowledge_service import KnowledgeService
 from apex.services.tool_service import ToolService
 
@@ -30,7 +28,7 @@ def _assert_kwargs_only(mock: AsyncMock, id_, **expected) -> None:
 
 
 def _kb_service(kb_repo) -> KnowledgeService:
-    return KnowledgeService(kb_repo, MagicMock(), MagicMock(), MagicMock())
+    return KnowledgeService(kb_repo, MagicMock(), MagicMock(), MagicMock(), MagicMock())
 
 
 async def test_kb_rename_passes_kwargs() -> None:
@@ -55,7 +53,7 @@ async def test_kb_rename_update_returns_none_raises() -> None:
     repo.get = AsyncMock(return_value=SimpleNamespace(id=kb_id, name="old"))
     repo.update = AsyncMock(return_value=None)
 
-    with pytest.raises(ValueError, match="not found"):
+    with pytest.raises(NotFoundError, match="not found"):
         await _kb_service(repo).update_knowledge_base(kb_id, name="x")
 
 
@@ -87,53 +85,34 @@ async def test_tool_service_update_returns_none_when_repo_returns_none() -> None
     assert await svc.update_tool(tool_id, org_id, description="d") is None
 
 
-def _route_fixtures():
-    org_id, kb_id, tool_id = uuid4(), uuid4(), uuid4()
-    now = datetime.now(timezone.utc)
+def _tool_service_fixtures():
+    kb_id, tool_id = uuid4(), uuid4()
     tool = SimpleNamespace(
-        id=tool_id,
-        name="t",
-        description="old",
-        tool_type="knowledge",
-        knowledge_base_id=kb_id,
-        config={"a": 1},
-        organization_id=org_id,
-        created_at=now,
-        updated_at=now,
+        id=tool_id, name="t", description="old", knowledge_base_id=kb_id, config={"a": 1}
     )
-    kb_repo = MagicMock()
-    kb_repo.get = AsyncMock(return_value=SimpleNamespace(id=kb_id, organization_id=org_id))
     tool_repo = MagicMock()
     tool_repo.get = AsyncMock(return_value=tool)
-    return org_id, kb_id, tool_id, tool, kb_repo, tool_repo
+    svc = KnowledgeService(MagicMock(), MagicMock(), MagicMock(), MagicMock(), tool_repo)
+    return svc, kb_id, tool_id, tool, tool_repo
 
 
-async def _call_route(org_id, kb_id, tool_id, kb_repo, tool_repo, body):
-    kb = await kb_repo.get(kb_id)
-    with patch.object(knowledge_routes, "ToolRepository", return_value=tool_repo):
-        return await knowledge_routes.update_tool(kb, tool_id, body, db=MagicMock())
+async def test_kb_tool_update_passes_kwargs() -> None:
+    svc, kb_id, tool_id, tool, tool_repo = _tool_service_fixtures()
 
-
-async def test_kb_tool_update_route_passes_kwargs() -> None:
-    org_id, kb_id, tool_id, tool, kb_repo, tool_repo = _route_fixtures()
     async def update(id, **kwargs):  # noqa: A002
         return SimpleNamespace(**{**tool.__dict__, **kwargs})
 
     tool_repo.update = AsyncMock(side_effect=update)
-    body = knowledge_routes.ToolUpdate(description="new", config={"b": 2})
 
-    resp = await _call_route(org_id, kb_id, tool_id, kb_repo, tool_repo, body)
+    resp = await svc.update_tool(kb_id, tool_id, description="new", config={"b": 2})
 
     _assert_kwargs_only(tool_repo.update, tool_id, description="new", config={"a": 1, "b": 2})
     assert resp.description == "new"
 
 
-async def test_kb_tool_update_route_404_when_update_returns_none() -> None:
-    org_id, kb_id, tool_id, _tool, kb_repo, tool_repo = _route_fixtures()
+async def test_kb_tool_update_not_found_when_update_returns_none() -> None:
+    svc, kb_id, tool_id, _tool, tool_repo = _tool_service_fixtures()
     tool_repo.update = AsyncMock(return_value=None)
-    body = knowledge_routes.ToolUpdate(description="new")
 
-    with pytest.raises(HTTPException) as exc:
-        await _call_route(org_id, kb_id, tool_id, kb_repo, tool_repo, body)
-
-    assert exc.value.status_code == 404
+    with pytest.raises(NotFoundError):
+        await svc.update_tool(kb_id, tool_id, description="new")
