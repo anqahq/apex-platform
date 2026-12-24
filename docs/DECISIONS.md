@@ -22,6 +22,22 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 
 ---
 
+## 2026-12-24 · CPU-only torch
+**Commit:** see git log
+**What:** `torch` is pinned to 2.7.1 from the PyTorch CPU index
+(`https://download.pytorch.org/whl/cpu`, explicit Poetry source) on Linux and Windows,
+and from PyPI on macOS. Same version as before; no other package changed.
+**Why:** Apex only runs embeddings on CPU. The PyPI wheel on Linux pulls 14 `nvidia-*`
+CUDA packages plus `triton` (~4 GB), which would not fit the factory's 10 GB worker
+box with the rest of the toolchain, and bloats the Docker image and the CI cache.
+**Alternatives rejected:**
+- *CPU index on every platform:* it has no macOS wheel for `2.7.1+cpu`, so native
+  installs on a Mac would fail; macOS wheels on PyPI have no CUDA anyway.
+- *Skip the backend install in worker boxes:* workers could then not run backend tests.
+- *Wait for E4 to remove in-process embeddings:* blocks the factory until then.
+
+---
+
 ## 2026-12-24 · Stop ignoring portal/src/lib
 **Commit:** follow-up to initial import
 **What:** Anchor the Python-template rules `lib/` and `lib64/` in `.gitignore` to the repo
