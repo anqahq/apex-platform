@@ -13,6 +13,22 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 
 **Entry shape**
 ```
+## YYYY-MM-DD · <short title>
+**Commit:** <short-sha>
+**What:** one line — the change.
+**Why:** the reasoning / the problem it solves.
+**Alternatives rejected:** what else we considered and why it lost. (omit if none)
+```
+<!-- New entries go below this line, newest first. Never inside the template block above. -->
+
+---
+
+## 2026-12-24 · Fix T2/T4 unit-test clash; DECISIONS.md entries back outside the template
+**Commit:** (this commit)
+**What:** `FakeStore.get` in `test_evaluation_service.py` compares with `str(user_id)`, matching `ConversationStateStore.get(principal: str, ...)`. Moved three entries out of the "Entry shape" fence and added a marker comment after it.
+**Why:** T4 made `EvaluationService` pass `str(uid)`; the fake still compared to a `UUID`, so lookups returned `None`. The entries had been inserted inside the template block by merges.
+**Alternatives rejected:** changing the service back to pass a UUID — the real store signature takes `str`.
+
 ## 2026-12-24 · mypy to zero (`mypy src/apex --ignore-missing-imports`)
 **Commit:** (this commit)
 **What:** 98 → 0 errors. Real bugs fixed: `repo.update(id, dict)` calls in `tool_service`, `knowledge_service` and the knowledge tool route (the repo takes `**kwargs`, so these raised `TypeError`); `Optional` results of `update()`/`get_agent()` used unchecked (404/ValueError/fallthrough now); `AgentVersionRepository | None` used unchecked; `FineTuningExportService` annotation name undefined; `min_items` → `min_length` in knowledge schemas; `blpop` takes a list of keys. Added the `pydantic.mypy` plugin (understands `Field(None, ...)` defaults). `RoleResponse.from_orm` renamed `from_role` (shadowed pydantic's). Remaining `type: ignore`s are commented: redis sync/async union typing, `Result.rowcount`, dict→model coercion by pydantic, `async with` on `ChatModel`, multimodal `ainvoke` content.
@@ -30,15 +46,6 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 **What:** One shared function-scoped `client` fixture in `tests/integration/api/conftest.py` (the six per-file module-scoped copies are removed). It disposes the app's global SQLAlchemy engine after each test. `test_roles.py` registers `@test.com` addresses with a random suffix instead of `@test.invalid`.
 **Why:** The module-scoped fixture kept the global engine's asyncpg pool alive across pytest-asyncio's per-test event loops, giving `InterfaceError: another operation is in progress`. Disposing the pool per test means no connection outlives its loop, and tests stay independent. `.invalid` is special-use and rejected by email-validator (422); `test.com`/`test.example` are accepted by pydantic's `EmailStr` (no deliverability check).
 **Alternatives rejected:** session-wide loop (`asyncio_default_fixture_loop_scope=session` plus `loop_scope` on every test) — pytest-asyncio 0.24 needs per-test marks, easy to miss; `NullPool` / `get_db` override — change production code or bypass the real session path for a test-only concern.
-
-## YYYY-MM-DD · <short title>
-**Commit:** <short-sha>
-**What:** one line — the change.
-**Why:** the reasoning / the problem it solves.
-**Alternatives rejected:** what else we considered and why it lost. (omit if none)
-```
-
----
 
 ## 2026-12-24 · Portal: add shadcn switch/alert-dialog/badge, Radix Dialog, unwrap Axios `.data`
 **Commit:** (this commit)

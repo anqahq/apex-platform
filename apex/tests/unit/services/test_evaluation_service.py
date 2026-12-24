@@ -148,7 +148,7 @@ async def test_resolve_scope_items_single_ref_loads_from_store():
 
     class FakeStore:
         async def get(self, uid, cid):
-            if uid == user_id and cid == conv_id:
+            if uid == str(user_id) and cid == conv_id:
                 return state
             return None
 
