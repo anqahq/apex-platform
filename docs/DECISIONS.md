@@ -19,6 +19,12 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 **Why:** Make mypy enforceable in CI.
 **Alternatives rejected:** loosening mypy config (`disable_error_code`) — hides the real Optional bugs; adding `__aenter__` to conduit's `ChatModel` ABC — cross-package change out of this task's scope.
 
+## 2026-12-24 · Fix drifted unit/integration tests; 422 handler serialises ValueError ctx
+**Commit:** (this commit)
+**What:** Tests: `enterprise`/`community` fixtures in `tests/integration/api/conftest.py` set the underlying `apex_license_key` (a validly signed key / empty) via `monkeypatch` instead of assigning the read-only `settings.is_enterprise`; an autouse fixture disposes the engine after every API integration test (covers tests that use `AsyncSessionLocal` directly); tests read `user.current_org_id`, create a real connection+model_ref before creating agents, seed real agents for `chat_events`, use `/knowledge/knowledge-bases`; `test_evaluation_judge.py`, `test_evaluation_service.py`, `test_vector_store_multi_kb.py` follow the current judge/service/store signatures. Code: the `RequestValidationError` handler in `apex/api/main.py` now encodes errors with `jsonable_encoder(custom_encoder={Exception: str})`, so validators raising `ValueError` give 422 instead of 500.
+**Why:** Tests had drifted from the code; the handler was a real bug (`json.dumps`/`JSONResponse` cannot serialise the `ValueError` in `ctx`). Unit test added for the handler.
+**Alternatives rejected:** patching `Settings.is_enterprise` with a `PropertyMock` (bypasses the real license check); making `model_ref_id` optional on agent create (the model requires it, test was wrong).
+
 ## 2026-12-24 · Integration tests: function-scoped `client` + engine dispose; no reserved email TLDs
 **Commit:** (this commit)
 **What:** One shared function-scoped `client` fixture in `tests/integration/api/conftest.py` (the six per-file module-scoped copies are removed). It disposes the app's global SQLAlchemy engine after each test. `test_roles.py` registers `@test.com` addresses with a random suffix instead of `@test.invalid`.
