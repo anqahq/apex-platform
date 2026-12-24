@@ -21,6 +21,14 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
+## 2026-12-24 · Shared knowledge dependencies (E1-T3)
+**Commit:** (this commit)
+**What:** `apex/api/providers.py` now owns `get_vector_store` / `get_embedding_service` (deleted from `chat.py`, `knowledge.py`, `evaluation.py`) plus `get_knowledge_service` and `get_owned_knowledge_base` (404 unless the KB belongs to the principal's org), exposed as `KnowledgeServiceDep` / `OwnedKnowledgeBase`. `knowledge.py` uses them everywhere and maps rows via pure `kb_to_response` / `document_row_to_response` / `tool_to_response`. KB tool update/delete no longer re-check `tool.organization_id` (the tool must belong to an already org-checked KB). The evaluation fallback embedding service now uses the configured model/batch size like chat did.
+**Why:** the same org check was pasted ~11 times, the service was built by hand 6 times and the providers existed in three copies with separate global singletons.
+**Alternatives rejected:** `model_validate` with aliases on the response schemas — `meta_data`→`metadata` and datetime→str would need validators on the schemas shared with other routes; plain mapper functions are simpler.
+
+---
+
 ## 2026-12-24 · Regression tests for `BaseRepository.update` keyword-argument call sites
 **Commit:** (this commit)
 **What:** `tests/unit/services/test_repository_update_calls.py` covers KB rename (`KnowledgeService.update_knowledge_base`), KB tool update (route `update_tool`) and `ToolService.update_tool`: each asserts `update(id, **fields)` is called with keywords only and that a `None` result is handled (ValueError / 404 / `None`). A grep of `apex/src` found no remaining positional `.update(id, dict)` calls.

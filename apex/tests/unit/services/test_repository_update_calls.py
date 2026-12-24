@@ -109,13 +109,9 @@ def _route_fixtures():
 
 
 async def _call_route(org_id, kb_id, tool_id, kb_repo, tool_repo, body):
-    with (
-        patch.object(knowledge_routes, "KnowledgeBaseRepository", return_value=kb_repo),
-        patch.object(knowledge_routes, "ToolRepository", return_value=tool_repo),
-    ):
-        return await knowledge_routes.update_tool(
-            kb_id, tool_id, body, db=MagicMock(), user_data={"org_id": str(org_id)}
-        )
+    kb = await kb_repo.get(kb_id)
+    with patch.object(knowledge_routes, "ToolRepository", return_value=tool_repo):
+        return await knowledge_routes.update_tool(kb, tool_id, body, db=MagicMock())
 
 
 async def test_kb_tool_update_route_passes_kwargs() -> None:
