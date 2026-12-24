@@ -1,9 +1,9 @@
 """Integration tests for RBAC roles — requires DATABASE_URL."""
 
 import os
+import uuid
 import pytest
-import pytest_asyncio
-from httpx import ASGITransport, AsyncClient
+from httpx import AsyncClient
 
 pytestmark = pytest.mark.skipif(
     not os.getenv("DATABASE_URL"),
@@ -11,16 +11,10 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-@pytest_asyncio.fixture(scope="module")
-async def client():
-    from apex.api.main import app
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://test"
-    ) as ac:
-        yield ac
-
 
 async def _register(client: AsyncClient, email: str, password: str = "Test1234!", org_name: str = "") -> dict:
+    local, domain = email.split("@")
+    email = f"{local}-{uuid.uuid4().hex[:8]}@{domain}"
     resp = await client.post("/api/v1/auth/register", json={
         "email": email,
         "password": password,
@@ -34,7 +28,7 @@ async def _register(client: AsyncClient, email: str, password: str = "Test1234!"
 
 @pytest.mark.asyncio
 async def test_builtin_roles_seeded_on_register(client: AsyncClient):
-    data = await _register(client, "rbac-seed@test.invalid")
+    data = await _register(client, "rbac-seed@test.com")
     token = data["access_token"]
 
     resp = await client.get(
@@ -50,7 +44,7 @@ async def test_builtin_roles_seeded_on_register(client: AsyncClient):
 
 @pytest.mark.asyncio
 async def test_system_role_cannot_be_deleted(client: AsyncClient):
-    data = await _register(client, "rbac-sysrole@test.invalid")
+    data = await _register(client, "rbac-sysrole@test.com")
     token = data["access_token"]
 
     roles = (await client.get("/api/v1/roles", headers={"Authorization": f"Bearer {token}"})).json()
@@ -65,7 +59,7 @@ async def test_system_role_cannot_be_deleted(client: AsyncClient):
 
 @pytest.mark.asyncio
 async def test_system_role_cannot_be_patched(client: AsyncClient):
-    data = await _register(client, "rbac-syspatch@test.invalid")
+    data = await _register(client, "rbac-syspatch@test.com")
     token = data["access_token"]
 
     roles = (await client.get("/api/v1/roles", headers={"Authorization": f"Bearer {token}"})).json()
@@ -83,7 +77,7 @@ async def test_system_role_cannot_be_patched(client: AsyncClient):
 
 @pytest.mark.asyncio
 async def test_create_custom_role(client: AsyncClient):
-    data = await _register(client, "rbac-custom@test.invalid")
+    data = await _register(client, "rbac-custom@test.com")
     token = data["access_token"]
 
     resp = await client.post(
@@ -102,8 +96,8 @@ async def test_create_custom_role(client: AsyncClient):
 
 @pytest.mark.asyncio
 async def test_org_isolation(client: AsyncClient):
-    data_a = await _register(client, "rbac-org-a@test.invalid", org_name="Org-A")
-    data_b = await _register(client, "rbac-org-b@test.invalid", org_name="Org-B")
+    data_a = await _register(client, "rbac-org-a@test.com", org_name="Org-A")
+    data_b = await _register(client, "rbac-org-b@test.com", org_name="Org-B")
 
     # Create a role in org-A
     role_resp = await client.post(
