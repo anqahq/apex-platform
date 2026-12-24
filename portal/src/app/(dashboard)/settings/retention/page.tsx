@@ -55,7 +55,7 @@ export default function RetentionPage() {
 
   const { data, isLoading, error } = useQuery({
     queryKey: ["org-retention"],
-    queryFn: () => retentionApi.getPolicy(),
+    queryFn: () => retentionApi.getPolicy().then((r) => r.data),
   })
 
   const [convDays, setConvDays] = useState("")

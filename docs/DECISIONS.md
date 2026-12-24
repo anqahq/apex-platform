@@ -28,6 +28,13 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 
 ---
 
+## 2026-12-24 · Portal: add shadcn switch/alert-dialog/badge, Radix Dialog, unwrap Axios `.data`
+**Commit:** (this commit)
+**What:** Added `ui/switch`, `ui/alert-dialog`, `ui/badge` (Radix `react-switch`, `react-alert-dialog`, `react-dialog` added to package.json). Rewrote `ui/dialog` on Radix Dialog (same exports plus `DialogTrigger`, `DialogClose`, close button). usage/audit-logs/retention pages now unwrap `response.data` in their `queryFn`s.
+**Why:** `npm run build` failed on missing components and `tsc` reported 27 errors. The usage/retention/audit pages read fields off the `AxiosResponse`, so they were also broken at runtime. The old custom Dialog returned null when closed, so a `DialogTrigger` could not live inside it; Radix gives it for free and is what shadcn ships.
+**Alternatives rejected:** bolting a `DialogTrigger` onto the hand-rolled Dialog (would need to render children while closed); changing the `quotaApi`/`retentionApi`/`auditLogsApi` helpers to return `.data` (touches every caller).
+
+
 ## 2026-12-24 · Lint to zero under ruff's default rules; rule set not widened
 **Commit:** (this commit)
 **What:** `ruff check` is clean (122 → 0) with `E4,E7,E9,F`. `--fix` removed unused imports; `== True` SQL filters became `.is_(True)`; string-annotation names in models and `knowledge_service` are imported under `TYPE_CHECKING`; unused locals dropped; `_UNSET` moved below imports in `agent_service`. `main.py` and the three worker entry points get a per-file `E402` ignore, and `psycopg2` in `migrations/env.py` has `noqa: F401` (availability probe).

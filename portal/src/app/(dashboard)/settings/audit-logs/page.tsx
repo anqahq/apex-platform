@@ -75,12 +75,12 @@ export default function AuditLogsPage() {
 
   const { data: actionsData } = useQuery({
     queryKey: ["audit-actions"],
-    queryFn: () => auditLogsApi.listActions(),
+    queryFn: () => auditLogsApi.listActions().then((r) => r.data),
   })
 
   const { data, isLoading, error } = useQuery({
     queryKey: ["audit-logs", filters, page],
-    queryFn: () => auditLogsApi.list({ ...filters, offset: page * PAGE_SIZE }),
+    queryFn: () => auditLogsApi.list({ ...filters, offset: page * PAGE_SIZE }).then((r) => r.data),
   })
 
   const totalPages = data ? Math.ceil(data.total / PAGE_SIZE) : 0
