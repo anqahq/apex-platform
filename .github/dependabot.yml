@@ -1,10 +1,12 @@
+# Version-update PRs are off (limit 0) until the dependency triage in
+# docs/planning/rebuild/E6_HYGIENE.md (T7). Security alerts still report in the Security tab.
 version: 2
 updates:
   - package-ecosystem: pip
     directory: /apex
     schedule:
       interval: weekly
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 0
     groups:
       python-minor-patch:
         update-types: [minor, patch]
@@ -13,7 +15,7 @@ updates:
     directory: /portal
     schedule:
       interval: weekly
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 0
     groups:
       npm-minor-patch:
         update-types: [minor, patch]
@@ -22,13 +24,16 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    open-pull-requests-limit: 0
 
   - package-ecosystem: docker
     directory: /apex
     schedule:
       interval: monthly
+    open-pull-requests-limit: 0
 
   - package-ecosystem: docker
     directory: /portal
     schedule:
       interval: monthly
+    open-pull-requests-limit: 0

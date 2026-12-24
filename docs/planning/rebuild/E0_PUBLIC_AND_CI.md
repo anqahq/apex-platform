@@ -39,8 +39,9 @@ no force pushes or deletion, admins may bypass. Required checks:
 `frontend-build`. `docker-smoke` runs on `main` only and is not a PR check.
 
 Repository security: secret scanning with push protection, Dependabot alerts,
-private vulnerability reporting. Automatic Dependabot security-fix PRs are off until
-the triage in E6-T7; weekly version-update PRs stay on.
+private vulnerability reporting. Dependabot opens no PRs until the triage in E6-T7
+(security-fix PRs off, version-update limit 0); the 22 PRs it opened on 2026-12-24
+were closed. Alerts stay on.
 
 ## Remaining operator steps
 
