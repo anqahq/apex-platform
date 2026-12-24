@@ -1,0 +1,38 @@
+#!/bin/sh
+# Enforces the decision-log discipline.
+#
+# Any commit that touches source code (apex/, portal/, conduit/) must also
+# update docs/DECISIONS.md in the same commit. This guarantees the "why" is
+# never silently lost. The AI authors the entry during the commit turn; this
+# hook only checks that it exists.
+#
+# Bypass for trivial changes by putting [skip-log] anywhere in the commit message.
+#
+# Installed via scripts/setup-hooks.sh (sets core.hooksPath = hooks).
+
+msg_file="$1"
+
+# Escape hatch: trivial commit, no decision to record.
+if grep -q '\[skip-log\]' "$msg_file"; then
+  exit 0
+fi
+
+staged="$(git diff --cached --name-only)"
+
+# Does this commit touch source code?
+if printf '%s\n' "$staged" | grep -Eq '^(apex|portal|conduit)/'; then
+  # Was the decision log updated in the same commit?
+  if ! printf '%s\n' "$staged" | grep -q '^docs/DECISIONS\.md$'; then
+    echo "" >&2
+    echo "✗ Commit blocked: source changed but docs/DECISIONS.md was not updated." >&2
+    echo "" >&2
+    echo "  Add an entry (what + why + alternatives rejected) to docs/DECISIONS.md," >&2
+    echo "  then: git add docs/DECISIONS.md && commit again." >&2
+    echo "" >&2
+    echo "  Trivial change with no real decision? Add [skip-log] to the message." >&2
+    echo "" >&2
+    exit 1
+  fi
+fi
+
+exit 0

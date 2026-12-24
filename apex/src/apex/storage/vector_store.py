@@ -1,0 +1,185 @@
+"""Vector store interface & implementations.
+
+The backing store (pgvector vs memory) is chosen by config so we can
+migrate to another backend (e.g. Qdrant) by adding a new implementation
+and switching VECTOR_STORE_TYPE.
+"""
+
+import logging
+from typing import Optional
+from uuid import UUID
+
+from conduit.rag import Document, MemoryVectorStore, VectorStore
+
+from apex.core.config import settings
+
+logger = logging.getLogger(__name__)
+
+
+def create_vector_store() -> "ApexVectorStore":
+    """Create the vector store based on config (pgvector or memory).
+
+    Use this in app lifespan and route fallbacks so one place controls
+    which backend is used. To migrate to Qdrant/etc., add a new type
+    and implement conduit.rag.stores.base.VectorStore.
+    """
+    store_type = (settings.vector_store_type or "pgvector").strip().lower()
+    if store_type == "memory":
+        backend = MemoryVectorStore()
+        logger.info("Using in-memory vector store (not persistent)")
+    else:
+        # Default: pgvector (persistent)
+        from apex.storage.pgvector_store import PgVectorStore
+
+        backend = PgVectorStore(
+            settings.database_url,
+            table_name=settings.vector_embeddings_table,
+            embedding_dimension=settings.embedding_dimension,
+        )
+        logger.info("Using pgvector vector store (persistent)")
+    return ApexVectorStore(backend)
+
+
+class ApexVectorStore:
+    """Wrapper around vector store with knowledge base filtering."""
+
+    def __init__(self, vector_store: VectorStore):
+        """Initialize vector store wrapper.
+
+        Args:
+            vector_store: Underlying vector store implementation
+        """
+        self.store = vector_store
+        logger.info("Initialized Apex vector store")
+
+    async def add_documents(
+        self,
+        documents: list[Document],
+        embeddings: list[list[float]],
+        knowledge_base_id: Optional[UUID] = None,
+    ) -> list[str]:
+        """Add documents to vector store.
+
+        Args:
+            documents: List of documents to add
+            embeddings: List of embedding vectors
+            knowledge_base_id: Optional knowledge base ID for filtering
+
+        Returns:
+            List of document IDs
+        """
+        # Add knowledge_base_id to document metadata if provided
+        if knowledge_base_id:
+            for doc in documents:
+                if doc.metadata is None:
+                    doc.metadata = {}
+                doc.metadata["knowledge_base_id"] = str(knowledge_base_id)
+
+        return await self.store.add_documents(documents, embeddings)
+
+    async def search(
+        self,
+        query_embedding: list[float],
+        k: int = 5,
+        knowledge_base_id: Optional[UUID] = None,
+    ) -> list[Document]:
+        """Search for similar documents.
+
+        Args:
+            query_embedding: Query embedding vector
+            k: Number of results to return
+            knowledge_base_id: Optional knowledge base ID for filtering
+
+        Returns:
+            List of similar documents
+        """
+        filter_dict = None
+        if knowledge_base_id:
+            filter_dict = {"knowledge_base_id": str(knowledge_base_id)}
+
+        return await self.store.similarity_search(
+            query_embedding, k=k, filter=filter_dict
+        )
+
+    async def search_with_score(
+        self,
+        query_embedding: list[float],
+        k: int = 5,
+        knowledge_base_id: Optional[UUID] = None,
+        metadata_filters: Optional[dict] = None,
+    ) -> list[tuple[Document, float]]:
+        """Search for similar documents with scores.
+
+        Args:
+            query_embedding: Query embedding vector
+            k: Number of results to return
+            knowledge_base_id: Optional knowledge base ID for filtering
+            metadata_filters: Optional additional metadata key/value filters
+
+        Returns:
+            List of (document, score) tuples
+        """
+        filter_dict: dict = {}
+        if knowledge_base_id:
+            filter_dict["knowledge_base_id"] = str(knowledge_base_id)
+        if metadata_filters:
+            filter_dict.update(metadata_filters)
+
+        return await self.store.similarity_search_with_score(
+            query_embedding, k=k, filter=filter_dict or None
+        )
+
+    async def search_with_score_for_knowledge_bases(
+        self,
+        query_embedding: list[float],
+        *,
+        k: int,
+        knowledge_base_ids: list[UUID],
+        metadata_filters: Optional[dict] = None,
+    ) -> list[tuple[Document, float]]:
+        """Top-k similarity search across multiple knowledge bases (merged, global ranking).
+
+        Fetches candidates per base, merges by score, returns the top ``k`` overall.
+        """
+        if not knowledge_base_ids:
+            return await self.search_with_score(
+                query_embedding, k=k, knowledge_base_id=None, metadata_filters=metadata_filters
+            )
+        unique_ids = list(dict.fromkeys(knowledge_base_ids))
+        if len(unique_ids) == 1:
+            return await self.search_with_score(
+                query_embedding,
+                k=k,
+                knowledge_base_id=unique_ids[0],
+                metadata_filters=metadata_filters,
+            )
+        per_base = max(k // len(unique_ids) + 3, 5)
+        merged: list[tuple[Document, float]] = []
+        for kb_id in unique_ids:
+            chunk = await self.search_with_score(
+                query_embedding,
+                k=per_base,
+                knowledge_base_id=kb_id,
+                metadata_filters=metadata_filters,
+            )
+            merged.extend(chunk)
+        merged.sort(key=lambda x: x[1], reverse=True)
+        return merged[:k]
+
+    async def delete_documents(
+        self,
+        vector_ids: list[str],
+        knowledge_base_id: Optional[UUID] = None,
+    ) -> bool:
+        """Delete documents from vector store by IDs.
+
+        Args:
+            vector_ids: List of vector IDs to delete
+            knowledge_base_id: Optional knowledge base ID (for validation/filtering)
+
+        Returns:
+            True if successful
+        """
+        # Note: The underlying store doesn't support filtering by knowledge_base_id
+        # during delete, so we rely on the caller to provide correct IDs
+        return await self.store.delete(vector_ids)

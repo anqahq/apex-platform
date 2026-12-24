@@ -1,0 +1,129 @@
+name: Backend
+
+# No path filters: required checks must report on every pull request, or the PR
+# waits forever for a check that never runs.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: backend-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  PYTHON_VERSION: "3.11"
+  POETRY_VERSION: "2.2.1"
+  POETRY_VIRTUALENVS_IN_PROJECT: "true"
+  SECRET_KEY: ci-test-secret-key
+  CONVERSATION_STATE_BACKEND: memory
+  VECTOR_STORE_TYPE: memory
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apex
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      # Same version as the dev dependency in apex/pyproject.toml; no full install needed.
+      - run: pip install "ruff==$(grep -Po '^ruff = "\K[^"]+' pyproject.toml)"
+      - run: ruff check . --output-format=github
+
+  typecheck:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apex
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-apex
+      - run: poetry run mypy src/apex
+
+  unit:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apex
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-apex
+      - run: poetry run pytest tests/unit -q
+
+  migrations:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: apex_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/apex_test
+    defaults:
+      run:
+        working-directory: apex
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-apex
+      - run: PGPASSWORD=postgres psql -h localhost -U postgres -d apex_test -c "CREATE EXTENSION IF NOT EXISTS vector"
+      - name: Upgrade to head
+        run: poetry run alembic upgrade head
+      - name: Downgrade one revision and upgrade again
+        run: poetry run alembic downgrade -1 && poetry run alembic upgrade head
+
+  integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: apex_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/apex_test
+      REDIS_URL: redis://localhost:6379/0
+    defaults:
+      run:
+        working-directory: apex
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-apex
+      - run: PGPASSWORD=postgres psql -h localhost -U postgres -d apex_test -c "CREATE EXTENSION IF NOT EXISTS vector"
+      - run: poetry run alembic upgrade head
+      - run: poetry run pytest tests/integration -q
+
+  conduit:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: conduit
+    steps:
+      - uses: actions/checkout@v7
+      - run: pipx install "poetry==${POETRY_VERSION}"
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: poetry install --no-interaction
+      - run: poetry run pytest -q

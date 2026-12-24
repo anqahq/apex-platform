@@ -1,0 +1,66 @@
+name: Frontend
+
+# No path filters: required checks must report on every pull request.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: frontend-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: portal
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: portal/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+
+  type-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: portal/package-lock.json
+      - run: npm ci
+      - run: npm run type-check
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: portal/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - name: Widget build + size budget
+        run: |
+          npm run build:widget
+          node -e "
+            const zlib = require('zlib');
+            const fs = require('fs');
+            const gz = zlib.gzipSync(fs.readFileSync('public/widget.js')).length;
+            console.log('widget.js gzipped:', Math.round(gz / 1024) + ' kB');
+            if (gz > 61440) { console.error('FAIL: exceeds 60 kB gzip budget'); process.exit(1); }
+          "

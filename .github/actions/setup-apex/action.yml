@@ -1,0 +1,25 @@
+name: Set up apex
+description: Python + Poetry + cached in-project virtualenv for apex (includes the local conduit path dependency).
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: pipx install "poetry==${POETRY_VERSION:-2.2.1}"
+    - uses: actions/setup-python@v7
+      with:
+        python-version: ${{ env.PYTHON_VERSION || '3.11' }}
+    - id: cache
+      uses: actions/cache@v6
+      with:
+        path: apex/.venv
+        key: apex-venv-${{ runner.os }}-py${{ env.PYTHON_VERSION || '3.11' }}-${{ hashFiles('apex/poetry.lock', 'conduit/pyproject.toml') }}
+    - if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      working-directory: apex
+      run: poetry install --no-interaction
+    # The cached venv skips installing the apex package itself; make sure it is importable.
+    - if: steps.cache.outputs.cache-hit == 'true'
+      shell: bash
+      working-directory: apex
+      run: poetry install --no-interaction --only-root

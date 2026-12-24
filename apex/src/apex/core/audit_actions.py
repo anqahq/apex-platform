@@ -1,0 +1,55 @@
+"""Audit action vocabulary — shared between the logger and the viewer filter."""
+
+from enum import StrEnum
+
+
+class Action(StrEnum):
+    # Agent
+    AGENT_CREATED = "agent.created"
+    AGENT_UPDATED = "agent.updated"
+    AGENT_DELETED = "agent.deleted"
+    AGENT_SET_DEFAULT = "agent.set_default"
+
+    # Knowledge base
+    KB_CREATED = "knowledge_base.created"
+    KB_UPDATED = "knowledge_base.updated"
+    KB_DELETED = "knowledge_base.deleted"
+
+    # Document
+    DOCUMENT_UPLOADED = "document.uploaded"
+    DOCUMENT_DELETED = "document.deleted"
+
+    # Tool
+    TOOL_CREATED = "tool.created"
+    TOOL_UPDATED = "tool.updated"
+    TOOL_DELETED = "tool.deleted"
+
+    # Connection
+    CONNECTION_CREATED = "connection.created"
+    CONNECTION_UPDATED = "connection.updated"
+    CONNECTION_DELETED = "connection.deleted"
+
+    # User / Member
+    MEMBER_INVITED = "member.invited"
+    MEMBER_ROLE_CHANGED = "member.role_changed"
+    MEMBER_REMOVED = "member.removed"
+
+    # API key
+    API_KEY_CREATED = "api_key.created"
+    API_KEY_REVOKED = "api_key.revoked"
+
+    # SSO config
+    SSO_UPDATED = "sso.updated"
+    SSO_ENABLED = "sso.enabled"
+    SSO_DISABLED = "sso.disabled"
+
+    # Evaluation
+    EVAL_RUN_CREATED = "eval_run.created"
+
+    # Webhook
+    WEBHOOK_CREATED = "webhook.created"
+    WEBHOOK_UPDATED = "webhook.updated"
+    WEBHOOK_DELETED = "webhook.deleted"
+
+    # Org settings
+    ORG_SETTINGS_UPDATED = "org_settings.updated"

@@ -1,0 +1,608 @@
+# Decision Log
+
+Append-only record of **why** we did things — the intent, the trade-off, the
+alternative we rejected. Git tells you *what* changed; this tells you *why*.
+
+**How to use**
+- Newest entry on top.
+- One entry per meaningful commit (reference its short SHA once known).
+- Capture the reasoning that won't survive in a diff: the alternative considered
+  and why it lost, the constraint that forced the choice.
+- Enforced by `hooks/commit-msg`: any commit touching `apex/`, `portal/`, or
+  `conduit/` must update this file, unless the message contains `[skip-log]`.
+
+**Entry shape**
+```
+## YYYY-MM-DD · <short title>
+**Commit:** <short-sha>
+**What:** one line — the change.
+**Why:** the reasoning / the problem it solves.
+**Alternatives rejected:** what else we considered and why it lost. (omit if none)
+```
+
+---
+
+## 2026-12-24 · Fresh public repository, CI that runs, rebuild plan
+**Commit:** initial import
+**What:** Apex moves to a new public repository with a single import commit; the earlier
+history is kept in a private archive. Backend CI runs on push and pull request with
+separate `lint`, `typecheck`, `unit`, `migrations`, `integration` and `conduit` jobs;
+frontend CI runs `lint`, `type-check` and `build`; gitleaks, CodeQL and Dependabot are
+added. `ruff` (0.17.8) and `mypy` (2.5.0) are pinned in apex dev dependencies with an
+explicit ruff rule set. Two repository fixes carried over from uncommitted work:
+`AgentVersionRepository.next_version_number` locks the agent row instead of the
+aggregate query (Postgres rejects `FOR UPDATE` with aggregates), and
+`RoleRepository.assign` builds the `RoleAssignment` directly. The rebuild plan lives in
+`docs/planning/rebuild/`.
+**Why:** The old backend workflow only ran on pull requests and the repo never had one,
+so lint, types and tests had never run in CI; ruff and mypy were not even installed.
+Measured locally, most checks fail. A public repository gives free CI minutes, and a
+fresh history keeps internal business documents out of the public record.
+**Alternatives rejected:**
+- *Rewrite history with `git filter-repo` and flip the old repo public:* keeps 145
+  commits but rewrites every hash, and a missed path would be public permanently.
+- *Path-filtered workflows:* a required check skipped by a path filter never reports,
+  so pull requests wait forever.
+- *`gitleaks-action`:* requires a paid license on organization accounts; the CLI is free.
+- *Require every check now:* most are red; only passing checks are required, and each
+  becomes required as `docs/planning/rebuild/E0B_CI_BASELINE.md` fixes it.
+
+---
+
+## 2026-06-25 · Phase 3.7 — Agent versioning & rollback
+**Commit:** TBD
+**What:** `AgentVersion` model (`agent_versions` table, JSONB `config`, per-agent `version_number`, unique `(agent_id, version_number)`). `AgentVersionRepository` (`next_version_number` row-locked MAX+1, `create_version`, `list_for_agent` desc, `get_version`). `_snapshot_config` captures `system_message`, `model_ref_id`, `tool_ids`, `knowledge_base_ids`, `guardrail_config`, `pii_config`, `max_iterations`, `temperature`, `max_tokens`, `config` as a self-contained dict (UUIDs serialised to str). `_record_version` and snapshot wired into `update_agent` (pre-edit) and `create_agent` (v1 "initial"). `restore_version`: snapshot current first (`note="before restore to vN"`), then apply target scalar fields + delete/re-add `AgentTool` rows + re-sync KB tools. Three enterprise-gated endpoints (`GET /agents/{id}/versions`, `GET .../versions/{n}`, `POST .../versions/{n}/restore`). Portal `VersionHistoryDrawer`: version list + two-version JSON diff + restore with confirm dialog + TanStack Query cache invalidation.
+**Why:** Enterprise customers need an undo path for accidental agent edits; "snapshot before edit" matches the lowest-friction mental model (no explicit save required). Storing the resolved config blob (not a diff) means restore never depends on the history of schema changes in related tables (tools, model-refs) — a version stays restorable even after referenced rows are deleted.
+**Alternatives rejected:**
+- *Store a diff (forward/backward patch) instead of a full snapshot:* diffs are fragile when referenced rows are deleted or renamed; full-snapshot restore is a trivial field-set with no join. Storage cost is negligible (config blobs are small).
+- *Use auto-increment global sequence for version_number:* per-agent monotonic numbering (MAX+1 with row lock) gives stable human-readable version numbers (`v1, v2…`) per agent; global sequences would produce large opaque numbers that skip gaps per agent.
+- *Restore by replaying patches back to target version:* requires a complete, ordered history with no gaps; the snapshot approach is independent of sequence completeness.
+
+## 2026-06-25 · Phase 3.6 — Conversation retention policies
+**Commit:** TBD
+**What:** `RetentionPolicy` model + `retention_policies` table (UNIQUE per org, CASCADE FK, `enabled=False` default). `RetentionPolicyRepository` (`get_by_org`, `list_enabled`, `upsert`). Batched `delete_older_than` (IN-subquery + LIMIT loop) added to `ChatEventRepository`, `SavedConversationRepository`, and `EvaluationScoreRepository` (scores join through `EvaluationRun.organization_id` — no direct org FK on scores). `retention_worker.run_once`: per-org, per-resource cutoffs; per-policy try/except so one org failure doesn't roll back others; audit row written directly via `AuditLogRepository.create` with `user_email="system:retention"` (can't use `AuditLogger` — it requires a Request). Daily tick in eval worker via `_maybe_run_retention` guarded by Redis key `apex:retention:last_run`. `GET/PUT /orgs(/{id})/retention` (enterprise-gated). `retention_audit_floor_days=30` setting guards the PUT. Portal settings page with per-resource day inputs, enable/disable toggle, and destructive-action confirm dialog.
+**Why:** Enterprise compliance mandates (GDPR right-to-erasure, data minimisation, SOC 2 retention schedules) require automated, auditable data purge. Default `enabled=False` prevents accidental deletion on upgrade.
+**Alternatives rejected:**
+- *Dedicated `apex-retention-worker` process:* retention volume is low (one daily pass); reusing the eval worker avoids a second compose service, Redis connection, and deploy artifact. The Redis timestamp key makes it safe to add more processes later without double-purging.
+- *Unbounded mass DELETE:* batched IN-subquery + LIMIT loop avoids table-level lock escalation on large backlogs.
+- *`KEYS` for Redis conversation scan:* `KEYS` is O(N) and blocks the server; `SCAN` with cursor is non-blocking. The Redis 1d TTL already expires most conversation-state keys — the SCAN is best-effort cleanup for any pinned/long-lived entries.
+- *`AuditLogger.log` in worker:* `AuditLogger` requires a `Request` for IP/user-agent. Worker writes `AuditLogRepository.create` directly with `user_email="system:retention"` — consistent with PII pipeline's `user_email="system"` pattern.
+- *Per-org transaction:* one `session.commit()` per policy (not one global commit) isolates failures; org A's DB error rolls back only org A's purge.
+
+## 2026-06-23 · Phase 3.3 — Advanced RBAC (data-driven roles)
+**Commit:** TBD
+**What:** `Role` + `RoleAssignment` tables; `RoleRepository` + `RoleService.resolve_permissions`; `require_permission` dependency; roles API (`GET/POST/PATCH/DELETE /roles`, member assign/unassign); JWT permissions baked from resolved role assignments at login; built-in system roles seeded per-org on creation (`admin`, `agent_builder`, `analyst`, `end_user`); existing member backfill in migration; portal roles management page; all hardcoded `membership.role == "org_admin"` checks replaced with `require_permission`.
+**Why:** Static `ROLE_PERMISSIONS` map can't model per-org custom roles or multi-role assignments needed for enterprise customers. Making roles data-driven (DB rows) while keeping the existing permission-string vocabulary (`agents:write`, `*`, etc.) and enforcement layer (`has_permission`, `require_scope`) unchanged minimises blast radius — only the *source* of permissions changes, not how they're checked.
+**Alternatives rejected:** Replacing `has_permission` with a new enforcement layer — unnecessary; the existing wildcard logic is correct. Instant token revocation on role change — out of scope; permissions are JWT-snapshotted at login/refresh, so a role change takes effect on next token refresh. This is a deliberate tradeoff (simpler, no token blacklist needed) documented in the impl plan.
+
+## 2026-06-23 · Phase 3.2 — Audit logs
+**Commit:** TBD
+**What:** Append-only `audit_logs` table + `AuditLogger` service wired into all mutating routes. `GET /audit-logs` (enterprise-only, org-admin). Portal viewer with filters + expandable payload diff.
+**Why:** SOC 2 compliance prerequisite. Audit trail must record who/what/from-where/when for every mutation, survive actor deletion (`user_email` snapshot + SET NULL FK), and never block the user's action (`AuditLogger.log` swallows its own exceptions). Designed as append-only — no UPDATE, no soft-delete — so the table can never be silently tampered with via the app layer.
+**Alternatives rejected:** Middleware-level audit capture — rejected because it requires reverse-engineering the response to determine success/failure and can't cheaply extract before/after state. Write-after-commit (vs write-after-success-before-return) — rejected because we lose the row if the commit rolls back elsewhere; write-before-return with its own flush keeps it in the same transaction window without blocking the caller on a separate async task.
+
+## 2026-06-22 · SSO refactor — School B strict separation
+**Commit:** TBD
+**What:** Moved SAML implementation out of the community repo. Created `sso_registry.py` (Protocol + relay-state helpers) as the community-side seam. Community SAML routes (`/saml/{slug}/login|acs|metadata`) now delegate to a registered `SsoHandler`; return 404 if none is registered. Removed `sso_service.py`, `SsoCard.tsx`, `settings/sso/page.tsx`, `lib/api/sso.ts`, `test_sso_service.py`, and the `python3-saml`/`xmlsec1` deps from the community tree.
+**Why:** Strategy doc explicitly chose School B (strict separation): enterprise code is never committed to the public repo. The original implementation put the full SAML service and portal UI in the community tree — a School A pattern. The seam means enterprise can register `SsoHandler` at startup and community routes work transparently; a community-only build returns 404 on all SAML endpoints.
+**Alternatives rejected:**
+- *Keep SSO config CRUD routes in enterprise too (full route registry):* would require a general-purpose FastAPI `include_router` registry, adding complexity. The CRUD routes (`GET/PUT /auth/sso`) contain no SAML logic — they're plain DB operations via `SsoConfigRepository` — so they stay in community behind `require_enterprise`. Only the SAML assertion processing is enterprise-specific.
+- *Keep `python3-saml` in community as an optional dep:* it pulls in `xmlsec1` system packages that inflate the Docker image and have a non-trivial security surface. Enterprise installs it separately.
+- *Leave relay state helpers in enterprise:* the community ACS stub must call `verify_relay_state` to reject replayed or tampered requests before delegating to the handler. Moving both to `sso_registry.py` keeps the CSRF protection in community code where it can be audited without the private repo.
+
+---
+
+## 2026-06-18 · Phase 2.2 — Org API keys (control-plane programmatic access)
+**Commit:** TBD
+**What:** `ApiKey` model + Alembic migration; `generate_api_key` helper; `ApiKeyRepository`; `get_current_principal` combined auth dependency; `require_scope` factory; `check_api_key_rate_limit`; `POST/GET/DELETE /api-keys` endpoints (JWT-only management); all 10 control-plane route files migrated from `get_current_user_from_token` to `get_current_principal`; portal `ApiKeysCard` + settings page + Sidebar nav link.
+**Why:** Allows machine-to-machine access (CI/CD, scripts, internal tools) to the control plane without managing JWTs. Also exposed a pre-existing bug in `monitoring.py` (`organization_id` key instead of `org_id`) which was fixed as part of the migration.
+**Alternatives rejected:**
+- *bcrypt-only key hash (as in original spec):* bcrypt is ~100ms and unindexable — a per-request lookup would require a full table scan + N comparisons. Followed the Phase 1.5 `AgentPublicToken` dual-hash convention instead: `key_fast_hash = HMAC-SHA256(plaintext, secret_key)` is indexed and O(1) on the hot path; bcrypt hash is kept as defense-in-depth only.
+- *Mutating `get_current_user_from_token` to also accept API keys:* would have silently changed behavior for JWT-specific routes (token refresh, `orgs` claim consumers). Introduced `get_current_principal` as a separate dependency instead — JWT-only routes explicitly keep the old dep, making the distinction visible in code.
+- *Scope enforcement replacing role permissions for JWT users:* JWT callers already have expanded role permissions from the token; `require_scope` maps the scope vocabulary onto the existing `has_permission` check rather than re-implementing RBAC, keeping JWT and API key callers behaviorally consistent.
+
+---
+
+## 2026-06-17 · Phase 1.5 F — Public chat endpoint
+**Commit:** TBD
+**What:** `POST /api/v1/public/chat` in `apex/api/v1/public/chat.py`. Auth via `get_agent_session` (rate limit + origin check already wired in). `agent_id` comes from the token session, never the body. Generates a `conversation_id` server-side if none supplied, returns it in the response body alongside `session_id` so clients can continue the conversation. Echoes `X-Apex-Session` response header. `PublicChatRequest`/`PublicChatResponse` added to `schemas/public.py`; reuses `Attachment`, `ToolCallResponse`, `UsageResponse` from `schemas/chat.py`. Calls `ChatService.chat()` with `source="api"` and `token_id` for attribution.
+**Why:** This is the core of Phase 1.5 — a single endpoint an external product calls to chat with a named agent using the entire existing pipeline (RAG, tools, guardrails, monitoring) without any new LLM logic. The conversation_id server-side generation is needed because external clients have no prior state to generate a meaningful ID from.
+**Alternatives rejected:** Requiring the client to supply conversation_id — puts unnecessary burden on simple integrations (e.g. a chat widget) that just want to start a conversation.
+
+---
+
+## 2026-06-17 · Phase 1.5 E — Per-agent public token rate limit
+**Commit:** TBD
+**What:** `check_public_token_rate_limit` in `rate_limit.py` — fixed-window, 60s, keyed `rl:pub:agent:{id}:token:{id}`. Returns 429 + `Retry-After`/`X-RateLimit-*` headers on breach. Wired into `get_agent_session` (after origin check, before `touch_last_used`) so every public route gets it for free. Default 20 req/min via `public_chat_rate_limit_per_min` setting; per-token override from `AgentPublicToken.rate_limit_per_min`. Circular import between `rate_limit.py` and `dependencies.py` resolved by making `get_current_user_from_token` imports local inside their factory functions.
+**Why:** Enforcing the limit inside `get_agent_session` (rather than as a per-route `Depends`) guarantees it applies uniformly to every public endpoint without repetition — including the manifest and any future routes.
+**Alternatives rejected:** Sliding window — more accurate but adds ~3× Redis round-trips per request. Fixed window is consistent with the existing private-plane limits and sufficient for the threat model here (accidental runaway, not adversarial precision abuse).
+
+---
+
+## 2026-06-17 · Phase 1.5 D — Public router + manifest endpoint
+**Commit:** TBD
+**What:** `apex/src/apex/api/v1/public/` package with `manifest.py` (`GET /api/v1/public/agents/{agent_id}/manifest`). `PublicAgentManifest` schema exposes only `name`, `description`, `accepted_mime_types`, `attachments_enabled` — no system message, tools, guardrail config, or credentials. Public router mounted in `main.py` after all private routers.
+**Why:** The manifest gives an embedding product a stable way to discover what an agent accepts (MIME types, whether attachments are on) without touching the control plane. Placing it on the public router confirms the router split is real: the dependency chain `get_agent_session → AgentPublicTokenRepository → DB` is the only auth path — a member JWT or no token at all returns 401/403.
+**Alternatives rejected:** Including `description` as `welcome_message` — the Agent model has no `welcome_message` field; renaming `description` would be misleading. Exposing `description` directly is accurate and forward-compatible if a dedicated field is added later.
+
+---
+
+## 2026-06-13 · Phase 1.5 C — AgentSession + get_agent_session dependency
+**Commit:** TBD
+**What:** `AgentSession` dataclass and `get_agent_session` FastAPI dependency in `dependencies.py`. Validates `apx_pub_` bearer tokens via HMAC-SHA256 fast-hash DB lookup, enforces enabled/revoked state and origin allowlist, mints or reads `X-Apex-Session`, touches `last_used_at`, and returns an `AgentSession` with no control-plane rights. Also registers `AgentSchedule` in `models/__init__.py` (Phase 1.4 oversight).
+**Why:** The dependency is the authentication boundary for the entire public runtime plane — every public route will declare it, so nothing on `/api/v1/public` can resolve without a valid per-agent token.
+**Alternatives rejected:** Separate `public_security = HTTPBearer()` instance — unnecessary; the existing `security` instance works fine since the two dependencies (`get_current_user_from_token` vs `get_agent_session`) are selected at the route level, not at the bearer-extraction level.
+
+---
+
+## 2026-06-13 · Phase 1.5 A+B — AgentPublicToken model + principal generalization
+**Commit:** TBD
+**What:** (A) `AgentPublicToken` SQLAlchemy model + `AgentPublicTokenRepository` + four helpers in `security.py` (`generate_public_token`, `verify_public_token`, `hmac_sha256`, `check_origin`). Migration adds `agent_public_tokens` table and `source`/`token_id` columns to `chat_events`. (B) `ConversationStateMetadata.user_id` renamed to `principal: str`; `ConversationStateStore` and `MemoryConversationStateStore` methods now accept `principal: str` instead of `user_id: UUID`; `ChatService.chat()` replaces `user_id: UUID` with `principal: str` + `source` + `token_id`; private chat route passes `str(user_id)` unchanged.
+**Why:** Foundation for Phase 1.5 — external public tokens need a per-request DB lookup and a conversation namespace that works for both member sessions and anonymous external sessions. Renaming the key from `user_id` to `principal` makes the abstraction explicit at the store layer.
+**Alternatives rejected:** (1) Single bcrypt hash for per-request lookup — bcrypt at cost 12 ≈ 200 ms per request, unusable on a public chat hot path. Two-column approach (bcrypt for one-time portal verify, HMAC-SHA256 indexed for live requests) avoids that. (2) Keeping `user_id: UUID` and adding an overloaded path — would require diverging code inside `ChatService`; a single `principal: str` keeps internal and external sessions on one path with zero branching.
+
+---
+
+## 2026-06-13 · Phase 1.4 — Schedules portal UI
+**Commit:** TBD
+**What:** `SchedulesCard` component on the agent edit page (`/agents/{id}/edit`). Lists schedules with name, cron expression, trigger message, next/last run times, per-schedule enable/disable toggle, and delete. Inline create form with cron syntax hint. `schedulesApi` client added to `lib/api/agents.ts`. `Schedule`, `ScheduleCreate`, `ScheduleUpdate` types added to `lib/types/agent.ts`. Pre-existing TypeScript narrowing bug in `knowledge/page.tsx` fixed as a side-effect.
+**Why:** Completes Phase 1.4 end-to-end — the backend API was already live but had no UI surface. Placed on the agent edit page (consistent with guardrails and other per-agent settings) rather than a separate nav item to keep agent configuration in one place.
+**Alternatives rejected:** Separate `/agents/{id}/schedules` route — more navigation overhead for a feature that's logically part of agent configuration.
+
+## 2026-06-13 · Phase 1.4 — Background triggers (agent schedules)
+**Commit:** TBD
+**What:** Full background-trigger feature: `AgentSchedule` ORM model + migration, `ScheduleRepository`, `ScheduleService` (CRUD + `fire()`), 5 REST endpoints under `/api/v1/agents/{agent_id}/schedules`, `schedule_worker.py` polling loop, and a new `apex-schedule-worker` Docker Compose service.
+**Why:** Lets agents run autonomously on a cron schedule (daily digests, weekly reports) without a user HTTP request. `next_run_at` is stamped before firing so a mid-execution crash doesn't re-fire immediately — it waits for the next scheduled tick instead.
+**Alternatives rejected:** `apscheduler` — adds a dependency and its own persistence layer; a 30-second async polling loop reusing the existing `AsyncSessionLocal` + `croniter` is sufficient and follows the same pattern as the eval worker.
+
+## 2026-06-12 · Phase 1.3 health & observability — /health, /ready, JSON logging, error_type strip
+**Commit:** TBD
+**What:** `/health` now probes DB (`SELECT 1`) and Redis (`PING`), returning `{"status": "ok|degraded", "db": "ok|error", "redis": "ok|n/a|error"}` and HTTP 200/503. `/ready` endpoint added — returns 503 until the lifespan startup block completes (embedding model, Redis, guardrails all initialised). `utils/logging.py` gains `JsonFormatter`; production (`debug=False`) emits JSON log lines for structured log aggregators; dev keeps the human-readable text format. `global_exception_handler` now gates `error_type` behind `settings.debug` so internal class names are not leaked to production clients.
+**Why:** Kubernetes/Docker healthchecks need a real liveness signal and a readiness gate; log aggregators (Datadog, CloudWatch, Loki) need structured JSON. Leaking `error_type` in 500 responses is an information-disclosure risk in production.
+**Alternatives rejected:** `slowapi` for rate limiting (Gap 2) and a third-party health-check library — both add dependencies when the existing Redis client and SQLAlchemy engine are sufficient.
+
+## 2026-06-12 · Phase 1.3 input validation — chat length, file MIME/size/filename
+**Commit:** TBD
+**What:** `ChatRequest.message` capped at 8000 chars (Pydantic `max_length`). File
+upload endpoint: MIME allowlist (pdf/txt/md/docx → 415 on others), 50 MB size cap
+checked after read (→ 413), filename sanitized via `os.path.basename` + regex
+stripping non-word characters (path traversal prevention).
+**Why:** No upper bound on message length meant an attacker could send arbitrarily
+large payloads into the LLM call (cost drain, potential DoS). File uploads had no
+MIME filter (any content type accepted) and no size cap (memory exhaustion risk).
+Unsanitized filenames could carry path traversal sequences into metadata.
+**Alternatives rejected:**
+- *Check Content-Length header for file size*: clients can spoof it; checking
+  `len(file_content)` after read is authoritative.
+- *Reference `settings.max_chat_message_chars` in the Pydantic Field*: Pydantic v2
+  `Field(max_length=...)` requires a literal int at class-definition time. The
+  config setting documents the value; the schema enforces it.
+
+---
+
+## 2026-06-12 · Phase 1.3 rate limiting — Redis fixed-window per route
+**Commit:** TBD
+**What:** New `apex/api/rate_limit.py` with three dependency factories (`ip_rate_limit`,
+`user_rate_limit`, `org_rate_limit`). Applied: login/register (10/min per IP),
+chat (60/min per user), document upload (20/min per org). Returns 429 with
+`Retry-After` header. Skipped gracefully when `app.state.redis` is None.
+**Why:** No rate limiting meant the chat endpoint was an unlimited LLM cost drain
+and auth was open to credential stuffing at any speed.
+**Alternatives rejected:**
+- *slowapi library*: adds a dependency and its own Redis connection. We already have
+  `app.state.redis`; a thin fixed-window helper reuses it and is 60 lines vs a full
+  library. The plan doc listed "slowapi or Redis-based custom" — custom wins here.
+- *Middleware-level rate limiting*: would require reading the JWT in middleware to key
+  by user/org, which duplicates auth logic. FastAPI `dependencies=[]` keeps the limit
+  co-located with the route it guards and reuses the existing auth dependency.
+
+---
+
+## 2026-06-12 · Phase 1.3 auth hardening — refresh tokens + brute-force protection
+**Commit:** TBD
+**What:** JWT expiry reduced to 15 min. Redis-backed refresh tokens (`apx_rt_` prefix,
+sha256 hash stored, 7-day TTL) issued on login/register/accept-invite/switch-org.
+New `POST /auth/token/refresh` with rotation (old token deleted, new issued in one
+atomic sequence). Logout accepts and revokes the refresh token. Brute-force protection
+on login: Redis counter per email, 10-attempt limit, 15-min lockout, reset on success.
+Graceful degradation when Redis is unavailable (tokens issued, Redis-backed features
+log a warning and are skipped; dev memory-mode unaffected).
+**Why:** 30-min access tokens are a large window for a stolen token. Without refresh
+tokens there was no way to revoke access without changing the JWT secret. Without
+brute-force tracking, login was vulnerable to credential stuffing.
+**Alternatives rejected:**
+- *bcrypt for refresh token hash*: refresh tokens are 32-byte random strings, not
+  passwords — sha256 is safe and adds no latency per refresh call. bcrypt would cost
+  ~100ms per refresh for no security gain.
+- *DB table for refresh tokens*: Redis with TTL is self-cleaning and adds no migration.
+  A DB table would need a cleanup job and a migration. The payload (user_id, org_id,
+  role) is small and doesn't need relational queries.
+- *Sliding-window rate limiter for brute force*: fixed-window (INCR + EXPIRE on first)
+  is simpler, already uses the existing Redis client, and is sufficient for a 10-attempt
+  threshold. A sliding window would require a sorted-set per email.
+
+---
+
+## 2026-06-12 · Plan Phase 1.5 — runtime exposure & agent sessions (planning only)
+**Commit:** TBD
+**What:** Added `docs/planning/phases/PHASE_1_5_RUNTIME_EXPOSURE.md` and synced the
+strategy/roadmap/state docs: a control-plane vs. runtime-plane split (`/api/v1/public`),
+a per-agent `AgentPublicToken`, a non-member agent-session principal, and a per-agent
+rate/cost perimeter — so external (non-employee) users can reach an agent and one org can
+run many agents, each in a different product. Refactored Phase 2 (widget/Slack/API keys)
+to build on this foundation instead of inventing its own auth.
+**Why:** Today every route sits behind org-member JWT on one flat `/api/v1`, so the
+control plane and the runtime are indistinguishable at the network level and the only
+identity is an org member. A self-hosting company that wants external users would either
+mint an org account per customer (security hole) or rebuild session auth in a proxy
+(re-implementing the platform). `ChatService.chat()` already authorizes by
+`organization_id` and uses `user_id` only as a conversation-namespace key, so the engine
+is already identity-agnostic — the missing piece is purely the edge.
+**Alternatives rejected:**
+- *Org-scoped public token* — would let any product reach any of the org's agents; a
+  per-agent token makes the agent the product boundary and isolates cost/rate/analytics.
+- *Reuse the `end_user` member role for external users* (the prior Phase 2.4 Slack plan) —
+  mints org members for the public internet; replaced by the non-member agent session.
+- *Renumber Phases 2–5 to insert a new Phase 2* — rejected for churn across many docs and
+  PROJECT_STATE refs; used decimal **1.5** instead.
+- *Fold this into Phase 2* — rejected because 2.3/2.4/2.2 each assumed their own auth; the
+  foundation must exist first, so it's a prerequisite phase, not a Phase 2 sub-item.
+
+---
+
+## 2026-06-12 · Guardrails — provider registry architecture (Phase 1.2 enhancement)
+**Commit:** TBD
+**What:** Replaced the flat `InputGuardrail`/`OutputGuardrail` approach with a full provider-registry system. New package `apex/guardrails/` contains: `GuardrailProvider` Protocol, `ProviderRegistry` (singleton on `app.state`), `PatternProvider` (injection + toxicity patterns + confidence scan), `NoopProvider` (explicit skip), `LakeraProvider` (HTTP, enterprise injection/toxicity), `PerspectiveProvider` (HTTP, enterprise toxicity). `GuardrailService` (`apex/services/guardrail_service.py`) resolves providers per check, fetches credentials via `ConnectionRepository.get_guardrail_connection`, and runs checks sequentially with short-circuit. `guardrail_config` JSONB schema updated to `{checks: {injection: {enabled, provider, action}, ...}, max_input_chars, max_output_chars}`. Old flat format auto-converted by `_parse_config`. `ChatService` now accepts optional `guardrail_service` (same optional pattern as `chat_event_repo`). `ConnectionRepository` gains `get_guardrail_connection(org_id, provider)`. Portal `GuardrailConfig` type updated; `transformFormDataToApi` emits new schema with `provider` hardcoded to `pattern`/`llm`/`noop` for community.
+**Why:** The flat approach hard-coded provider logic and had no extension point. The registry lets enterprise deployments plug in Lakera/Perspective via existing `Connection` records without any schema changes — just add a `connection_type="guardrail"` connection and set the env var.
+**Alternatives rejected:**
+- conduit Interceptor: model-scoped, not agent-scoped — would require threading agent config into a generic library.
+- Per-check service methods: would proliferate surface area. Registry + protocol keeps addition of new providers to a single file.
+- Credential caching: `_resolve` currently hits the DB per-request. Acceptable for now; a short-TTL cache on `(org_id, provider_name)` is the obvious next step when throughput demands it.
+
+---
+
+## 2026-06-12 · Fix migration branch split causing 500 on agents list
+**Commit:** TBD
+**What:** Rebased `add_self_querying_enabled` migration onto `add_accepted_mime_types` (was pointing to `fbe1ce11aa48`, creating a branch conflict). Also improved agents page error UX: icon + Retry button instead of bare text.
+**Why:** The migration had the wrong `down_revision`, creating two Alembic heads. The DB was at `add_accepted_mime_types` so the new column was never added, causing a `UndefinedColumnError` on every `GET /api/v1/agents` call.
+**Alternatives rejected:** Running `alembic upgrade heads` without fixing the chain would apply both branches independently going forward, which is fragile. Rebasing keeps a linear history.
+
+---
+
+## 2026-06-12 · Phase 1.1 Self-querying RAG
+**Commit:** TBD
+**What:** Added metadata-aware retrieval to every RAG-based agent. An optional LLM pre-step extracts structured filters from the user query (e.g. `department`, `year`) before the vector search, then applies them as JSONB containment conditions (`metadata @> ...`) in pgvector. Controlled by `self_querying_enabled` on the Agent model with a toggle in the edit UI.
+**Why:** Vector similarity alone struggles when a knowledge base spans multiple departments, years, or categories. Combining semantic search with metadata pre-filtering gives substantially more precise retrieval without changing the embedding model.
+**Alternatives rejected:**
+- Storing filters as separate SQL columns: too rigid; metadata schema varies per KB.
+- Per-key allowlist in `pgvector_store.py`: safe but brittle and limits which metadata dimensions can be filtered. Switched to JSONB containment (`@>`) with the entire filter dict as a single SQL parameter — no key interpolation, no injection risk.
+- Modifying conduit's `VectorStore` abstract to carry `metadata_filters`: kept conduit's interface stable; the extra param lives in the apex `Retriever` override and `RAGChain.__call__` `pre_filters` kwarg only.
+
+---
+
+## 2026-06-11 · Phase 0 OSS readiness
+**Commit:** TBD
+**What:** Full Phase 0 implementation — secrets audit, org isolation verification,
+Apache 2.0 licensing (root + conduit), enterprise license gate, GitHub Actions CI,
+public docs (README rewrite, architecture/deployment/api docs, issue templates,
+SECURITY.md, CONTRIBUTING.md, CODE_OF_CONDUCT.md), org isolation integration tests.
+**Why:** Pre-launch checklist to make the repo safe and polished for public release.
+**Alternatives rejected:**
+- MIT over Apache 2.0: rejected because Apache 2.0 includes a patent grant clause
+  that enterprise legal teams require.
+- Full license server for enterprise gate: deferred; HMAC-signed key is sufficient
+  for the first iteration and avoids a network dependency at startup.
+- Org check in a base repo method: rejected because it requires a generic `org_id`
+  slot on `BaseRepository` that not all models have; the current route-layer check
+  pattern is explicit and auditable.
+
+---
+
+## 2026-06-11 · Bootstrap decision log + state KB + commit-msg enforcement
+**Commit:** a82035a
+**What:** Added `docs/DECISIONS.md` (this file), `docs/PROJECT_STATE.md` (the
+source-of-truth status + knowledge base), a `commit-msg` git hook, and
+`scripts/setup-hooks.sh`.
+**Why:** Heading into the multi-phase implementation, we need durable memory so
+each session knows the *why* (decision log) and the *current state* (KB) without
+re-reading all the code. Status was already tracked in 5 places and had drifted
+(MEMORY/CLAUDE said "monitoring is next"; it was actually done) — we needed one
+authoritative status doc and a mechanism so the log never silently lapses.
+**Alternatives rejected:**
+- *Claude Code Stop hook as the author* — git hooks can't write reasoning, but
+  the decision boundary is the commit, not the end of a chat turn. The AI authors
+  the entry during the commit turn; the hook only *enforces* it exists.
+- *pre-commit hook* — can't see the commit message, so it can't implement the
+  `[skip-log]` escape. `commit-msg` sees both staged files and the message.
+- *Yet another status file* — would have been a 6th status source. Instead
+  `docs/PROJECT_STATE.md` is declared the single source of truth, the planning
+  docs moved under `docs/planning/`, and the others point here.
+
+---
+
+## 2026-06-17 · Phase 1.5 — Control-plane token CRUD + portal UI (group G)
+**Commit:** TBD
+**What:** Three REST endpoints (`POST/GET/DELETE /api/v1/agents/{id}/public-tokens`)
+behind org-member JWT. Portal `EmbedTokensCard` component on the agent edit page:
+list tokens (prefix + status + last-used), inline create form (name, allowed origins,
+rate limit), one-time plaintext reveal banner, revoke button.
+**Why:** Operators need a self-serve way to issue and revoke per-agent public tokens
+without touching the DB. Displaying the plaintext exactly once (then never again)
+mirrors the GitHub PAT model and means the server never needs to store or re-expose
+the secret.
+**Alternatives rejected:**
+- Separate "tokens" page: the card on the agent edit page keeps the token in context
+  with the agent it belongs to, which is where operators think about deployment.
+- Displaying last-4 chars of plaintext in the list: storing a suffix leaks part of
+  the secret; the `token_prefix` (first 8 chars of the random body) is safe because
+  it's only meaningful alongside the full token.
+
+---
+
+## 2026-06-17 · Phase 1.5 — Deployment docs + docker-compose annotation (group H)
+**Commit:** TBD
+**What:** `docs/deployment/EXTERNAL_RUNTIME.md` — responsibility split table, threat
+model, nginx + Caddy reference configs, token hygiene guidelines, Cloud SaaS note.
+Added inline comment to `docker-compose.yml` apex `ports:` block explaining which
+path is internet-safe and pointing to the doc.
+**Why:** The control-plane (`/api/v1/*`) must never be exposed to the internet.
+Without an explicit note, a new operator running `docker-compose up -d` and opening
+port 8000 gets both planes — a silent misconfiguration with privilege implications.
+The deployment doc gives the ops team a concrete starting point rather than a blank
+config to invent.
+**Alternatives rejected:**
+- Separate nginx compose service in the repo: too opinionated for a framework that
+  ships in many environments; a reference snippet in docs is enough.
+- Rate-limit as the only public-plane defence: documented that the Apex-level limit
+  is an inner layer; a WAF / API gateway is expected in production.
+
+---
+
+## 2026-06-17 · Phase 2.1 G — Webhook REST endpoints + schemas
+**What:** Added `apex/src/apex/api/v1/schemas/webhooks.py` (Pydantic schemas with
+`VALID_EVENTS` set validation) and `apex/src/apex/api/v1/routes/webhooks.py` (7
+endpoints: POST, GET list, GET one, PATCH, DELETE, GET deliveries, POST test).
+Registered the router in `main.py` at `/api/v1/webhooks`.
+**Why:** Operators need a REST surface to manage webhook registrations; the 7-endpoint
+shape matches the spec (CRUD + delivery history + inline test). Org isolation is
+enforced in each mutating/read endpoint by comparing `webhook.organization_id` against
+the JWT `org_id` claim before acting.
+**Key decisions:**
+- `/test` delivers synchronously (bypasses queue) and returns `{status_code,
+  response_body, latency_ms, delivered}` inline so operators get immediate feedback.
+- `plaintext_secret` is returned only in `POST /webhooks` (WebhookCreateResponse);
+  all subsequent reads use WebhookResponse which omits it.
+- `WebhookUpdate` uses `exclude_none=True` so only supplied fields are applied.
+- Event-name validation lives in `field_validator` on both `WebhookCreate` and
+  `WebhookUpdate` against the shared `VALID_EVENTS` set, matching the backend spec.
+**Alternatives rejected:**
+- Returning secret in GET: secrets are shown once; recoverable secrets in GET would
+  violate the "shown once" contract.
+- Queuing the /test delivery: inline delivery gives latency measurement; queued test
+  would return a delivery ID with no way to report back timing.
+
+---
+
+## 2026-06-17 · Phase 2.1 H — Webhook Portal UI
+**What:** Added `portal/src/lib/types/webhook.ts`, `portal/src/lib/api/webhooks.ts`,
+`portal/src/components/settings/WebhooksCard.tsx`, and the settings page at
+`portal/src/app/(dashboard)/settings/webhooks/page.tsx`. Added "Webhooks" nav link
+to `Sidebar.tsx` pointing at `/settings/webhooks`.
+**Why:** Operators need a UI surface to register webhooks, inspect delivery history,
+and test endpoints without hitting the API directly.
+**Key decisions:**
+- `WebhooksCard` is a self-contained client component (list + form + deliveries panel)
+  rather than a layout with separate sub-pages, matching the pattern used by
+  `EmbedTokensCard` and the Connections page.
+- Inline confirm-before-delete pattern (pending state on the row) rather than a modal,
+  matching the codebase's existing approach.
+- `DeliveriesPanel` uses a nested `useQuery` keyed by `webhookId` so it only fetches
+  when the row is expanded — avoids loading all delivery history on page load.
+- `VALID_EVENTS` duplicated in the frontend constant (not fetched from the API) so the
+  checkbox list is instant and doesn't depend on a backend roundtrip.
+
+---
+
+## 2026-06-17 · Phase 2.1 I — Webhook tests (unit + integration)
+**What:** Created `tests/unit/utils/test_security.py` (7 tests for Fernet round-trip,
+HMAC signing, and secret generation), `tests/unit/services/test_webhook_service.py`
+(5 tests for deliver success/4xx/3rd-failure and fire_event behaviour),
+`tests/integration/api/test_webhooks.py` (8 endpoint tests: CRUD + org isolation +
+test endpoint), and `tests/integration/api/test_webhook_delivery.py` (2 tests: e2e
+delivery + retry poller). All 12 unit tests pass; integration tests skip cleanly when
+DATABASE_URL is absent.
+**Why:** Unit tests cover the core delivery state-machine without requiring a real DB
+or live network, making them fast and reliable in CI. Integration tests require a real
+DB (gated by DATABASE_URL) so they reflect actual SQL behaviour (JSONB containment,
+CASCADE deletes, index-driven retry queries).
+**Key decisions:**
+- Used `unittest.mock.patch("apex.services.webhook_service.httpx.AsyncClient")` rather
+  than adding `respx` (not in lockfile) — avoids a new dependency for straightforward
+  mock semantics.
+- Integration tests follow the existing `register_and_login` / `client` fixture
+  pattern from `conftest.py` so org isolation is real (separate DB rows, not mocked).
+- Retry-poller test inserts a delivery directly via the repository rather than
+  triggering a real failure loop, keeping the test deterministic and fast.
+
+## 2026-06-18 · Phase 2.3 — Web chat widget (A + B + D)
+**What:** Implemented the embeddable chat widget bundle and portal embed affordance.
+New files: `portal/widget/src/{index.tsx,Widget.tsx,api.ts,styles.css}`,
+`portal/widget/vite.config.widget.ts`, `portal/widget/tsconfig.json`,
+`portal/widget/test.html`. Extended `EmbedTokensCard.tsx` with a snippet generator
+and per-token snippet template viewer.
+**Why:** Allows agents to be embedded on any third-party website via a single
+`<script>` tag. Reuses the Phase 1.5 public chat endpoint — no new backend.
+**Key decisions:**
+- **Shadow DOM isolation:** widget CSS injected into shadow root via `?inline` import;
+  host page styles cannot leak in and widget styles cannot leak out.
+- **React bundled in:** widget must work on arbitrary third-party pages with no
+  assumptions about the host page's dependencies.
+- **IIFE output:** chosen over ESM so the script tag works without `type="module"`,
+  maximising compatibility. Output: 149 kB raw / 48 kB gzipped (under 60 kB target).
+- **Hosting — self-host for now:** `portal/public/widget.js` served by Next.js.
+  `data-api-base` is required from embedders; snippet generator defaults to
+  `NEXT_PUBLIC_API_URL`. CDN lift is a deployment-only change (no widget code impact).
+- **Widget analytics:** deferred per spec; existing `chat_events` filtered by
+  `token_id` is sufficient for now. No new `source="widget"` value added yet.
+- **`widget/` excluded from portal tsconfig:** avoids `jsx: preserve` / `noEmit`
+  conflicts; widget has its own tsconfig with `jsx: react-jsx`.
+
+## 2026-06-18 · Phase 2.3 E — Widget tests
+**What:** Added Playwright test suite (`portal/tests/widget.spec.ts`, 4 tests) and
+CI build smoke step. Extended the Frontend CI workflow to build the widget and assert
+the gzip budget (≤60 kB) on every portal PR.
+**Why:** Widget is hard to unit-test meaningfully — Shadow DOM isolation and
+document.currentScript behavior are runtime concerns. Playwright with fully-mocked
+routes (no backend, no dev server) gives real browser coverage cheaply.
+**Key decisions:**
+- Routes everything through one fake origin (`http://apex-test.invalid`) — widget.js
+  and API both on same host — eliminating CORS entirely from the test harness.
+- `page.goto()` (not `page.setContent()`) gives the page a real origin so
+  `document.currentScript` resolves correctly inside the IIFE.
+- Playwright v1.20+ auto-pierces shadow DOM with standard CSS selectors — no `>>>`
+  or `pierce/` syntax needed.
+- E3 (origin enforcement) tested via HTTP 403 from the mock rather than real
+  `AgentPublicToken.allowed_origins` enforcement — faster, no backend, still
+  exercises the widget error path end-to-end.
+
+## 2026-06-18 · Phase 3.1 — SSO / SAML
+**What:** Per-org SAML 2.0 SSO for the portal (control-plane org members, not runtime end-users).
+`SsoConfig` model, `SsoConfigRepository`, `SsoService` (python3-saml SP wrapper), three
+public SAML endpoints (`login`, `acs`, `metadata`), config CRUD endpoints, portal settings
+page, and `/auth/sso-callback` fragment-token handler.
+
+**Key decisions:**
+- **python3-saml over pysaml2**: python3-saml is a simpler, focused SP library. pysaml2 supports
+  both SP and IdP and carries more complexity than we need. python3-saml also has better docs for
+  the SP-only use-case and is what Okta/OneLogin recommend for SP integrations.
+- **org-member SSO vs 1.5 federated identity**: Phase 3.1 SSO is for people logging into the
+  **portal** (OrganizationMember). Phase 1.5 is for external end-users of an agent at runtime
+  (AgentSession, no portal account). These are completely separate principal types with separate
+  code paths. Do not merge them.
+- **Signed RelayState for CSRF**: reuses the existing `hmac_sha256(value, secret_key)` from
+  `security.py`. No new crypto primitive introduced. TTL = 10 min. Verified on every ACS call.
+- **Token delivery via URL fragment**: after ACS validates the assertion, we redirect to
+  `/auth/sso-callback#{access_token}&{refresh_token}`. Fragments are never sent to servers
+  (no log leakage), and they fit the existing localStorage auth model without needing cookies.
+  The callback page reads the fragment, calls `/auth/me` to hydrate the user, and stores tokens.
+- **assertion replay guard**: SHA-256 hash of the raw SAMLResponse POST body stored in Redis
+  with TTL = `auth.get_session_expiration()` (min 60 s). If the exact response bytes arrive
+  twice, the second is rejected. This is simpler than extracting the assertion ID from XML and
+  is equally effective (each SAMLResponse has a unique IssueInstant + ID in practice).
+- **IdP metadata caching**: `metadata_url` fetches are cached in Redis for 1 h (key:
+  `saml_idp_meta:{sha256_of_url}`). Avoids an IdP round-trip per login while keeping the IdP's
+  cert rotation visible within the hour.
+- **force_sso**: when `SsoConfig.force_sso=True` and `enabled=True`, the password `/login`
+  endpoint rejects with a 403 pointing to the SSO URL. Checked on the first active org membership
+  (same ordering as the main login flow).
+
+## 2026-06-23 · Phase 3.4 — PII detection + redaction
+**What:** Per-agent PII detection and redaction applied pre-/post-LLM in `ChatService`. Regex-based
+(email, phone, credit card+Luhn, SSN) + LLM-based (names, addresses) via conduit. Block or redact
+actions. Audit trail of redaction counts (never raw values).
+
+**Key decisions:**
+- **Single `pii_config` JSON column over 4 explicit columns**: the impl plan preferred explicit
+  columns for queryability, but a single JSON blob is consistent with `guardrail_config` (same
+  pattern, same API shape) and avoids 4 columns for a rarely-queried config. PostgreSQL JSONB
+  is queryable if needed later. Trade-off: you can't do `WHERE pii_input_action='block'` without
+  jsonb operators; acceptable for this use-case.
+- **Regex + LLM split**: regex handles email/phone/card/SSN (deterministic, O(n), no latency cost).
+  Names and addresses are LLM-only because regex has unacceptable false-positive/negative rates for
+  free-form NER. LLM scan is skipped entirely when `name`/`address` are not in the enabled
+  categories, so regex-only configs incur zero LLM latency.
+- **Luhn check for credit cards**: regex alone matches too many numeric strings. Luhn cuts false
+  positives significantly (all valid card numbers pass Luhn; random numbers fail ~90% of the time).
+- **Fail-open vs. fail-closed per action**: `block` action treats LLM scan failure as if PII was
+  found (fail-closed: safer to refuse than to leak). `redact` action proceeds without the
+  LLM-detected spans on failure (fail-open: losing name/address redaction is less harmful than
+  refusing the message outright). The `llm_scan_failed` flag in `PiiResult` lets the caller
+  implement this without coupling the detector to the action logic.
+- **Audit via `AuditLogRepository` with `user_email="system"`**: the chat pipeline doesn't have
+  a `Request` or full principal dict — only the conversation's principal string (user UUID or
+  session key). Using `user_email="system"` for pipeline-originated redaction events is acceptable;
+  the audit viewer shows these clearly as system actions. The alternative (passing `Request`
+  through `chat_service.chat()`) would complicate the signature and break the service/route
+  separation. If the raw email is available in future (e.g., by threading principal data), this
+  can be upgraded without changing the schema.
+- **LLM scan uses the agent's own model**: the impl plan suggests a dedicated cheap model. For now,
+  the agent's configured model is used for LLM-based NER. This keeps the implementation simple and
+  avoids the need for a secondary model configuration. A dedicated cheap model (haiku/flash) can
+  be added as a `pii_llm_model_ref_id` field if latency/cost becomes a concern.
+- **Community guardrail path untouched**: `pii_config=None` (default for existing agents) causes
+  all PII checks to be skipped. The Phase 1.2 guardrail path is independent and unmodified.
+
+## 2026-06-24 · Guardrail provider selection UI
+**What:** `GET /agents/guardrail-providers` endpoint exposes which providers are live for each
+check type (injection, toxicity, confidence). Portal guardrails card now has per-check provider
+dropdowns and a toxicity toggle (the service already supported it; the UI didn't).
+
+**Key decisions:**
+- **Endpoint on the agents router, not a dedicated `/guardrails` router**: guardrail config lives
+  on agents and the portal already imports from the agents API module. No new router/prefix needed.
+- **`noop` excluded from UI**: `noop` is an internal fallback, not a user-selectable provider.
+  Showing it would let users "enable" a check that silently does nothing — confusing. Filtered
+  server-side in the endpoint.
+- **`staleTime: Infinity` on the providers query**: the list of registered providers only changes
+  on server restart (env vars determine which enterprise providers load). Caching indefinitely in
+  the browser session is correct; no need to re-fetch on every page visit.
+- **Single-provider graceful degradation**: when only one provider is registered for a check type
+  (typical community install), the dropdown is replaced with a plain text label. No empty select
+  box, no noise.
+
+---
+
+## Phase 3.5 — Usage quotas & cost caps (2026-06-24)
+
+Per-org monthly token + request quotas enforced in `ChatService`, on top of Phase 1.5's
+per-agent limits.
+
+**Key decisions:**
+- **Redis counters, not DB rows**: counters need atomic INCR and sub-millisecond latency on every
+  chat call. Redis with a month-end TTL (`_seconds_to_month_end()`) is the right fit; the
+  `OrgQuota` DB row holds only the *limits*, not the *usage*.
+- **Single accounting path**: reuses `result.response.usage.total_tokens` already present in
+  `ChatService` post-LLM for `chat_event_repo`. No second metering path introduced.
+- **Unlimited by default**: `OrgQuota` row absent → `check()` is a no-op. Fully backward
+  compatible; no migration of existing orgs required.
+- **Threshold de-dup via Redis SET NX**: `quota:{org}:{yyyymm}:fired:{metric}:{pct}` key set with
+  same month-end TTL. `SET NX` returns truthy only once per period per threshold, so the webhook
+  fires exactly once at 80% (configurable via `alert_threshold_pct`) and once at 100%.
+- **`QuotaService` disabled when Redis absent**: `get_chat_service` only constructs `QuotaService`
+  when `request.app.state.redis` is set. Dev/test environments without Redis continue to work.
+- **`PUT /orgs/{org_id}/quota` org-scoped, not super-admin**: the caller's `org_id` from JWT must
+  match the path param. Keeps the endpoint simple without a separate super-admin tier for now.
+
+---
+
+## Phase 3.8 — Fine-tuning data export (2026-06-25)
+
+**What:** `POST /api/v1/evaluation/export` streams labeled conversations (OpenAI JSONL / Anthropic /
+CSV) filtered by agent, date range, and score floors. `FineTuningExportService` + `ExportRequest` /
+`ExportFormat` in `fine_tuning_service.py`. `iter_scored_conversations` added to
+`EvaluationScoreRepository` using SQLAlchemy async streaming cursor (`yield_per=200`).
+Portal `ExportPanel` popover on the evaluation page.
+
+**Why — streaming not buffered:** Exports can be thousands of rows. Materialising the full dataset
+in a list before writing the response would spike memory. `session.stream(stmt.execution_options(
+yield_per=200))` + `StreamingResponse` (chunked transfer) keeps memory flat regardless of dataset
+size.
+
+**Why — no new DB model:** Export is a read-only projection over existing `EvaluationScore` +
+`EvaluationRun` + `SavedConversation` rows. A separate export table or async job model (e.g. a
+queued export with a status row) adds complexity and a migration with zero benefit for the
+synchronous-stream approach chosen.
+
+**Why — judge score computed in Python, not SQL:** `EvaluationScore.scores` is a JSON dict of
+named sub-scores (e.g. `{"accuracy":4,"tone":5}`). There is no scalar `judge_score` column.
+Computing the mean of its numeric values in a SQL JSON aggregate is dialect-specific and brittle;
+computing it in the Python streaming loop (mirroring the existing `get_low_scores_with_conversations`
+pattern) is simpler and correct. `min_judge_score` is therefore a post-fetch filter, not a SQL
+`WHERE`.
+
+**Alternatives rejected:**
+- *Buffered response* — would load the entire export into memory before sending.
+- *Async job model (queue + status poll)* — unnecessary complexity for a synchronous stream.
+- *New `ExportJob` ORM model* — no state to persist; export is fire-and-forget per request.
+- *Separate `/fine-tuning/export` prefix* — `POST /evaluation/export` is the natural home since
+  the data comes entirely from the evaluation pipeline; avoids a detached route namespace.

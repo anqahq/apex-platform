@@ -1,0 +1,146 @@
+# Apex + portal + Redis + eval worker; you supply PostgreSQL (pgvector) via DATABASE_URL.
+#
+# Prerequisites on your database:
+#   CREATE EXTENSION IF NOT EXISTS vector;
+#
+# Usage:
+#   cp .env.example .env
+#   Set SECRET_KEY and DATABASE_URL. From inside containers, the DB host is often:
+#     - Docker Desktop (macOS/Windows): host.docker.internal
+#     - Linux: host.docker.internal is mapped below via host-gateway; or use your LAN IP.
+#   Example:
+#     DATABASE_URL=postgresql+asyncpg://user:pass@host.docker.internal:5432/apex_db
+#
+#   docker compose -f docker-compose.external-db.yml up -d
+#
+# Redis hostname inside Compose is always `redis`; REDIS_URL defaults to redis://redis:6379/0
+
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: apex_redis_external_db
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data_external:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - apex_network
+
+  apex:
+    build:
+      context: .
+      dockerfile: apex/Dockerfile
+    container_name: apex_backend_external_db
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env to your PostgreSQL connection string}
+      SECRET_KEY: ${SECRET_KEY:-your-secret-key-change-in-production}
+      JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
+      ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-30}
+      APP_NAME: ${APP_NAME:-Apex API}
+      DEBUG: ${DEBUG:-false}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      RUN_MIGRATIONS_ON_STARTUP: ${RUN_MIGRATIONS_ON_STARTUP:-true}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      HF_TOKEN: ${HF_TOKEN:-}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-all-MiniLM-L6-v2}
+      EMBEDDING_BATCH_SIZE: ${EMBEDDING_BATCH_SIZE:-32}
+      VECTOR_STORE_TYPE: ${VECTOR_STORE_TYPE:-pgvector}
+      EMBEDDING_DIMENSION: ${EMBEDDING_DIMENSION:-384}
+      CONVERSATION_STATE_BACKEND: ${CONVERSATION_STATE_BACKEND:-redis}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      CONVERSATION_STATE_TTL_SECONDS: ${CONVERSATION_STATE_TTL_SECONDS:-86400}
+    ports:
+      - "${APEX_PORT:-8000}:8000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./apex:/app
+      - ./conduit:/conduit
+      - /app/__pycache__
+      - huggingface_cache:/root/.cache/huggingface
+    networks:
+      - apex_network
+    restart: unless-stopped
+    command: sh -c "export PYTHONPATH=/conduit/src:$$PYTHONPATH && if [ \"$${RUN_MIGRATIONS_ON_STARTUP:-true}\" = \"true\" ]; then echo 'Running migrations...' && alembic upgrade head; else echo 'Skipping migrations (RUN_MIGRATIONS_ON_STARTUP=false)'; fi && poetry run uvicorn apex.api.main:app --host 0.0.0.0 --port 8000 --reload"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  portal:
+    build:
+      context: ./portal
+      dockerfile: Dockerfile.dev
+    container_name: apex_portal_external_db
+    environment:
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+      NEXT_PUBLIC_API_VERSION: ${NEXT_PUBLIC_API_VERSION:-v1}
+      NODE_ENV: development
+    ports:
+      - "${PORTAL_PORT:-3000}:3000"
+    depends_on:
+      apex:
+        condition: service_healthy
+    volumes:
+      - ./portal:/app
+      - /app/node_modules
+      - /app/.next
+    networks:
+      - apex_network
+    restart: unless-stopped
+    command: npm run dev
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3000', (r) => {process.exit(r.statusCode === 200 ? 0 : 1)})"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  apex-eval-worker:
+    build:
+      context: .
+      dockerfile: apex/Dockerfile
+    container_name: apex_eval_worker_external_db
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      CONVERSATION_STATE_TTL_SECONDS: ${CONVERSATION_STATE_TTL_SECONDS:-86400}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      DEBUG: ${DEBUG:-false}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./apex:/app
+      - ./conduit:/conduit
+      - /app/__pycache__
+      - huggingface_cache:/root/.cache/huggingface
+    networks:
+      - apex_network
+    restart: unless-stopped
+    command: sh -c "export PYTHONPATH=/app/src:/conduit/src:$$PYTHONPATH && python -m apex.worker"
+
+networks:
+  apex_network:
+    driver: bridge
+
+volumes:
+  redis_data_external:
+  huggingface_cache:

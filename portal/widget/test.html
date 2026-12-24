@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Apex Widget — Embed Smoke Test</title>
+  <style>
+    body { font-family: system-ui, sans-serif; padding: 40px; background: #f9fafb; }
+    h1 { font-size: 20px; margin-bottom: 8px; }
+    p { color: #6b7280; font-size: 14px; margin-bottom: 24px; }
+    code { background: #f3f4f6; padding: 2px 6px; border-radius: 4px; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <h1>Apex Widget Smoke Test</h1>
+  <p>
+    This page has no framework, no styles — just a bare <code>&lt;script&gt;</code> tag.<br/>
+    The chat bubble should appear in the bottom-right corner.
+  </p>
+  <p>Host page content that must not be affected by widget CSS.</p>
+
+  <!--
+    Replace the placeholder values before testing:
+      data-agent-id  — the UUID of your agent
+      data-token     — the apx_pub_... token from the Embed tab
+      data-api-base  — your API URL (e.g. http://localhost:8000)
+  -->
+  <script
+  src="http://localhost:3000/widget.js"
+  data-agent-id="1f9c5fcd-9b6f-4a1d-9ee6-96b1ce79fcc5"
+  data-token="apx_pub_REPLACE_WITH_YOUR_TOKEN"
+  data-api-base="http://localhost:8000"
+  data-welcome-message="Hi! How can I help you today?"
+  data-theme="dark"
+  data-position="bottom-right"
+  async
+  ></script>
+</body>
+</html>

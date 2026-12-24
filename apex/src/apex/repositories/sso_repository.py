@@ -1,0 +1,42 @@
+"""Repository for SsoConfig CRUD operations."""
+
+from typing import Optional
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from apex.models.sso import SsoConfig
+from apex.models.user import Organization
+from apex.repositories.base import BaseRepository
+
+
+class SsoConfigRepository(BaseRepository[SsoConfig]):
+
+    def __init__(self, session: AsyncSession):
+        super().__init__(SsoConfig, session)
+
+    async def get_by_org(self, org_id: UUID) -> Optional[SsoConfig]:
+        result = await self.session.execute(
+            select(SsoConfig).where(SsoConfig.organization_id == org_id)
+        )
+        return result.scalar_one_or_none()
+
+    async def get_by_org_slug(self, slug: str) -> Optional[SsoConfig]:
+        """Join on organizations.slug — hit on every SAML login/ACS request."""
+        result = await self.session.execute(
+            select(SsoConfig)
+            .join(Organization, Organization.id == SsoConfig.organization_id)
+            .where(Organization.slug == slug)
+        )
+        return result.scalar_one_or_none()
+
+    async def upsert(self, org_id: UUID, **fields) -> SsoConfig:
+        existing = await self.get_by_org(org_id)
+        if existing:
+            for key, value in fields.items():
+                setattr(existing, key, value)
+            await self.session.flush()
+            await self.session.refresh(existing)
+            return existing
+        return await self.create(organization_id=org_id, **fields)

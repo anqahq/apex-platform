@@ -1,0 +1,113 @@
+"""Application configuration."""
+
+import hashlib
+import hmac
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_LICENSE_HMAC_KEY = b"apex-license-v1"
+
+
+def _validate_license_key(key: str) -> bool:
+    """Check that key has the form <payload>.<hex-signature> signed with the shared secret."""
+    if not key:
+        return False
+    try:
+        payload, sig = key.rsplit(".", 1)
+        expected = hmac.new(_LICENSE_HMAC_KEY, payload.encode(), hashlib.sha256).hexdigest()
+        return hmac.compare_digest(expected, sig)
+    except (ValueError, Exception):
+        return False
+
+
+class Settings(BaseSettings):
+    """Application settings."""
+
+    # Enterprise license (optional — omit for community edition)
+    apex_license_key: str = ""
+
+    @property
+    def is_enterprise(self) -> bool:
+        return _validate_license_key(self.apex_license_key)
+
+    # Database
+    # Default uses 'postgres' service name for Docker, override with DATABASE_URL env var for local dev
+    database_url: str = "postgresql+asyncpg://postgres:postgres@postgres:5432/apex_db"
+    
+    # Migration control
+    # Set to False in production to run migrations manually or via init container
+    run_migrations_on_startup: bool = True
+    
+    # JWT
+    secret_key: str = "your-secret-key-change-in-production"
+    algorithm: str = "HS256"
+    access_token_expire_minutes: int = 15
+    refresh_token_expire_days: int = 7
+
+    # Auth hardening
+    login_max_attempts: int = 10       # failed logins before lockout
+    login_lockout_minutes: int = 15    # lockout window
+
+    # Input validation
+    max_upload_size_mb: int = 50
+    max_chat_message_chars: int = 8000
+
+    # Application
+    app_name: str = "Apex API"
+    debug: bool = False
+    # Log level: DEBUG, INFO, WARNING, ERROR (set LOG_LEVEL=DEBUG in Docker to see all logs)
+    log_level: str = "INFO"
+    
+    # Embedding configuration
+    embedding_model: str = "all-MiniLM-L6-v2"
+    embedding_batch_size: int = 32
+
+    # Conversation state backend: "memory" (in-process dict, no deps) or "redis" (persistent, requires Redis)
+    conversation_state_backend: str = "memory"
+
+    # Redis (only used when conversation_state_backend = "redis")
+    redis_url: str = "redis://localhost:6379/0"
+    conversation_state_ttl_seconds: int = 86400  # 1 day
+
+    # Public runtime plane — rate limit applied per (agent_id, token_id)
+    public_chat_rate_limit_per_min: int = 20
+
+    # Control-plane API keys — higher ceiling than interactive user sessions
+    api_key_rate_limit_per_min: int = 600
+
+    # Evaluation: LLM judge (no defaults; explicit judge_config_id or inline_judge_config required)
+    judge_model: str = ""
+    judge_provider: str = ""
+    judge_api_key_env_var: str = ""
+
+    # Public base URL for this API — used to derive SAML SP entity_id and acs_url.
+    # Override in production: PUBLIC_BASE_URL=https://api.example.com
+    public_base_url: str = "http://localhost:8000"
+
+    # Portal frontend URL — used for SSO post-login redirect.
+    # Override in production: PORTAL_URL=https://app.example.com
+    portal_url: str = "http://localhost:3000"
+
+    # SAML SP signing cert/key (optional — only needed if the IdP requires signed AuthnRequests).
+    # Provide as PEM content (not file paths). Leave blank if not needed.
+    saml_sp_cert: str = ""
+    saml_sp_key: str = ""
+
+    # Retention: minimum days to keep audit logs (compliance floor — PUT /retention rejects below this)
+    retention_audit_floor_days: int = 30
+
+    # Vector store: "pgvector" (persistent, same DB) or "memory" (in-memory, dev only)
+    vector_store_type: str = "pgvector"
+    # Embedding dimension must match the model (e.g. all-MiniLM-L6-v2 = 384)
+    embedding_dimension: int = 384
+    # Table name for pgvector store (easy to change if migrating to another schema)
+    vector_embeddings_table: str = "vector_embeddings"
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        case_sensitive=False,
+        extra="ignore",
+    )
+
+
+settings = Settings()

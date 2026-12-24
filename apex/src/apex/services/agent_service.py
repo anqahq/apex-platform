@@ -1,0 +1,412 @@
+"""Agent lifecycle management service."""
+
+import logging
+from typing import Optional
+from uuid import UUID
+
+_UNSET = object()
+
+from apex.models.agent import Agent
+from apex.repositories.agent_repository import AgentRepository
+from apex.repositories.agent_version_repository import AgentVersionRepository
+from apex.repositories.model_ref_repository import ModelRefRepository
+from apex.repositories.tool_repository import AgentToolRepository, ToolRepository
+
+logger = logging.getLogger(__name__)
+
+
+class AgentService:
+    """Service for managing agents."""
+
+    def __init__(
+        self,
+        agent_repo: AgentRepository,
+        tool_repo: ToolRepository,
+        agent_tool_repo: AgentToolRepository,
+        model_ref_repo: ModelRefRepository,
+        version_repo: AgentVersionRepository | None = None,
+    ):
+        self.agent_repo = agent_repo
+        self.tool_repo = tool_repo
+        self.agent_tool_repo = agent_tool_repo
+        self.model_ref_repo = model_ref_repo
+        self.version_repo = version_repo
+
+    async def _sync_kb_tools(
+        self,
+        agent_id: UUID,
+        organization_id: UUID,
+        knowledge_base_ids: list[UUID],
+    ) -> None:
+        from apex.models.knowledge import KnowledgeBase
+        from sqlalchemy import select
+
+        for kb_id in knowledge_base_ids:
+            tool_name = f"kb-rag-{kb_id}"
+            tool = await self.tool_repo.get_by_name(tool_name, organization_id)
+            if not tool:
+                result = await self.tool_repo.session.execute(
+                    select(KnowledgeBase).where(KnowledgeBase.id == kb_id)
+                )
+                kb = result.scalar_one_or_none()
+                kb_name = kb.name if kb else str(kb_id)
+
+                tool = await self.tool_repo.create(
+                    name=tool_name,
+                    description=f"Search {kb_name}",
+                    tool_type="rag",
+                    knowledge_base_id=kb_id,
+                    config={},
+                    organization_id=organization_id,
+                )
+            existing = await self.agent_tool_repo.get_by_agent(agent_id)
+            already_attached = any(at.tool_id == tool.id for at in existing)
+            if not already_attached:
+                await self.agent_tool_repo.add_tool_to_agent(agent_id, tool.id)
+
+    async def _snapshot_config(self, agent: Agent) -> dict:
+        agent_tools = await self.agent_tool_repo.get_by_agent(agent.id)
+        tool_ids = []
+        knowledge_base_ids = []
+        for at in agent_tools:
+            tool = await self.tool_repo.get(at.tool_id)
+            if tool and tool.name.startswith("kb-rag-") and tool.knowledge_base_id:
+                knowledge_base_ids.append(str(tool.knowledge_base_id))
+            else:
+                tool_ids.append(str(at.tool_id))
+        return {
+            "system_message": agent.system_message,
+            "model_ref_id": str(agent.model_ref_id),
+            "tool_ids": tool_ids,
+            "knowledge_base_ids": knowledge_base_ids,
+            "guardrail_config": agent.guardrail_config,
+            "pii_config": agent.pii_config,
+            "max_iterations": agent.max_iterations,
+            "temperature": agent.temperature,
+            "max_tokens": agent.max_tokens,
+            "config": agent.config,
+        }
+
+    async def _record_version(
+        self, agent: Agent, user_id: UUID | None, note: str | None = None
+    ) -> None:
+        if self.version_repo is None:
+            return
+        snapshot = await self._snapshot_config(agent)
+        version_number = await self.version_repo.next_version_number(agent.id)
+        await self.version_repo.create_version(
+            agent_id=agent.id,
+            version_number=version_number,
+            config=snapshot,
+            created_by_user_id=user_id,
+            note=note,
+        )
+
+    async def create_agent(
+        self,
+        name: str,
+        organization_id: UUID,
+        model_ref_id: UUID,
+        description: Optional[str] = None,
+        system_message: Optional[str] = None,
+        max_iterations: int = 10,
+        temperature: Optional[float] = None,
+        max_tokens: Optional[int] = None,
+        config: Optional[dict] = None,
+        tool_ids: Optional[list[UUID]] = None,
+        knowledge_base_ids: Optional[list[UUID]] = None,
+        self_querying_enabled: bool = False,
+        accepted_mime_types: Optional[list[str]] = None,
+        user_id: Optional[UUID] = None,
+    ) -> Agent:
+        """Create a new agent.
+
+        Args:
+            name: Agent name
+            organization_id: Organization ID
+            model_ref_id: Model reference ID (pins agent to a deployable model)
+            description: Optional description
+            system_message: Optional system message
+            max_iterations: Maximum tool-calling iterations
+            temperature: Model temperature
+            max_tokens: Maximum tokens in response
+            config: Additional configuration
+            tool_ids: List of tool IDs to attach
+
+        Returns:
+            Created agent
+
+        Raises:
+            ValueError: If tool IDs are invalid or don't belong to organization
+        """
+        # Validate model ref belongs to organization
+        model_ref = await self.model_ref_repo.get_for_org(model_ref_id, organization_id)
+        if not model_ref:
+            raise ValueError(f"ModelRef {model_ref_id} not found")
+
+        # Validate tool IDs if provided
+        if tool_ids:
+            for tool_id in tool_ids:
+                tool = await self.tool_repo.get(tool_id)
+                if not tool:
+                    raise ValueError(f"Tool {tool_id} not found")
+                if tool.organization_id != organization_id:
+                    raise ValueError(
+                        f"Tool {tool_id} does not belong to organization {organization_id}"
+                    )
+
+        # Create agent
+        agent = await self.agent_repo.create(
+            name=name,
+            description=description,
+            model_ref_id=model_ref_id,
+            system_message=system_message,
+            max_iterations=max_iterations,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            config=config or {},
+            organization_id=organization_id,
+            self_querying_enabled=self_querying_enabled,
+            accepted_mime_types=accepted_mime_types,
+        )
+
+        logger.info(f"Created agent: {name} (id: {agent.id})")
+
+        # Attach tools if provided
+        if tool_ids:
+            for tool_id in tool_ids:
+                await self.agent_tool_repo.add_tool_to_agent(agent.id, tool_id)
+            logger.info(f"Attached {len(tool_ids)} tools to agent {agent.id}")
+
+        if knowledge_base_ids:
+            await self._sync_kb_tools(agent.id, organization_id, knowledge_base_ids)
+
+        await self._record_version(agent, user_id, note="initial")
+        return agent
+
+    async def get_agent(self, agent_id: UUID, organization_id: UUID) -> Optional[Agent]:
+        """Get an agent by ID.
+
+        Args:
+            agent_id: Agent ID
+            organization_id: Organization ID (for authorization)
+
+        Returns:
+            Agent if found and belongs to organization, None otherwise
+        """
+        agent = await self.agent_repo.get(agent_id)
+        if agent and agent.organization_id == organization_id:
+            return await self.agent_repo.get_with_tools(agent_id)
+        return None
+
+    async def list_agents(
+        self, organization_id: UUID, skip: int = 0, limit: int = 100
+    ) -> list[Agent]:
+        """List agents for an organization.
+
+        Args:
+            organization_id: Organization ID
+            skip: Number of records to skip
+            limit: Maximum number of records to return
+
+        Returns:
+            List of agents
+        """
+        return await self.agent_repo.get_by_organization(organization_id, skip=skip, limit=limit)
+
+    async def update_agent(
+        self,
+        agent_id: UUID,
+        organization_id: UUID,
+        name: Optional[str] = None,
+        description: Optional[str] = None,
+        model_ref_id: Optional[UUID] = None,
+        system_message: Optional[str] = None,
+        max_iterations: Optional[int] = None,
+        temperature: Optional[float] = None,
+        max_tokens: Optional[int] = None,
+        config: Optional[dict] = None,
+        tool_ids: Optional[list[UUID]] = None,
+        knowledge_base_ids: Optional[list[UUID]] = None,
+        self_querying_enabled: object = _UNSET,
+        accepted_mime_types: object = _UNSET,
+        guardrail_config: object = _UNSET,
+        pii_config: object = _UNSET,
+        user_id: Optional[UUID] = None,
+    ) -> Optional[Agent]:
+        """Update an agent.
+
+        Args:
+            agent_id: Agent ID
+            organization_id: Organization ID (for authorization)
+            name: New name
+            description: New description
+            model_ref_id: New model reference ID (pins agent to a deployable model)
+            system_message: New system message
+            max_iterations: New max iterations
+            temperature: New temperature
+            max_tokens: New max tokens
+            config: New config (will merge with existing)
+            tool_ids: New tool IDs (will replace existing tools)
+
+        Returns:
+            Updated agent or None if not found/unauthorized
+
+        Raises:
+            ValueError: If tool IDs are invalid
+        """
+        agent = await self.agent_repo.get(agent_id)
+        if not agent or agent.organization_id != organization_id:
+            return None
+
+        await self._record_version(agent, user_id)
+
+        if model_ref_id is not None:
+            model_ref = await self.model_ref_repo.get_for_org(model_ref_id, organization_id)
+            if not model_ref:
+                raise ValueError(f"ModelRef {model_ref_id} not found")
+
+        # Validate tool IDs if provided
+        if tool_ids is not None:
+            for tool_id in tool_ids:
+                tool = await self.tool_repo.get(tool_id)
+                if not tool:
+                    raise ValueError(f"Tool {tool_id} not found")
+                if tool.organization_id != organization_id:
+                    raise ValueError(
+                        f"Tool {tool_id} does not belong to organization {organization_id}"
+                    )
+
+        # Build update dict
+        update_data = {}
+        if name is not None:
+            update_data["name"] = name
+        if description is not None:
+            update_data["description"] = description
+        if model_ref_id is not None:
+            update_data["model_ref_id"] = model_ref_id
+        if system_message is not None:
+            update_data["system_message"] = system_message
+        if max_iterations is not None:
+            update_data["max_iterations"] = max_iterations
+        if temperature is not None:
+            update_data["temperature"] = temperature
+        if max_tokens is not None:
+            update_data["max_tokens"] = max_tokens
+        if config is not None:
+            # Merge with existing config
+            existing_config = agent.config or {}
+            update_data["config"] = {**existing_config, **config}
+        if self_querying_enabled is not _UNSET:
+            update_data["self_querying_enabled"] = self_querying_enabled
+        if accepted_mime_types is not _UNSET:
+            update_data["accepted_mime_types"] = accepted_mime_types
+        if guardrail_config is not _UNSET:
+            update_data["guardrail_config"] = guardrail_config
+        if pii_config is not _UNSET:
+            update_data["pii_config"] = pii_config
+
+        # Update agent
+        if update_data:
+            agent = await self.agent_repo.update(agent_id, **update_data)
+            logger.info(f"Updated agent {agent_id}")
+
+        # Update tools if provided
+        if tool_ids is not None:
+            # Remove existing tools
+            existing_agent_tools = await self.agent_tool_repo.get_by_agent(agent_id)
+            for agent_tool in existing_agent_tools:
+                await self.agent_tool_repo.delete(agent_tool.id)
+
+            # Add new tools
+            for tool_id in tool_ids:
+                await self.agent_tool_repo.add_tool_to_agent(agent_id, tool_id)
+            logger.info(f"Updated tools for agent {agent_id}: {len(tool_ids)} tools")
+
+        if knowledge_base_ids is not None:
+            # Remove existing managed KB tools
+            existing_agent_tools = await self.agent_tool_repo.get_by_agent(agent_id)
+            for at in existing_agent_tools:
+                tool = await self.tool_repo.get(at.tool_id)
+                if tool and tool.name.startswith("kb-rag-"):
+                    await self.agent_tool_repo.delete(at.id)
+            # Sync new KB tools
+            if knowledge_base_ids:
+                await self._sync_kb_tools(agent_id, organization_id, knowledge_base_ids)
+
+        return await self.agent_repo.get_with_tools(agent_id)
+
+    async def list_versions(self, agent_id: UUID, organization_id: UUID):
+        agent = await self.agent_repo.get(agent_id)
+        if not agent or agent.organization_id != organization_id:
+            return None
+        return await self.version_repo.list_for_agent(agent_id)
+
+    async def get_version(self, agent_id: UUID, organization_id: UUID, version_number: int):
+        agent = await self.agent_repo.get(agent_id)
+        if not agent or agent.organization_id != organization_id:
+            return None
+        return await self.version_repo.get_version(agent_id, version_number)
+
+    async def restore_version(
+        self,
+        agent_id: UUID,
+        organization_id: UUID,
+        version_number: int,
+        user_id: Optional[UUID],
+    ) -> Optional[Agent]:
+        agent = await self.agent_repo.get(agent_id)
+        if not agent or agent.organization_id != organization_id:
+            return None
+
+        target = await self.version_repo.get_version(agent_id, version_number)
+        if not target:
+            return None
+
+        await self._record_version(agent, user_id, note=f"before restore to v{version_number}")
+
+        cfg = target.config
+        update_data: dict = {}
+        for field in ("system_message", "max_iterations", "temperature", "max_tokens",
+                      "guardrail_config", "pii_config", "config"):
+            if field in cfg:
+                update_data[field] = cfg[field]
+        if "model_ref_id" in cfg:
+            update_data["model_ref_id"] = UUID(cfg["model_ref_id"])
+
+        if update_data:
+            await self.agent_repo.update(agent_id, **update_data)
+
+        existing_tools = await self.agent_tool_repo.get_by_agent(agent_id)
+        for at in existing_tools:
+            await self.agent_tool_repo.delete(at.id)
+
+        for tool_id_str in cfg.get("tool_ids", []):
+            await self.agent_tool_repo.add_tool_to_agent(agent_id, UUID(tool_id_str))
+
+        if cfg.get("knowledge_base_ids"):
+            await self._sync_kb_tools(
+                agent_id,
+                organization_id,
+                [UUID(kb_id) for kb_id in cfg["knowledge_base_ids"]],
+            )
+
+        return await self.agent_repo.get_with_tools(agent_id)
+
+    async def delete_agent(self, agent_id: UUID, organization_id: UUID) -> bool:
+        """Delete an agent.
+
+        Args:
+            agent_id: Agent ID
+            organization_id: Organization ID (for authorization)
+
+        Returns:
+            True if deleted, False if not found/unauthorized
+        """
+        agent = await self.agent_repo.get(agent_id)
+        if not agent or agent.organization_id != organization_id:
+            return False
+
+        await self.agent_repo.delete(agent_id)
+        logger.info(f"Deleted agent {agent_id}")
+        return True
