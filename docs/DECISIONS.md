@@ -23,6 +23,14 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 
 ---
 
+## 2026-12-24 · Extend KB org-isolation test (E1-T2)
+**Commit:** (this commit)
+**What:** `test_knowledge_base_isolation` now also asserts org B gets 404 on `PUT` KB, list documents, search, JSON document upload and `upload-files` for org A's KB, and that org A's KB is unchanged and its document list is empty.
+**Why:** Only get and delete were covered; the other KB-scoped endpoints each carry their own copy of the org check, which the E1 refactor will move.
+**Alternatives rejected:** a separate test per endpoint — more setup (two orgs each) for no extra coverage.
+
+---
+
 ## 2026-12-24 · Fix T2/T4 unit-test clash; DECISIONS.md entries back outside the template
 **Commit:** (this commit)
 **What:** `FakeStore.get` in `test_evaluation_service.py` compares with `str(user_id)`, matching `ConversationStateStore.get(principal: str, ...)`. Moved three entries out of the "Entry shape" fence and added a marker comment after it.
