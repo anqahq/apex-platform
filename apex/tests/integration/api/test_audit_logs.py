@@ -2,20 +2,13 @@
 
 import os
 import pytest
-import pytest_asyncio
-from httpx import ASGITransport, AsyncClient
+from httpx import AsyncClient
 
 pytestmark = pytest.mark.skipif(
     not os.getenv("DATABASE_URL"),
     reason="DATABASE_URL not set — skipping integration tests",
 )
 
-
-@pytest_asyncio.fixture(scope="module")
-async def client():
-    from apex.api.main import app
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-        yield ac
 
 
 async def _register(client: AsyncClient, email: str, org: str) -> str:

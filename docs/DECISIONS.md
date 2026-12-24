@@ -13,6 +13,12 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 
 **Entry shape**
 ```
+## 2026-12-24 · Integration tests: function-scoped `client` + engine dispose; no reserved email TLDs
+**Commit:** (this commit)
+**What:** One shared function-scoped `client` fixture in `tests/integration/api/conftest.py` (the six per-file module-scoped copies are removed). It disposes the app's global SQLAlchemy engine after each test. `test_roles.py` registers `@test.com` addresses with a random suffix instead of `@test.invalid`.
+**Why:** The module-scoped fixture kept the global engine's asyncpg pool alive across pytest-asyncio's per-test event loops, giving `InterfaceError: another operation is in progress`. Disposing the pool per test means no connection outlives its loop, and tests stay independent. `.invalid` is special-use and rejected by email-validator (422); `test.com`/`test.example` are accepted by pydantic's `EmailStr` (no deliverability check).
+**Alternatives rejected:** session-wide loop (`asyncio_default_fixture_loop_scope=session` plus `loop_scope` on every test) — pytest-asyncio 0.24 needs per-test marks, easy to miss; `NullPool` / `get_db` override — change production code or bypass the real session path for a test-only concern.
+
 ## YYYY-MM-DD · <short title>
 **Commit:** <short-sha>
 **What:** one line — the change.

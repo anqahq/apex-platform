@@ -12,8 +12,7 @@ from unittest.mock import patch
 
 import fakeredis.aioredis as fakeredis
 import pytest
-import pytest_asyncio
-from httpx import ASGITransport, AsyncClient
+from httpx import AsyncClient
 from sqlalchemy import text
 
 pytestmark = pytest.mark.skipif(
@@ -21,13 +20,6 @@ pytestmark = pytest.mark.skipif(
     reason="DATABASE_URL not set — skipping integration tests",
 )
 
-
-@pytest_asyncio.fixture(scope="module")
-async def client():
-    from apex.api.main import app
-
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-        yield ac
 
 
 async def _register_login(client: AsyncClient, suffix: str) -> tuple[str, str]:

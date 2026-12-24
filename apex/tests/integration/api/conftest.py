@@ -12,13 +12,19 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-@pytest_asyncio.fixture(scope="module")
+@pytest_asyncio.fixture
 async def client():
+    # Function scope: each test runs on its own event loop, and the app's global
+    # engine pools asyncpg connections bound to the loop that created them.
+    # Dispose the pool after every test so no connection crosses loops.
     from apex.api.main import app
+    from apex.core.database import engine
+
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test"
     ) as ac:
         yield ac
+    await engine.dispose()
 
 
 async def register_and_login(client: AsyncClient, email: str, password: str, org_name: str) -> str:
