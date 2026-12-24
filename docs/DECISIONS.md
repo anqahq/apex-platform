@@ -22,7 +22,7 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
 ## 2026-12-24 · Permissions and audit on knowledge endpoints (E1-T5)
-
+**Commit:** ba75b64
 **What:** Knowledge routes now use `require_permission`: `knowledge:view` for reads/search,
 `knowledge:create` for KB create, `knowledge:edit` for KB update, uploads and KB tool update,
 `knowledge:delete` for KB/document/bulk/tool deletes. Bulk delete writes one audit entry
@@ -36,8 +36,10 @@ changes left no audit trail. Permission names are the ones already in `core/secu
 `knowledge:upload` permission (not defined by roles; uploads are edits); `require_scope`
 (API-key oriented, `require_permission` covers both caller kinds).
 
-## 2026-12-24 — E1-T4: knowledge routes are thin; logic moves to `KnowledgeService`, uploads and domain errors
+---
 
+## 2026-12-24 · Thin knowledge routes; logic moves to `KnowledgeService` (E1-T4)
+**Commit:** e20a67f
 **What:** `routes/knowledge.py` now only validates, calls one service method and maps the result.
 `KnowledgeService` gained `list_knowledge_bases`, `list_documents`, `search`, `delete_documents`
 (one `get_by_ids` ownership query, one vector delete, one `DocumentRepository.delete_by_ids`),
@@ -46,7 +48,7 @@ KB-tool `list/update/delete` (it takes a `ToolRepository`). File handling is pur
 `services/uploads.py` (`sanitize_filename`, `validate_upload`, `extract_documents`). Domain errors
 (`NotFoundError`, `ValidationError`, `UnsupportedMediaError`, `PayloadTooLargeError`, `ProcessingError`
 in `core/exceptions.py`) are mapped to 404/400/415/413/500 by one handler (`api/error_handlers.py`)
-registered in `main.py`. The upload-files 500 now returns a generic message and logs the cause.
+registered in `main.py`. The upload-files 500 body is now generic (`Error processing file '<name>'.`, no `str(e)`); the cause is only logged.
 Response mappers moved to `api/v1/mappers.py`. Paths, codes and shapes are unchanged.
 
 **Why:** the route duplicated the upload flow, built `HTTPException`s by hand, issued O(n) queries on
@@ -56,27 +58,29 @@ bulk delete and leaked `str(e)` on 500.
 different conflict rules; the KB-scoped ownership check is simpler in the KB service); a status code
 attribute on each exception (HTTP concerns would leak into core).
 
+---
+
 ## 2026-12-24 · Shared knowledge dependencies (E1-T3)
-**Commit:** (this commit)
+**Commit:** 9046d48
 **What:** `apex/api/providers.py` now owns `get_vector_store` / `get_embedding_service` (deleted from `chat.py`, `knowledge.py`, `evaluation.py`) plus `get_knowledge_service` and `get_owned_knowledge_base` (404 unless the KB belongs to the principal's org), exposed as `KnowledgeServiceDep` / `OwnedKnowledgeBase`. `knowledge.py` uses them everywhere and maps rows via pure `kb_to_response` / `document_row_to_response` / `tool_to_response`. KB tool update/delete no longer re-check `tool.organization_id` (the tool must belong to an already org-checked KB). The evaluation fallback embedding service now uses the configured model/batch size like chat did.
 **Why:** the same org check was pasted ~11 times, the service was built by hand 6 times and the providers existed in three copies with separate global singletons.
 **Alternatives rejected:** `model_validate` with aliases on the response schemas — `meta_data`→`metadata` and datetime→str would need validators on the schemas shared with other routes; plain mapper functions are simpler.
 
 ---
 
-## 2026-12-24 · Regression tests for `BaseRepository.update` keyword-argument call sites
-**Commit:** (this commit)
-**What:** `tests/unit/services/test_repository_update_calls.py` covers KB rename (`KnowledgeService.update_knowledge_base`), KB tool update (route `update_tool`) and `ToolService.update_tool`: each asserts `update(id, **fields)` is called with keywords only and that a `None` result is handled (ValueError / 404 / `None`). A grep of `apex/src` found no remaining positional `.update(id, dict)` calls.
-**Why:** E0B fixed the three `TypeError` call sites but added no test, so a regression would go unnoticed.
-**Alternatives rejected:** a real-DB integration test — slower and not needed to pin the call signature; the mocks' side effect has the real `update(id, **kwargs)` signature.
-
----
-
 ## 2026-12-24 · Extend KB org-isolation test (E1-T2)
-**Commit:** (this commit)
+**Commit:** c558e45
 **What:** `test_knowledge_base_isolation` now also asserts org B gets 404 on `PUT` KB, list documents, search, JSON document upload and `upload-files` for org A's KB, and that org A's KB is unchanged and its document list is empty.
 **Why:** Only get and delete were covered; the other KB-scoped endpoints each carry their own copy of the org check, which the E1 refactor will move.
 **Alternatives rejected:** a separate test per endpoint — more setup (two orgs each) for no extra coverage.
+
+---
+
+## 2026-12-24 · Regression tests for `BaseRepository.update` keyword-argument call sites (E1-T1)
+**Commit:** 9e0aa0d
+**What:** `tests/unit/services/test_repository_update_calls.py` covers KB rename (`KnowledgeService.update_knowledge_base`), KB tool update (`KnowledgeService.update_tool`) and `ToolService.update_tool`: each asserts `update(id, **fields)` is called with keywords only and that a `None` result is handled (`NotFoundError` for KB rename and KB tool update, `None` returned by `ToolService.update_tool`). A grep of `apex/src` found no remaining positional `.update(id, dict)` calls.
+**Why:** E0B fixed the three `TypeError` call sites but added no test, so a regression would go unnoticed.
+**Alternatives rejected:** a real-DB integration test — slower and not needed to pin the call signature; the mocks' side effect has the real `update(id, **kwargs)` signature.
 
 ---
 
