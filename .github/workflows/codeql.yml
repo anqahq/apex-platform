@@ -17,6 +17,7 @@ permissions:
 
 jobs:
   analyze:
+    name: codeql (${{ matrix.language }})
     runs-on: ubuntu-latest
     permissions:
       contents: read

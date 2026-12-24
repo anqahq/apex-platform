@@ -25,6 +25,7 @@ env:
 
 jobs:
   lint:
+    name: backend-lint
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -39,6 +40,7 @@ jobs:
       - run: ruff check . --output-format=github
 
   typecheck:
+    name: backend-typecheck
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -49,6 +51,7 @@ jobs:
       - run: poetry run mypy src/apex
 
   unit:
+    name: backend-unit
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -59,6 +62,7 @@ jobs:
       - run: poetry run pytest tests/unit -q
 
   migrations:
+    name: backend-migrations
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -85,6 +89,7 @@ jobs:
         run: poetry run alembic downgrade -1 && poetry run alembic upgrade head
 
   integration:
+    name: backend-integration
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -115,6 +120,7 @@ jobs:
       - run: poetry run pytest tests/integration -q
 
   conduit:
+    name: conduit-tests
     runs-on: ubuntu-latest
     defaults:
       run:

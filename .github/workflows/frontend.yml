@@ -20,6 +20,7 @@ defaults:
 
 jobs:
   lint:
+    name: frontend-lint
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -32,6 +33,7 @@ jobs:
       - run: npm run lint
 
   type-check:
+    name: frontend-type-check
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -44,6 +46,7 @@ jobs:
       - run: npm run type-check
 
   build:
+    name: frontend-build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
