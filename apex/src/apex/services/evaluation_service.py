@@ -10,7 +10,7 @@ from uuid import UUID
 
 from apex.ml.evaluation.judge import JudgeConfig, JudgeResult, TurnInput, create_judge_model, run_judge
 from apex.ml.evaluation.turn_resolver import messages_to_full_transcript, messages_to_turn_input
-from apex.models.evaluation import EvaluationRun, EvaluationScore
+from apex.models.evaluation import EvaluationRun
 from apex.repositories.evaluation_repository import (
     EvaluationRunRepository,
     EvaluationScoreRepository,
@@ -165,7 +165,7 @@ class EvaluationService:
             uid = UUID(user_id_raw) if isinstance(user_id_raw, str) else user_id_raw
         except (TypeError, ValueError):
             return None
-        state = await self.conversation_state_store.get(uid, cid)
+        state = await self.conversation_state_store.get(str(uid), cid)
         if not state or not state.messages:
             return None
         turn_input = messages_to_turn_input(state.messages, turn_index)
@@ -238,7 +238,7 @@ class EvaluationService:
                 uid = UUID(user_id_raw) if isinstance(user_id_raw, str) else user_id_raw
             except (TypeError, ValueError):
                 return []
-            state = await self.conversation_state_store.get(uid, cid)
+            state = await self.conversation_state_store.get(str(uid), cid)
             if not state or not state.messages:
                 return []
             transcript = messages_to_full_transcript(state.messages)
@@ -262,7 +262,7 @@ class EvaluationService:
                 uid = UUID(user_id_raw) if isinstance(user_id_raw, str) else user_id_raw
             except (TypeError, ValueError):
                 return []
-            state = await self.conversation_state_store.get(uid, cid)
+            state = await self.conversation_state_store.get(str(uid), cid)
             if not state or not state.messages:
                 return []
             turn_input = messages_to_turn_input(state.messages, turn_index)
@@ -311,7 +311,7 @@ class EvaluationService:
                     )
                     return item, None, f"{type(exc).__name__}: {exc}"
 
-        async with judge_model:
+        async with judge_model:  # type: ignore[attr-defined]
             outcomes = await asyncio.gather(*(_judge_one(item) for item in scope_items))
 
         first_error: str | None = None

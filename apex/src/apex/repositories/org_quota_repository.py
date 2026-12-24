@@ -29,12 +29,14 @@ class OrgQuotaRepository(BaseRepository[OrgQuota]):
     ) -> OrgQuota:
         existing = await self.get_by_org(org_id)
         if existing:
-            return await self.update(
+            updated = await self.update(
                 existing.id,
                 monthly_token_limit=monthly_token_limit,
                 monthly_request_limit=monthly_request_limit,
                 alert_threshold_pct=alert_threshold_pct,
             )
+            if updated is not None:
+                return updated
         return await self.create(
             organization_id=org_id,
             monthly_token_limit=monthly_token_limit,

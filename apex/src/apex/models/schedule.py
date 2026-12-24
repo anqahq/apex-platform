@@ -1,7 +1,7 @@
 """Agent schedule model."""
 
 from datetime import datetime
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 from uuid import UUID
 
 from sqlalchemy import Boolean, DateTime, ForeignKey, String
@@ -9,6 +9,9 @@ from sqlalchemy.dialects.postgresql import JSONB, UUID as PostgresUUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from apex.models.base import BaseModel
+
+if TYPE_CHECKING:
+    from apex.models.agent import Agent
 
 
 class AgentSchedule(BaseModel):

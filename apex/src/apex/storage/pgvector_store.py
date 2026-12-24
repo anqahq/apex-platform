@@ -7,7 +7,6 @@ a new class implementing the same interface and a config change.
 
 import logging
 import uuid
-from typing import Optional
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine

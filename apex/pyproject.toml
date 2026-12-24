@@ -59,9 +59,17 @@ target-version = "py311"
 # version's defaults. Widening it is tracked in docs/planning/rebuild/E0B_CI_BASELINE.md.
 select = ["E4", "E7", "E9", "F"]
 
+[tool.ruff.lint.per-file-ignores]
+# These entry points call load_dotenv() before importing apex modules that read settings at import time.
+"src/apex/api/main.py" = ["E402"]
+"src/apex/worker.py" = ["E402"]
+"src/apex/schedule_worker.py" = ["E402"]
+"src/apex/webhook_worker.py" = ["E402"]
+
 [tool.mypy]
 python_version = "3.11"
 ignore_missing_imports = true
+plugins = ["pydantic.mypy"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

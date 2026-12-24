@@ -4,7 +4,6 @@ Community code defines the interface and relay-state helpers.
 Enterprise registers a concrete SsoHandler at startup.
 """
 
-import hashlib
 import hmac as _hmac
 import json
 import time

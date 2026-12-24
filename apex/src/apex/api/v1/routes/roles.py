@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from apex.api.dependencies import get_current_principal, require_enterprise, require_permission
+from apex.api.dependencies import require_enterprise, require_permission
 from apex.core.database import get_db
 from apex.models.role import Role, RoleAssignment
 from apex.models.user import OrganizationMember
@@ -42,7 +42,7 @@ class RoleResponse(BaseModel):
     created_at: str
 
     @classmethod
-    def from_orm(cls, role: Role) -> "RoleResponse":
+    def from_role(cls, role: Role) -> "RoleResponse":
         return cls(
             id=role.id,
             organization_id=role.organization_id,
@@ -72,7 +72,7 @@ async def list_roles(
 ):
     repo = RoleRepository(db)
     roles = await repo.list_by_org(_org_id(principal))
-    return [RoleResponse.from_orm(r) for r in roles]
+    return [RoleResponse.from_role(r) for r in roles]
 
 
 @router.post("", response_model=RoleResponse, status_code=status.HTTP_201_CREATED)
@@ -94,7 +94,7 @@ async def create_role(
     )
     await db.commit()
     await db.refresh(role)
-    return RoleResponse.from_orm(role)
+    return RoleResponse.from_role(role)
 
 
 @router.patch("/{role_id}", response_model=RoleResponse)
@@ -112,10 +112,13 @@ async def update_role(
         raise HTTPException(status_code=403, detail="System roles cannot be modified")
     updates = body.model_dump(exclude_none=True)
     if updates:
-        role = await repo.update(role_id, **updates)
+        updated = await repo.update(role_id, **updates)
+        if updated is None:
+            raise HTTPException(status_code=404, detail="Role not found")
+        role = updated
     await db.commit()
     await db.refresh(role)
-    return RoleResponse.from_orm(role)
+    return RoleResponse.from_role(role)
 
 
 @router.delete("/{role_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -158,7 +161,7 @@ async def assign_role(
         select(OrganizationMember).where(
             OrganizationMember.user_id == user_id,
             OrganizationMember.organization_id == org_id,
-            OrganizationMember.is_active == True,
+            OrganizationMember.is_active.is_(True),
         )
     )
     if not result.scalar_one_or_none():
@@ -202,5 +205,5 @@ async def list_member_roles(
     for a in assignments:
         role = await repo.get(a.role_id)
         if role:
-            roles.append(RoleResponse.from_orm(role))
+            roles.append(RoleResponse.from_role(role))
     return roles

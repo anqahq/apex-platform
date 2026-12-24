@@ -3,11 +3,11 @@
 import json
 import logging
 import os
-import sys
 from contextlib import asynccontextmanager
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, Request, status
+from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -284,7 +284,10 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
         body_str = f"Error reading body: {e}"
     
     # Format errors for readability
-    errors_str = json.dumps(exc.errors(), indent=2)
+    # Validators that raise ValueError put the exception in ctx; jsonable_encoder can't
+    # serialise it, so stringify any non-JSON value.
+    errors = jsonable_encoder(exc.errors(), custom_encoder={Exception: str})
+    errors_str = json.dumps(errors, indent=2, default=str)
     
     # Log using uvicorn access logger format (matches existing log format)
     access_logger.error(f'VALIDATION_ERROR: {request.method} {request.url.path}')
@@ -297,7 +300,7 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
     return JSONResponse(
         status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
         content={
-            "detail": exc.errors(),
+            "detail": errors,
             "body": body_str if body_str != 'Empty body' else None
         },
     )

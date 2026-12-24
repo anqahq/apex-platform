@@ -2,20 +2,15 @@
 
 import os
 import pytest
-import pytest_asyncio
-from httpx import ASGITransport, AsyncClient
+from httpx import AsyncClient
+
+from tests.integration.api.conftest import create_model_ref
 
 pytestmark = pytest.mark.skipif(
     not os.getenv("DATABASE_URL"),
     reason="DATABASE_URL not set — skipping integration tests",
 )
 
-
-@pytest_asyncio.fixture(scope="module")
-async def client():
-    from apex.api.main import app
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-        yield ac
 
 
 async def _register(client: AsyncClient, email: str, org: str) -> str:
@@ -27,15 +22,13 @@ async def _register(client: AsyncClient, email: str, org: str) -> str:
 
 
 @pytest.mark.asyncio
-async def test_create_agent_writes_audit_row(client: AsyncClient):
-    import os
-    os.environ.setdefault("IS_ENTERPRISE", "true")
-
+async def test_create_agent_writes_audit_row(client: AsyncClient, enterprise):
     token = await _register(client, "audit_agent@test.com", "AuditOrg")
     headers = {"Authorization": f"Bearer {token}"}
 
+    model_ref_id = await create_model_ref(client, token)
     agent_resp = await client.post("/api/v1/agents", json={
-        "name": "AuditTestAgent", "model_ref_id": None,
+        "name": "AuditTestAgent", "model_ref_id": model_ref_id,
     }, headers=headers)
     assert agent_resp.status_code == 201, agent_resp.text
 
@@ -47,7 +40,7 @@ async def test_create_agent_writes_audit_row(client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_audit_logs_filter_by_action(client: AsyncClient):
+async def test_audit_logs_filter_by_action(client: AsyncClient, enterprise):
     token = await _register(client, "audit_filter@test.com", "FilterOrg")
     headers = {"Authorization": f"Bearer {token}"}
 
@@ -60,13 +53,15 @@ async def test_audit_logs_filter_by_action(client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_audit_logs_org_isolation(client: AsyncClient):
+async def test_audit_logs_org_isolation(client: AsyncClient, enterprise):
     token_a = await _register(client, "audit_a@test.com", "OrgA")
     token_b = await _register(client, "audit_b@test.com", "OrgB")
 
     # Create an agent in OrgA
-    await client.post("/api/v1/agents", json={"name": "OrgAAgent", "model_ref_id": None},
-                      headers={"Authorization": f"Bearer {token_a}"})
+    ref_a = await create_model_ref(client, token_a)
+    created = await client.post("/api/v1/agents", json={"name": "OrgAAgent", "model_ref_id": ref_a},
+                                headers={"Authorization": f"Bearer {token_a}"})
+    assert created.status_code == 201, created.text
 
     # OrgB should not see OrgA's logs
     resp_b = await client.get("/api/v1/audit-logs", headers={"Authorization": f"Bearer {token_b}"})
@@ -76,13 +71,8 @@ async def test_audit_logs_org_isolation(client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_audit_logs_community_edition_returns_403(client: AsyncClient):
-    import os
-    os.environ["IS_ENTERPRISE"] = "false"
-    try:
-        token = await _register(client, "audit_comm@test.com", "CommOrg")
-        resp = await client.get("/api/v1/audit-logs",
-                                headers={"Authorization": f"Bearer {token}"})
-        assert resp.status_code == 403
-    finally:
-        os.environ["IS_ENTERPRISE"] = "true"
+async def test_audit_logs_community_edition_returns_403(client: AsyncClient, community):
+    token = await _register(client, "audit_comm@test.com", "CommOrg")
+    resp = await client.get("/api/v1/audit-logs",
+                            headers={"Authorization": f"Bearer {token}"})
+    assert resp.status_code == 403

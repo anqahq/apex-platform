@@ -30,7 +30,7 @@ def _to_response(mr) -> ModelRefResponse:
         runtime_id=mr.runtime_id,
         config=mr.config,
         connection_id=mr.connection_id,
-        connection=(
+        connection=(  # type: ignore[arg-type]
             {
                 "id": conn.id,
                 "name": conn.name,

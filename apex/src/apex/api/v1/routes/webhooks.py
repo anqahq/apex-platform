@@ -150,7 +150,10 @@ async def update_webhook(
     if "url" in updates:
         updates["url"] = str(updates["url"])
     if updates:
-        webhook = await svc.webhook_repo.update(webhook_id, **updates)
+        updated = await svc.webhook_repo.update(webhook_id, **updates)
+        if updated is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Webhook not found")
+        webhook = updated
 
     await audit.log(
         action=Action.WEBHOOK_UPDATED,

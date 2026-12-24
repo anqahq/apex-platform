@@ -29,7 +29,7 @@ class RoleService:
                 select(OrganizationMember).where(
                     OrganizationMember.user_id == user_id,
                     OrganizationMember.organization_id == org_id,
-                    OrganizationMember.is_active == True,
+                    OrganizationMember.is_active.is_(True),
                 )
             )
             member = result.scalar_one_or_none()

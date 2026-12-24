@@ -19,8 +19,46 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 **Why:** the reasoning / the problem it solves.
 **Alternatives rejected:** what else we considered and why it lost. (omit if none)
 ```
+<!-- New entries go below this line, newest first. Never inside the template block above. -->
 
 ---
+
+## 2026-12-24 · Fix T2/T4 unit-test clash; DECISIONS.md entries back outside the template
+**Commit:** (this commit)
+**What:** `FakeStore.get` in `test_evaluation_service.py` compares with `str(user_id)`, matching `ConversationStateStore.get(principal: str, ...)`. Moved three entries out of the "Entry shape" fence and added a marker comment after it.
+**Why:** T4 made `EvaluationService` pass `str(uid)`; the fake still compared to a `UUID`, so lookups returned `None`. The entries had been inserted inside the template block by merges.
+**Alternatives rejected:** changing the service back to pass a UUID — the real store signature takes `str`.
+
+## 2026-12-24 · mypy to zero (`mypy src/apex --ignore-missing-imports`)
+**Commit:** (this commit)
+**What:** 98 → 0 errors. Real bugs fixed: `repo.update(id, dict)` calls in `tool_service`, `knowledge_service` and the knowledge tool route (the repo takes `**kwargs`, so these raised `TypeError`); `Optional` results of `update()`/`get_agent()` used unchecked (404/ValueError/fallthrough now); `AgentVersionRepository | None` used unchecked; `FineTuningExportService` annotation name undefined; `min_items` → `min_length` in knowledge schemas; `blpop` takes a list of keys. Added the `pydantic.mypy` plugin (understands `Field(None, ...)` defaults). `RoleResponse.from_orm` renamed `from_role` (shadowed pydantic's). Remaining `type: ignore`s are commented: redis sync/async union typing, `Result.rowcount`, dict→model coercion by pydantic, `async with` on `ChatModel`, multimodal `ainvoke` content.
+**Why:** Make mypy enforceable in CI.
+**Alternatives rejected:** loosening mypy config (`disable_error_code`) — hides the real Optional bugs; adding `__aenter__` to conduit's `ChatModel` ABC — cross-package change out of this task's scope.
+
+## 2026-12-24 · Fix drifted unit/integration tests; 422 handler serialises ValueError ctx
+**Commit:** (this commit)
+**What:** Tests: `enterprise`/`community` fixtures in `tests/integration/api/conftest.py` set the underlying `apex_license_key` (a validly signed key / empty) via `monkeypatch` instead of assigning the read-only `settings.is_enterprise`; an autouse fixture disposes the engine after every API integration test (covers tests that use `AsyncSessionLocal` directly); tests read `user.current_org_id`, create a real connection+model_ref before creating agents, seed real agents for `chat_events`, use `/knowledge/knowledge-bases`; `test_evaluation_judge.py`, `test_evaluation_service.py`, `test_vector_store_multi_kb.py` follow the current judge/service/store signatures. Code: the `RequestValidationError` handler in `apex/api/main.py` now encodes errors with `jsonable_encoder(custom_encoder={Exception: str})`, so validators raising `ValueError` give 422 instead of 500.
+**Why:** Tests had drifted from the code; the handler was a real bug (`json.dumps`/`JSONResponse` cannot serialise the `ValueError` in `ctx`). Unit test added for the handler.
+**Alternatives rejected:** patching `Settings.is_enterprise` with a `PropertyMock` (bypasses the real license check); making `model_ref_id` optional on agent create (the model requires it, test was wrong).
+
+## 2026-12-24 · Integration tests: function-scoped `client` + engine dispose; no reserved email TLDs
+**Commit:** (this commit)
+**What:** One shared function-scoped `client` fixture in `tests/integration/api/conftest.py` (the six per-file module-scoped copies are removed). It disposes the app's global SQLAlchemy engine after each test. `test_roles.py` registers `@test.com` addresses with a random suffix instead of `@test.invalid`.
+**Why:** The module-scoped fixture kept the global engine's asyncpg pool alive across pytest-asyncio's per-test event loops, giving `InterfaceError: another operation is in progress`. Disposing the pool per test means no connection outlives its loop, and tests stay independent. `.invalid` is special-use and rejected by email-validator (422); `test.com`/`test.example` are accepted by pydantic's `EmailStr` (no deliverability check).
+**Alternatives rejected:** session-wide loop (`asyncio_default_fixture_loop_scope=session` plus `loop_scope` on every test) — pytest-asyncio 0.24 needs per-test marks, easy to miss; `NullPool` / `get_db` override — change production code or bypass the real session path for a test-only concern.
+
+## 2026-12-24 · Portal: add shadcn switch/alert-dialog/badge, Radix Dialog, unwrap Axios `.data`
+**Commit:** (this commit)
+**What:** Added `ui/switch`, `ui/alert-dialog`, `ui/badge` (Radix `react-switch`, `react-alert-dialog`, `react-dialog` added to package.json). Rewrote `ui/dialog` on Radix Dialog (same exports plus `DialogTrigger`, `DialogClose`, close button). usage/audit-logs/retention pages now unwrap `response.data` in their `queryFn`s.
+**Why:** `npm run build` failed on missing components and `tsc` reported 27 errors. The usage/retention/audit pages read fields off the `AxiosResponse`, so they were also broken at runtime. The old custom Dialog returned null when closed, so a `DialogTrigger` could not live inside it; Radix gives it for free and is what shadcn ships.
+**Alternatives rejected:** bolting a `DialogTrigger` onto the hand-rolled Dialog (would need to render children while closed); changing the `quotaApi`/`retentionApi`/`auditLogsApi` helpers to return `.data` (touches every caller).
+
+
+## 2026-12-24 · Lint to zero under ruff's default rules; rule set not widened
+**Commit:** (this commit)
+**What:** `ruff check` is clean (122 → 0) with `E4,E7,E9,F`. `--fix` removed unused imports; `== True` SQL filters became `.is_(True)`; string-annotation names in models and `knowledge_service` are imported under `TYPE_CHECKING`; unused locals dropped; `_UNSET` moved below imports in `agent_service`. `main.py` and the three worker entry points get a per-file `E402` ignore, and `psycopg2` in `migrations/env.py` has `noqa: F401` (availability probe).
+**Why:** `backend-lint` must pass so lint can be a required check. The E402 files call `load_dotenv()` before importing modules that read settings at import time, so reordering would change behaviour. `.is_(True)` is the SQLAlchemy-idiomatic form and keeps the explicit `IS true` semantics (bare column truthiness would be a different SQL expression style).
+**Alternatives rejected:** widening to `I`, `B`, `UP` now — 1137 errors under a broad set, mostly churn (import sorting) that would bury review of real fixes; left for a separate task. Blanket `--unsafe-fixes` — it rewrites SQL comparisons and drops assignments with side effects.
 
 ## 2026-12-24 · CPU-only torch
 **Commit:** see git log

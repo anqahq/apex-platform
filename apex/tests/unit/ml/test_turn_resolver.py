@@ -1,6 +1,5 @@
 """Unit tests for turn resolver (messages -> TurnInput)."""
 
-import pytest
 
 from apex.ml.evaluation.turn_resolver import messages_to_turn_input
 

@@ -132,7 +132,7 @@ export default function UsagePage() {
 
   const { data, isLoading, error } = useQuery({
     queryKey: ["org-quota"],
-    queryFn: () => quotaApi.getUsage(),
+    queryFn: () => quotaApi.getUsage().then((r) => r.data),
   })
 
   return (

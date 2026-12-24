@@ -10,7 +10,7 @@ from apex.ml.evaluation.judge import (
     JudgeResult,
     TurnInput,
     _build_prompt,
-    _create_judge_model,
+    create_judge_model,
     _parse_judge_response,
     run_judge,
 )
@@ -79,9 +79,9 @@ def test_judge_config_from_snapshot_azure_api_version():
     assert config.api_version == "2024-06-01"
 
 
-def test_create_judge_model_openai_compatible_requires_base_url():
+def testcreate_judge_model_openai_compatible_requires_base_url():
     with pytest.raises(ValueError, match="base_url"):
-        _create_judge_model(
+        create_judge_model(
             JudgeConfig(
                 model="llama3",
                 provider="openai_compatible",

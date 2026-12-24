@@ -1,7 +1,6 @@
 """Service for creating and managing RAG tools."""
 
 import logging
-from typing import Optional
 from uuid import UUID
 
 from conduit.rag import RAGChain, VectorRetriever
@@ -206,7 +205,7 @@ class RAGToolService:
             for tm in ordered
             if (tm.config or {}).get("rag_template")
         ]
-        template = templates[0] if templates else self._get_default_rag_template()
+        template = str(templates[0]) if templates else self._get_default_rag_template()
 
         retriever = self._get_multi_retriever(kb_ids)
         rag_chain = RAGChain(

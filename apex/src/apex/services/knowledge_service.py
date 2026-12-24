@@ -2,7 +2,7 @@
 
 import logging
 import re
-from typing import Optional
+from typing import TYPE_CHECKING, Any, Optional
 from uuid import UUID
 
 from conduit.rag import Document as ConduitDocument
@@ -14,6 +14,10 @@ from apex.repositories.knowledge_repository import (
     KnowledgeBaseRepository,
 )
 from apex.storage.vector_store import ApexVectorStore
+
+if TYPE_CHECKING:
+    from apex.models.knowledge import Document
+    from apex.models.knowledge import KnowledgeBase
 
 logger = logging.getLogger(__name__)
 
@@ -125,7 +129,7 @@ class KnowledgeService:
         if not kb:
             raise ValueError(f"Knowledge base {knowledge_base_id} not found")
 
-        update_data = {}
+        update_data: dict[str, Any] = {}
         if name is not None:
             update_data["name"] = name
             # Regenerate slug if name changed
@@ -136,7 +140,9 @@ class KnowledgeService:
             update_data["meta_data"] = metadata
 
         if update_data:
-            updated_kb = await self.kb_repo.update(knowledge_base_id, update_data)
+            updated_kb = await self.kb_repo.update(knowledge_base_id, **update_data)
+            if updated_kb is None:
+                raise ValueError(f"Knowledge base {knowledge_base_id} not found")
             logger.info(f"Updated knowledge base: {kb.name} (id: {kb.id})")
             return updated_kb
 
