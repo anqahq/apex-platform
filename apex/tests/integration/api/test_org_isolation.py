@@ -59,7 +59,7 @@ async def test_tool_isolation(client: AsyncClient):
 
 @pytest.mark.asyncio
 async def test_knowledge_base_isolation(client: AsyncClient):
-    """Org B cannot read or delete a knowledge base created by org A."""
+    """Org B cannot read, update, delete, list docs, search or upload to org A's KB."""
     suffix = uuid.uuid4().hex[:8]
 
     token_a = await register_and_login(
@@ -85,6 +85,44 @@ async def test_knowledge_base_isolation(client: AsyncClient):
     resp = await client.get(f"/api/v1/knowledge/knowledge-bases/{kb_id}", headers=headers_b)
     assert resp.status_code == 404
 
+    # Org B cannot update it
+    resp = await client.put(
+        f"/api/v1/knowledge/knowledge-bases/{kb_id}",
+        json={"name": "Hijacked"},
+        headers=headers_b,
+    )
+    assert resp.status_code == 404
+
+    # Org B cannot list its documents
+    resp = await client.get(
+        f"/api/v1/knowledge/knowledge-bases/{kb_id}/documents", headers=headers_b
+    )
+    assert resp.status_code == 404
+
+    # Org B cannot search it
+    resp = await client.post(
+        f"/api/v1/knowledge/knowledge-bases/{kb_id}/search",
+        json={"query": "anything", "k": 3},
+        headers=headers_b,
+    )
+    assert resp.status_code == 404
+
+    # Org B cannot upload documents (JSON)
+    resp = await client.post(
+        f"/api/v1/knowledge/knowledge-bases/{kb_id}/documents",
+        json={"documents": [{"content": "intruder text", "source": "b.txt"}]},
+        headers=headers_b,
+    )
+    assert resp.status_code == 404
+
+    # Org B cannot upload files (multipart)
+    resp = await client.post(
+        f"/api/v1/knowledge/knowledge-bases/{kb_id}/documents/upload-files",
+        files=[("files", ("b.txt", b"intruder text", "text/plain"))],
+        headers=headers_b,
+    )
+    assert resp.status_code == 404
+
     # Org B cannot delete it
     resp = await client.delete(f"/api/v1/knowledge/knowledge-bases/{kb_id}", headers=headers_b)
     assert resp.status_code == 404
@@ -93,3 +131,10 @@ async def test_knowledge_base_isolation(client: AsyncClient):
     resp = await client.get(f"/api/v1/knowledge/knowledge-bases/{kb_id}", headers=headers_a)
     assert resp.status_code == 200
     assert resp.json()["id"] == kb_id
+    assert resp.json()["name"] == f"Private KB {suffix}"
+
+    resp = await client.get(
+        f"/api/v1/knowledge/knowledge-bases/{kb_id}/documents", headers=headers_a
+    )
+    assert resp.status_code == 200
+    assert resp.json() == []
