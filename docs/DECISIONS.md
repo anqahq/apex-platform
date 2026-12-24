@@ -21,6 +21,14 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
+## 2026-12-26 · Knowledge contract test seeds a second KB to prove isolation (E2-T9)
+
+**What:** `test_contract_knowledge_journey.py` now also creates KB B in a second org holding a chunk with the same exact phrase as KB A's target. It asserts that searches in KB A never return B's chunk (before and after deleting a KB A document), and that after deleting KB A, a search in KB B (API and store, filtered) still returns B's chunk. The journey runs inside try/finally that deletes both KBs (and thus their vectors) even if an assertion fails midway.
+
+**Why:** The E2-T8 test could pass with the `knowledge_base_id` filter dropped, because only one KB held data. Now, if `PgVectorStore.similarity_search_with_score` skips the `metadata @> :meta_filter` clause, B's chunk (identical text, so best cosine match) ranks first in A's search and the isolation assertions fail. If KB delete removed other KBs' vectors (e.g. delete by something broader than the doc `vector_id`s), B's post-delete search returns nothing and fails.
+
+**Alternatives rejected:** a separate isolation test (duplicates the slow upload setup); a second KB in the same org (the cross-org case is the stricter one).
+
 ## 2026-12-25 · Contract tests for the chat journey (E2-T2)
 
 **What:** `apex/tests/integration/contracts/test_chat_contract.py` pins the chat journey over HTTP:
@@ -40,9 +48,9 @@ needed). *Moving fixtures to a top-level conftest* (out of scope; churns existin
 
 ## 2026-12-25 · Knowledge contract test runs on pgvector (E2-T8)
 
-**What:** `test_contract_knowledge_journey.py` builds a `PgVectorStore` explicitly (fixture `pgvector_store`), shares it between the ingestion task and the search route, and asserts the type, so it no longer depends on `VECTOR_STORE_TYPE` (CI sets `memory`). Ranking uses three text docs sharing most words with the exact phrase in one; delete asserts remaining docs still return and none match the deleted content/source/id; KB delete asserts 404s and that the store (filtered and unfiltered) holds no vectors of that KB.
+**What:** `test_contract_knowledge_journey.py` builds a `PgVectorStore` explicitly (fixture `pgvector_store`), shares it between the ingestion task and the search route, and asserts the type, so it no longer depends on `VECTOR_STORE_TYPE` (CI sets `memory`). Ranking uses three text docs sharing most words with the exact phrase in one; delete asserts remaining docs still return and none match the deleted content/source/id; KB delete asserts 404s and that the store (filtered and unfiltered) holds no vectors of that KB. (Cross-KB isolation was added in E2-T9.)
 
-**Why:** A contract test that never touches pgvector cannot protect E4 retrieval changes. It fails if the store drops the `knowledge_base_id` filter (the post-delete filtered search would return other KBs' rows from the shared DB, so `leftovers == []` fails once any other KB has vectors; the search is also not filtered by name, so a missing filter is only caught when the DB holds other data) or does not delete vectors (deleted chunk still returned by search; leftovers non-empty).
+**Why:** A contract test that never touches pgvector cannot protect E4 retrieval changes. As first written (E2-T8) only one KB held data, so filtered and unfiltered searches returned the same rows and a dropped `knowledge_base_id` filter went unnoticed; E2-T9 closes that (see the entry above). The test does fail if vectors are not deleted (deleted chunk still returned by search; leftovers non-empty).
 
 **Alternatives rejected:** changing CI `VECTOR_STORE_TYPE` to `pgvector` (workflow files out of scope, would change all integration tests); optional CI diff: set `VECTOR_STORE_TYPE: pgvector` in `.github/workflows/backend.yml`.
 
@@ -62,7 +70,7 @@ guard depend on process state; `mock` failed late with an unrelated key error.
 **Alternatives rejected:** a plain string `embedding_model` on the fake (retrievers call
 `embed_query` on it); keeping `type: ignore` (hides the next missing member).
 
-## E2-T4: evaluation-journey contract test; worker job handler extracted
+## 2026-12-24 · E2-T4: evaluation-journey contract test; worker job handler extracted
 
 **What:** `tests/integration/api/test_evaluation_journey.py` pins judge config -> run over a saved
 conversation -> job handler -> scores -> human review. The body of the worker loop moved verbatim
