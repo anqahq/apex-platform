@@ -1,7 +1,7 @@
 """add full-text column to vector_embeddings
 
 Revision ID: a7c1e4f2b9d3
-Revises: 19e79ba12d30
+Revises: c3d8e5f1a002
 Create Date: 2026-12-26 00:00:00.000000
 
 WARNING: adding a STORED generated column rewrites the whole table under an
@@ -15,7 +15,7 @@ from typing import Sequence, Union
 from alembic import op
 
 revision: str = "a7c1e4f2b9d3"
-down_revision: Union[str, None] = "19e79ba12d30"
+down_revision: Union[str, None] = "c3d8e5f1a002"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
