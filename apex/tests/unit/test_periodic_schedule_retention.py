@@ -90,24 +90,6 @@ def _factory(session):
 
 
 @pytest.mark.asyncio
-async def test_schedule_tick_fires_all_due_despite_failure():
-    session = MagicMock()
-    session.commit = AsyncMock()
-    due = [SimpleNamespace(id=uuid4()), SimpleNamespace(id=uuid4())]
-    repo = MagicMock()
-    repo.get_due = AsyncMock(return_value=due)
-    svc = MagicMock()
-    svc.fire = AsyncMock(side_effect=[RuntimeError("boom"), None])
-    build = MagicMock(return_value="chat")
-    ctx = JobContext(_factory(session), None, 1, MagicMock(), AsyncMock())
-    with patch.object(handlers, "ScheduleRepository", return_value=repo), \
-            patch.object(handlers, "ScheduleService", return_value=svc):
-        await handlers.make_schedule_tick_handler(build)({}, ctx)
-    assert svc.fire.await_count == 2
-    session.commit.assert_awaited_once()
-
-
-@pytest.mark.asyncio
 async def test_retention_handler_runs_once():
     session = MagicMock()
     ctx = JobContext(_factory(session), None, 1, MagicMock(), AsyncMock())

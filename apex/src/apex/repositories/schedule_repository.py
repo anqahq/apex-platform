@@ -49,3 +49,17 @@ class ScheduleRepository(BaseRepository[AgentSchedule]):
             .order_by(AgentSchedule.next_run_at)
         )
         return list(result.scalars().all())
+
+    async def claim_due(self, id: UUID, now: datetime) -> AgentSchedule | None:
+        """Lock one schedule (FOR UPDATE SKIP LOCKED) if it is still enabled and due."""
+        result = await self.session.execute(
+            select(AgentSchedule)
+            .where(
+                AgentSchedule.id == id,
+                AgentSchedule.enabled.is_(True),
+                AgentSchedule.next_run_at <= now,
+            )
+            .with_for_update(skip_locked=True)
+            .execution_options(populate_existing=True)
+        )
+        return result.scalar_one_or_none()

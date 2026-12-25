@@ -29,3 +29,17 @@ def test_lease_expiry():
     assert not jp.lease_expired(jp.RUNNING, future, NOW)
     assert not jp.lease_expired(jp.QUEUED, past, NOW)
     assert not jp.lease_expired(jp.RUNNING, None, NOW)
+
+
+def test_sanitize_error_redacts_and_truncates():
+    from apex.services.job_policy import LAST_ERROR_MAX_CHARS, sanitize_error
+
+    msg = (
+        "connect postgresql://app:hunter2@db:5432/x failed; api_key=abc123 "
+        "Authorization: Bearer abcdefghijklmnop key sk-abcdefghijklmnopqrstuv"
+    )
+    out = sanitize_error(msg)
+    for leaked in ("hunter2", "abc123", "abcdefghijklmnop", "sk-abcdef"):
+        assert leaked not in out
+    assert "postgresql://***@db:5432/x" in out
+    assert len(sanitize_error("x" * 10_000)) == LAST_ERROR_MAX_CHARS

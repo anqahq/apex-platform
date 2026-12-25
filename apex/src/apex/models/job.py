@@ -15,6 +15,7 @@ class Job(BaseModel):
     __tablename__ = "jobs"
     __table_args__ = (
         Index("ix_jobs_status_run_after", "status", "run_after"),
+        Index("ix_jobs_type_created_at", "type", "created_at"),
         Index(
             "uq_jobs_type_dedupe_key_active",
             "type",
@@ -41,6 +42,7 @@ class Job(BaseModel):
         PostgresUUID(as_uuid=True),
         ForeignKey("organizations.id", ondelete="CASCADE"),
         nullable=True,
+        index=True,
     )
     dedupe_key: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
 

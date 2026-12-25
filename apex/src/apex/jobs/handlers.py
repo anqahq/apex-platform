@@ -4,16 +4,17 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID
 
 from redis.asyncio import Redis
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from apex.jobs.context import Handler, JobContext
 from apex.jobs.enqueue import (
     CONVERSATION_STATE_CLEANUP,
+    JOBS_PURGE,
     RETENTION_PURGE,
     SCHEDULE_TICK,
     WEBHOOK_RETRY_SWEEP,
@@ -22,8 +23,8 @@ from apex.jobs.enqueue import (
 from apex import retention_worker
 from apex.jobs.registry import build_handlers
 from apex.repositories.schedule_repository import ScheduleRepository
-from apex.services.schedule_service import ScheduleService
-from apex.repositories.evaluation_repository import EvaluationRunRepository
+from apex.services.schedule_service import ScheduledRun, ScheduleService
+from apex.repositories.job_repository import JobRepository
 from apex.repositories.webhook_repository import WebhookDeliveryRepository, WebhookRepository
 from apex.services.chat_wiring import build_chat_service
 from apex.services.webhook_service import WebhookService
@@ -34,36 +35,14 @@ logger = logging.getLogger(__name__)
 WEBHOOK_SWEEP_BATCH = 50
 
 
-def needs_reset(attempt: int, run_status: str | None) -> bool:
-    """A re-claimed job (attempt > 1) may find its run stuck in ``running`` after a crash."""
-    return attempt > 1 and run_status == "running"
-
-
-async def reset_reclaimed_run(
-    session_factory: async_sessionmaker[AsyncSession], run_id: UUID, attempt: int
-) -> bool:
-    """Put a crashed ``running`` run back to ``pending`` so ``execute_run`` accepts it."""
-    async with session_factory() as session:
-        repo = EvaluationRunRepository(session)
-        run = await repo.get(run_id)
-        if run is None or not needs_reset(attempt, run.status):
-            return False
-        await repo.update(run_id, status="pending")
-        await session.commit()
-        return True
-
-
 def make_evaluation_handler() -> Handler:
     """``evaluation_run`` handler."""
 
     async def handle(payload: dict, ctx: JobContext) -> None:
         from apex.worker import process_evaluation_job
 
-        run_id = UUID(payload["run_id"])
-        if await reset_reclaimed_run(ctx.session_factory, run_id, ctx.attempt):
-            logger.warning("Evaluation run %s was running after a crash; re-running", run_id)
         await process_evaluation_job(
-            run_id, ctx.session_factory, runtime_factory=ctx.runtime_factory
+            UUID(payload["run_id"]), ctx.session_factory, runtime_factory=ctx.runtime_factory
         )
 
     return handle
@@ -84,37 +63,71 @@ async def webhook_delivery_handler(payload: dict, ctx: JobContext) -> None:
 
 
 async def webhook_retry_sweep_handler(payload: dict, ctx: JobContext) -> None:
-    """Deliver failed webhooks whose retry window has elapsed (DB-driven retries)."""
+    """Deliver failed webhooks whose retry window has elapsed (DB-driven retries).
+
+    Due rows are claimed and committed first, so a concurrent or overlong sweep
+    does not POST the same delivery twice.
+    """
     async with ctx.session_factory() as session:
         svc = _webhook_service(session)
         due = await svc.delivery_repo.get_due_retries(limit=WEBHOOK_SWEEP_BATCH)
-        if due:
-            logger.info("Retrying %s webhook deliveries", len(due))
-        for delivery in due:
-            await svc.deliver(delivery.id)
+        ids = [d.id for d in due]
         await session.commit()
+        if ids:
+            logger.info("Retrying %s webhook deliveries", len(ids))
+        for delivery_id in ids:
+            await svc.deliver(delivery_id)
+            await session.commit()
 
 
 ChatServiceBuilder = Callable[[AsyncSession, JobContext], Any]
+
+
+async def _claim_and_stamp(
+    ctx: JobContext, schedule_id: UUID, now: datetime
+) -> ScheduledRun | None:
+    """Lock the schedule, move ``next_run_at`` forward and commit before anything runs."""
+    async with ctx.session_factory() as session:
+        repo = ScheduleRepository(session)
+        schedule = await repo.claim_due(schedule_id, now)
+        if schedule is None:
+            return None
+        run = await ScheduleService(repo).stamp(schedule)
+        await session.commit()
+        return run
+
+
+async def _execute_schedule(
+    ctx: JobContext, run: ScheduledRun, build_chat: ChatServiceBuilder
+) -> None:
+    """Run the agent in its own session so a failure cannot affect other schedules."""
+    async with ctx.session_factory() as session:
+        try:
+            await ScheduleService(ScheduleRepository(session)).execute(
+                run, build_chat(session, ctx)
+            )
+            await session.commit()
+        except Exception:
+            await session.rollback()
+            raise
 
 
 def make_schedule_tick_handler(build_chat: ChatServiceBuilder) -> Handler:
     """Fire every due agent schedule; one failing schedule does not stop the others."""
 
     async def handle(payload: dict, ctx: JobContext) -> None:
+        now = datetime.now(timezone.utc)
         async with ctx.session_factory() as session:
-            repo = ScheduleRepository(session)
-            due = await repo.get_due(datetime.now(timezone.utc))
-            if due:
-                logger.info("Found %d due schedule(s)", len(due))
-                svc = ScheduleService(repo)
-                chat_service = build_chat(session, ctx)
-                for schedule in due:
-                    try:
-                        await svc.fire(schedule, chat_service)
-                    except Exception:
-                        logger.exception("Schedule %s failed", schedule.id)
-            await session.commit()
+            due_ids = [s.id for s in await ScheduleRepository(session).get_due(now)]
+        if due_ids:
+            logger.info("Found %d due schedule(s)", len(due_ids))
+        for schedule_id in due_ids:
+            try:
+                run = await _claim_and_stamp(ctx, schedule_id, now)
+                if run is not None:
+                    await _execute_schedule(ctx, run, build_chat)
+            except Exception:
+                logger.exception("Schedule %s failed", schedule_id)
 
     return handle
 
@@ -123,6 +136,20 @@ def make_retention_handler() -> Handler:
     async def handle(payload: dict, ctx: JobContext) -> None:
         async with ctx.session_factory() as session:
             await retention_worker.run_once(session)
+
+    return handle
+
+
+def make_jobs_purge_handler() -> Handler:
+    """Delete succeeded/dead jobs older than ``settings.jobs_retention_days``."""
+
+    async def handle(payload: dict, ctx: JobContext) -> None:
+        cutoff = datetime.now(timezone.utc) - timedelta(days=ctx.settings.jobs_retention_days)
+        async with ctx.session_factory() as session:
+            deleted = await JobRepository(session).delete_finished_before(cutoff)
+            await session.commit()
+        if deleted:
+            logger.info("Purged %d finished job(s)", deleted)
 
     return handle
 
@@ -168,5 +195,6 @@ def build_default_handlers(redis: Redis) -> dict[str, Handler]:
             SCHEDULE_TICK: make_schedule_tick_handler(default_chat_service_builder(redis)),
             RETENTION_PURGE: make_retention_handler(),
             CONVERSATION_STATE_CLEANUP: conversation_state_cleanup_handler,
+            JOBS_PURGE: make_jobs_purge_handler(),
         },
     )

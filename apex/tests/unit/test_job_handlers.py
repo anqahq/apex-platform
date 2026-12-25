@@ -25,52 +25,13 @@ def _session():
     return s
 
 
-@pytest.mark.parametrize(
-    "attempt,status,expected",
-    [(1, "running", False), (2, "running", True), (2, "pending", False), (3, "failed", False)],
-)
-def test_needs_reset(attempt, status, expected):
-    assert handlers.needs_reset(attempt, status) is expected
-
-
-async def _reset(attempt, status):
-    session = _session()
-    repo = MagicMock()
-    repo.get = AsyncMock(return_value=SimpleNamespace(status=status))
-    repo.update = AsyncMock()
+@pytest.mark.asyncio
+async def test_evaluation_handler_processes_run():
     run_id = uuid4()
-    with patch.object(handlers, "EvaluationRunRepository", return_value=repo):
-        done = await handlers.reset_reclaimed_run(_factory(session), run_id, attempt)
-    return done, repo, run_id
-
-
-@pytest.mark.asyncio
-async def test_reclaimed_running_run_is_reset_to_pending():
-    done, repo, run_id = await _reset(2, "running")
-    assert done is True
-    repo.update.assert_awaited_once_with(run_id, status="pending")
-
-
-@pytest.mark.asyncio
-async def test_first_attempt_run_is_not_reset():
-    done, repo, _ = await _reset(1, "running")
-    assert done is False
-    repo.update.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_evaluation_handler_resets_then_processes():
-    run_id = uuid4()
-    calls = []
     ctx = _ctx(MagicMock(), attempt=2)
-    process = AsyncMock(side_effect=lambda *a, **k: calls.append("process"))
-    reset = AsyncMock(side_effect=lambda *a, **k: calls.append("reset") or True)
-    with patch.object(handlers, "reset_reclaimed_run", reset), patch(
-        "apex.worker.process_evaluation_job", process
-    ):
+    process = AsyncMock()
+    with patch("apex.worker.process_evaluation_job", process):
         await handlers.make_evaluation_handler()({"run_id": str(run_id)}, ctx)
-    assert calls == ["reset", "process"]
-    reset.assert_awaited_once_with(ctx.session_factory, run_id, 2)
     process.assert_awaited_once_with(
         run_id, ctx.session_factory, runtime_factory=ctx.runtime_factory
     )
@@ -100,7 +61,7 @@ async def test_retry_sweep_delivers_each_due_delivery():
     with patch.object(handlers, "_webhook_service", return_value=svc):
         await handlers.webhook_retry_sweep_handler({}, _ctx(_factory(session)))
     assert [c.args[0] for c in svc.deliver.await_args_list] == [d.id for d in due]
-    session.commit.assert_awaited_once()
+    assert session.commit.await_count == 3  # claim, then one per delivery
 
 
 def test_default_registry_and_periodic_sweep_interval():
@@ -111,7 +72,7 @@ def test_default_registry_and_periodic_sweep_interval():
     registry = handlers.build_default_handlers(object())
     assert set(registry) == {
         "evaluation_run", "webhook_delivery", "webhook_retry_sweep", "schedule_tick", "retention_purge",
-        "conversation_state_cleanup",
+        "conversation_state_cleanup", "jobs_purge",
     }
     validate_periodic(PERIODIC_JOBS, registry)
     sweep = next(p for p in PERIODIC_JOBS if p.job_type == "webhook_retry_sweep")
@@ -134,37 +95,105 @@ async def test_webhook_service_uses_injected_enqueue():
     delivery_repo.get.assert_not_awaited()
 
 
+def _due_schedule():
+    return SimpleNamespace(
+        id=uuid4(), agent_id=uuid4(), organization_id=uuid4(),
+        cron_expression="* * * * *", trigger_payload={"message": "go"},
+    )
+
+
+def _schedule_repo(schedules, events):
+    repo = MagicMock()
+    repo.get_due = AsyncMock(return_value=schedules)
+    by_id = {s.id: s for s in schedules}
+    repo.claim_due = AsyncMock(side_effect=lambda sid, now: by_id[sid])
+    repo.update = AsyncMock(side_effect=lambda sid, **kw: events.append(("stamp", sid)))
+    return repo
+
+
 @pytest.mark.asyncio
 async def test_scheduled_webhook_is_awaited_before_commit():
-    """fire_event runs inside the tick transaction: enqueued before commit, no detached task."""
+    """Real ScheduleService.execute -> ChatService.chat: the delivery enqueue is awaited
+    inside the run's transaction (before its commit), with no detached task."""
     import asyncio
+    from contextlib import asynccontextmanager
 
+    from apex.runtime import ChatMessage, RunResult, Usage
     from apex.services.chat_service import ChatService
 
-    order: list[str] = []
+    events: list = []
     session = _session()
-    session.commit = AsyncMock(side_effect=lambda: order.append("commit"))
+    session.commit = AsyncMock(side_effect=lambda: events.append(("commit",)))
+    schedule = _due_schedule()
+    agent = MagicMock()
+    agent.id, agent.name, agent.organization_id = uuid4(), "A", uuid4()
+    agent.system_message = agent.temperature = agent.max_tokens = None
+    agent.max_iterations = 5
+    agent.guardrail_config = agent.accepted_mime_types = None
+    agent.agent_tools, agent.pii_config = [], {}
+    conn = agent.model_ref.connection
+    conn.provider = conn.connection_type = "openai"
+    conn.auth_type, conn.base_url, conn.config = "none", None, {}
+    agent.model_ref.runtime_id, agent.model_ref.config = "m", {}
+    schedule.agent_id, schedule.organization_id = agent.id, agent.organization_id
+
+    class Runtime:
+        @asynccontextmanager
+        async def client(self, spec):
+            client = MagicMock()
+            client.usage.return_value = Usage()
+            yield client
+
+        async def run(self, request):
+            return RunResult(
+                text="ok", messages=[*request.messages, ChatMessage(role="assistant", content="ok")],
+                tool_calls=[], usage=Usage(), iterations=1,
+            )
 
     async def fire_event(**kw):
         await asyncio.sleep(0)
-        order.append("fire_event")
+        events.append(("enqueue", kw["event"]))
 
-    chat = ChatService.__new__(ChatService)
-    chat.webhook_service = SimpleNamespace(fire_event=fire_event)
-
-    class Svc:
-        def __init__(self, repo): ...
-
-        async def fire(self, schedule, chat_service):
-            await chat_service.webhook_service.fire_event(org_id=uuid4(), event="conversation.ended", data={})
-
-    repo = MagicMock()
-    repo.get_due = AsyncMock(return_value=[SimpleNamespace(id=uuid4()), SimpleNamespace(id=uuid4())])
+    agent_repo = AsyncMock()
+    agent_repo.get_with_tools = AsyncMock(return_value=agent)
+    chat = ChatService(
+        agent_repo=agent_repo, tool_repo=AsyncMock(), agent_tool_repo=AsyncMock(),
+        rag_tool_service=AsyncMock(), webhook_service=SimpleNamespace(fire_event=fire_event),
+        runtime=Runtime(),  # type: ignore[arg-type]
+    )
+    repo = _schedule_repo([schedule], events)
     before = asyncio.all_tasks()
-    with patch.object(handlers, "ScheduleRepository", return_value=repo), patch.object(handlers, "ScheduleService", Svc):
+    with patch.object(handlers, "ScheduleRepository", return_value=repo):
         await handlers.make_schedule_tick_handler(lambda s, c: chat)({}, _ctx(_factory(session)))
-    assert order == ["fire_event", "fire_event", "commit"]
+    assert events == [("stamp", schedule.id), ("commit",), ("enqueue", "conversation.ended"), ("commit",)]
     assert asyncio.all_tasks() == before
+
+
+@pytest.mark.asyncio
+async def test_failing_schedule_does_not_stop_others_and_stamp_is_committed_first():
+    events: list = []
+    session = _session()
+    session.commit = AsyncMock(side_effect=lambda: events.append(("commit",)))
+    session.rollback = AsyncMock(side_effect=lambda: events.append(("rollback",)))
+    bad, good = _due_schedule(), _due_schedule()
+    repo = _schedule_repo([bad, good], events)
+
+    async def chat(**kw):
+        events.append(("chat", kw["principal"]))
+        if kw["principal"] == f"schedule:{bad.id}":
+            raise ValueError("agent exploded")
+        return {"content": "ok"}
+
+    chat_service = SimpleNamespace(chat=chat)
+    with patch.object(handlers, "ScheduleRepository", return_value=repo):
+        await handlers.make_schedule_tick_handler(lambda s, c: chat_service)({}, _ctx(_factory(session)))
+
+    chats = [e for e in events if e[0] == "chat"]
+    assert chats == [("chat", f"schedule:{bad.id}"), ("chat", f"schedule:{good.id}")]
+    for sid in (bad.id, good.id):
+        stamp = events.index(("stamp", sid))
+        chat_at = events.index(("chat", f"schedule:{sid}"))
+        assert ("commit",) in events[stamp:chat_at], "stamp must be committed before the agent runs"
 
 
 @pytest.mark.parametrize(
@@ -177,3 +206,24 @@ def test_webhook_events_are_not_fired_from_detached_tasks(module):
     import inspect
 
     assert "create_task" not in inspect.getsource(importlib.import_module(module))
+
+
+def test_jobs_purge_is_periodic_daily():
+    from apex.jobs.worker import PERIODIC_JOBS
+
+    assert next(p for p in PERIODIC_JOBS if p.job_type == "jobs_purge").interval.days == 1
+
+
+@pytest.mark.asyncio
+async def test_jobs_purge_handler_deletes_with_retention_cutoff():
+    session = _session()
+    repo = MagicMock()
+    repo.delete_finished_before = AsyncMock(return_value=3)
+    ctx = JobContext(_factory(session), SimpleNamespace(jobs_retention_days=14), 1, MagicMock(), AsyncMock())
+    with patch.object(handlers, "JobRepository", return_value=repo):
+        await handlers.make_jobs_purge_handler()({}, ctx)
+    cutoff = repo.delete_finished_before.await_args.args[0]
+    from datetime import datetime, timedelta, timezone
+
+    assert abs((datetime.now(timezone.utc) - timedelta(days=14)) - cutoff) < timedelta(seconds=5)
+    session.commit.assert_awaited_once()

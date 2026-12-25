@@ -128,6 +128,8 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
+      apex:
+        condition: service_healthy
       redis:
         condition: service_healthy
     volumes:
@@ -137,7 +139,8 @@ services:
     networks:
       - apex_network
     restart: unless-stopped
-    command: sh -c "export PYTHONPATH=/app/src:$$PYTHONPATH && python -m apex.worker"
+    stop_grace_period: 60s
+    command: sh -c "export PYTHONPATH=/app/src:$$PYTHONPATH && exec python -m apex.worker"
     healthcheck:
       test: ["CMD-SHELL", "PYTHONPATH=/app/src python -c \"from apex.jobs.worker import heartbeat_age; raise SystemExit(0 if heartbeat_age() < 60 else 1)\""]
       interval: 30s

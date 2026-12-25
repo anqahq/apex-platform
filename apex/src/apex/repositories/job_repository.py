@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional, Sequence
 from uuid import UUID
 
-from sqlalchemy import select, text, update
+from sqlalchemy import delete, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -119,7 +119,7 @@ class JobRepository(BaseRepository[Job]):
             job.run_after = decision.run_after
         job.locked_by = None
         job.locked_until = None
-        job.last_error = error
+        job.last_error = job_policy.sanitize_error(error)
         await self.session.flush()
         return job
 
@@ -157,3 +157,13 @@ class JobRepository(BaseRepository[Job]):
             select(Job.created_at).where(Job.type == type).order_by(Job.created_at.desc()).limit(1)
         )
         return result.scalar_one_or_none()
+
+    async def delete_finished_before(self, cutoff: datetime) -> int:
+        """Purge ``succeeded`` and ``dead`` jobs last touched before ``cutoff``."""
+        result = await self.session.execute(
+            delete(Job).where(
+                Job.status.in_((job_policy.SUCCEEDED, job_policy.DEAD)),
+                Job.updated_at < cutoff,
+            )
+        )
+        return result.rowcount  # type: ignore[attr-defined,no-any-return]

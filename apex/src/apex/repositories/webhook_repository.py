@@ -1,6 +1,6 @@
 """Repositories for Webhook and WebhookDelivery."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
 from sqlalchemy import cast, select
@@ -9,6 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from apex.models.webhook import Webhook, WebhookDelivery
 from apex.repositories.base import BaseRepository
+
+RETRY_CLAIM_SECONDS = 300
 
 
 class WebhookRepository(BaseRepository[Webhook]):
@@ -123,8 +125,15 @@ class WebhookDeliveryRepository(BaseRepository[WebhookDelivery]):
             row.next_retry_at = next_retry_at
             await self.session.flush()
 
-    async def get_due_retries(self, limit: int = 100) -> list[WebhookDelivery]:
-        """Return failed deliveries whose retry window has elapsed."""
+    async def get_due_retries(
+        self, limit: int = 100, claim_seconds: int = RETRY_CLAIM_SECONDS
+    ) -> list[WebhookDelivery]:
+        """Claim failed deliveries whose retry window has elapsed.
+
+        Rows are locked (FOR UPDATE SKIP LOCKED) and ``next_retry_at`` is pushed
+        ``claim_seconds`` ahead in the same transaction, so a second sweep does not
+        see them once the caller commits. ``mark_delivered``/``mark_failed`` overwrite it.
+        """
         now = datetime.now(timezone.utc)
         result = await self.session.execute(
             select(WebhookDelivery)
@@ -136,5 +145,11 @@ class WebhookDeliveryRepository(BaseRepository[WebhookDelivery]):
             )
             .order_by(WebhookDelivery.next_retry_at.asc())
             .limit(limit)
+            .with_for_update(skip_locked=True)
+            .execution_options(populate_existing=True)
         )
-        return list(result.scalars().all())
+        rows = list(result.scalars().all())
+        for row in rows:
+            row.next_retry_at = now + timedelta(seconds=claim_seconds)
+        await self.session.flush()
+        return rows
