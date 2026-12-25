@@ -23,3 +23,11 @@ class ProviderError(RuntimeError_):
     def __init__(self, message: str, *, retryable: bool = False) -> None:
         super().__init__(message)
         self.retryable = retryable
+
+
+class ToolError(RuntimeError_):
+    """A tool failed to run (bad arguments or an error inside the tool)."""
+
+    def __init__(self, message: str, *, tool_name: str) -> None:
+        super().__init__(message)
+        self.tool_name = tool_name

@@ -29,9 +29,9 @@ from apex.runtime import (
     ChatMessage,
     ModelSpec,
     RunRequest,
+    ToolSpec,
     user_content,
 )
-from apex.runtime.conduit_adapter import tool_spec_from_conduit
 from apex.runtime.factory import build_runtime
 
 logger = logging.getLogger(__name__)
@@ -64,7 +64,7 @@ class ChatService:
             agent_repo: Agent repository
             tool_repo: Tool repository
             agent_tool_repo: AgentTool repository
-            rag_tool_service: RAG tool service for creating conduit tools
+            rag_tool_service: RAG tool service for creating tool specs
             conversation_state_store: Optional Redis store for conversation state (messages + metadata)
             chat_event_repo: Optional repository for recording monitoring events
             pii_detector: Optional PII detector for enterprise redaction
@@ -272,7 +272,7 @@ class ChatService:
                 )
 
         # Load and convert tools
-        conduit_tools: list = []
+        tool_specs: list[ToolSpec] = []
         if agent.agent_tools:
             synced_kb_rag: list = []
             other_rag: list = []
@@ -303,7 +303,7 @@ class ChatService:
                     merged = await self.rag_tool_service.create_merged_kb_rag_tool(
                         synced_ordered, client=client, self_querying_enabled=self_querying
                     )
-                    conduit_tools.append(merged)
+                    tool_specs.append(merged)
                     logger.info(
                         "Loaded merged RAG tool for knowledge bases: %s",
                         [str(t.knowledge_base_id) for t in synced_ordered],
@@ -313,8 +313,8 @@ class ChatService:
             elif len(synced_ordered) == 1:
                 tm = synced_ordered[0]
                 try:
-                    conduit_tools.append(
-                        await self.rag_tool_service.create_conduit_tool_from_db(
+                    tool_specs.append(
+                        await self.rag_tool_service.create_tool_spec_from_db(
                             tm, client=client, self_querying_enabled=self_querying
                         )
                     )
@@ -324,8 +324,8 @@ class ChatService:
 
             for tool_model in other_rag:
                 try:
-                    conduit_tools.append(
-                        await self.rag_tool_service.create_conduit_tool_from_db(
+                    tool_specs.append(
+                        await self.rag_tool_service.create_tool_spec_from_db(
                             tool_model, client=client, self_querying_enabled=self_querying
                         )
                     )
@@ -338,12 +338,10 @@ class ChatService:
                 if tool_model.tool_type != "api":
                     continue
                 try:
-                    conduit_tools.append(self.api_tool_service.create_conduit_tool(tool_model))
+                    tool_specs.append(self.api_tool_service.create_tool_spec(tool_model))
                     logger.info("Loaded API tool: %s", tool_model.name)
                 except Exception as e:
                     logger.warning("Failed to load API tool %s: %s", tool_model.name, e)
-
-        tool_specs = [tool_spec_from_conduit(t) for t in conduit_tools]
 
         # Run the agent through the runtime
         _invoke_start = time.monotonic()

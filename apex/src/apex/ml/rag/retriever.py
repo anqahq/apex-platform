@@ -4,8 +4,7 @@ import logging
 from typing import Optional
 from uuid import UUID
 
-from conduit.rag import RetrievalResult, VectorRetriever
-
+from apex.rag import RetrievalResult, VectorRetriever
 from apex.storage.vector_store import ApexVectorStore
 
 logger = logging.getLogger(__name__)

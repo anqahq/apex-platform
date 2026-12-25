@@ -9,9 +9,8 @@ import logging
 from typing import Optional
 from uuid import UUID
 
-from conduit.rag import Document, MemoryVectorStore, VectorStore
-
 from apex.core.config import settings
+from apex.rag import Document, MemoryVectorStore, VectorStore
 
 logger = logging.getLogger(__name__)
 
@@ -21,7 +20,7 @@ def create_vector_store() -> "ApexVectorStore":
 
     Use this in app lifespan and route fallbacks so one place controls
     which backend is used. To migrate to Qdrant/etc., add a new type
-    and implement conduit.rag.stores.base.VectorStore.
+    and implement apex.rag.VectorStore.
     """
     store_type = (settings.vector_store_type or "pgvector").strip().lower()
     if store_type == "memory":

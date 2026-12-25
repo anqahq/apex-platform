@@ -3,16 +3,16 @@
 import logging
 from uuid import UUID
 
-from conduit.rag import VectorRetriever
-from conduit.tools import Tool
 from pydantic import BaseModel, Field
 
+from apex.rag import VectorRetriever
+from apex.runtime import ModelClient, ToolSpec
+from apex.runtime.tools import make_tool_spec
 from apex.ml.rag.retriever import KnowledgeBaseRetriever, MultiKnowledgeBaseRetriever
 from apex.ml.rag.answer_chain import AnswerChain
 from apex.ml.rag.embeddings import EmbeddingServiceLike
 from apex.ml.rag.query_parser import QueryParser
 from apex.storage.vector_store import ApexVectorStore
-from apex.runtime import ModelClient
 from apex.models.tool import Tool as ToolModel
 from apex.repositories.tool_repository import ToolRepository
 
@@ -131,13 +131,13 @@ class RAGToolService:
 
         return search_knowledge_base
 
-    async def create_conduit_tool_from_db(
+    async def create_tool_spec_from_db(
         self,
         tool_model: ToolModel,
         client: ModelClient | None = None,
         self_querying_enabled: bool = False,
-    ) -> Tool:
-        """Create a Conduit Tool instance from database model."""
+    ) -> ToolSpec:
+        """Create a runtime ToolSpec from a database tool model."""
         if tool_model.tool_type != "rag":
             raise ValueError(f"Tool type '{tool_model.tool_type}' not supported yet")
 
@@ -164,7 +164,7 @@ class RAGToolService:
         query_parser = QueryParser(model) if self_querying_enabled else None
         tool_function = await self.create_rag_tool_function(rag_chain, kb_name, query_parser)
 
-        return Tool(
+        return make_tool_spec(
             name=tool_model.name,
             description=tool_model.description,
             parameters=KnowledgeBaseSearchParams,
@@ -176,7 +176,7 @@ class RAGToolService:
         tool_models: list[ToolModel],
         client: ModelClient | None = None,
         self_querying_enabled: bool = False,
-    ) -> Tool:
+    ) -> ToolSpec:
         """Single RAG tool that retrieves across multiple knowledge bases (merged ranking)."""
         if len(tool_models) < 2:
             raise ValueError("Merged KB RAG requires at least two tool models")
@@ -228,7 +228,7 @@ class RAGToolService:
         query_parser = QueryParser(model) if self_querying_enabled else None
         tool_function = await self.create_rag_tool_function(rag_chain, kb_label, query_parser)
 
-        return Tool(
+        return make_tool_spec(
             name=MERGED_KB_TOOL_NAME,
             description=(
                 "Search across all knowledge bases attached to this assistant: "
