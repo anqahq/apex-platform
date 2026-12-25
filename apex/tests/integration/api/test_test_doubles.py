@@ -83,6 +83,9 @@ async def test_chat_request_is_traced_with_server_and_db_spans(
         otel_service_name="apex-test",
         otel_sample_ratio=1.0,
     )
+    # earlier tests already built the app's middleware stack; rebuild it so the tracing
+    # middleware added by instrument_app is part of it
+    app.middleware_stack = None
     setup_telemetry(app, engine, config, exporter)
     try:
         resp = await client.post(
@@ -92,6 +95,7 @@ async def test_chat_request_is_traced_with_server_and_db_spans(
         )
     finally:
         shutdown_telemetry(app, engine)
+        app.middleware_stack = None
     assert resp.status_code == 200, resp.text
 
     spans = exporter.get_finished_spans()
