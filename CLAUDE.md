@@ -14,7 +14,7 @@
 | Frontend pages | `portal/src/app/(dashboard)/` |
 | API client (FE) | `portal/src/lib/api/` |
 | Custom hooks | `portal/src/lib/hooks/` |
-| LLM library | `conduit/src/conduit/` |
+| Agent runtime (LLM) | `apex/src/apex/runtime/` |
 | **Docs map (read first)** | `docs/README.md` |
 | Current status / what's done | `docs/PROJECT_STATE.md` |
 | Why a change was made | `docs/DECISIONS.md` |
@@ -29,7 +29,7 @@
 - **Cache/Queue**: Redis (conversation TTL=1d, eval job queue)
 - **Auth**: JWT (python-jose, passlib/bcrypt)
 - **Frontend**: Next.js 14 App Router + TypeScript + TanStack Query + Zustand + shadcn/ui + Tailwind
-- **LLM lib**: conduit — OpenAI, Anthropic, Groq, Mock; interceptor chain; protocol-based
+- **LLM runtime**: `AgentRuntime` (`apex/src/apex/runtime/`) — LangGraph + langchain-core chat models; OpenAI, Anthropic, Groq, Azure OpenAI, OpenAI-compatible/Ollama
 
 ---
 
@@ -37,12 +37,12 @@
 
 ```
 Route (FastAPI) → Service → Repository → SQLAlchemy Model → PostgreSQL
-                         ↘ conduit (LLM calls)
+                         ↘ AgentRuntime (LLM calls)
                          ↘ Redis (state / queue)
                          ↘ pgvector (embeddings)
 ```
 
-**Rule**: SQL only in repositories. LLM calls only in services (via conduit). Routes only validate/delegate.
+**Rule**: SQL only in repositories. LLM calls only in services (via `AgentRuntime`). Routes only validate/delegate.
 
 ---
 
@@ -125,7 +125,7 @@ scripts/test_db_connection.sh
 1. **Async-first**: `async def` for all I/O (DB, Redis, HTTP, file I/O)
 2. **No raw SQL outside repositories**
 3. **Pydantic for all external input** (request bodies, LLM responses, tool schemas)
-4. **Type hints required** — mypy strict in conduit, encouraged in apex
+4. **Type hints required** — encouraged in apex
 5. **No AI as git author** — human stays as commit author; messages may be AI-written
 6. **Don't over-engineer** — no helpers for one-time ops, no hypothetical future requirements
 7. **Don't add comments/docstrings** to code you didn't change
@@ -145,25 +145,20 @@ reason about state. **Read `docs/README.md` first** — it's the retrieval map.
 **When you change code, write knowledge back (required):**
 1. Add a `docs/DECISIONS.md` entry — *what + why + alternative rejected* — in the
    **same commit**. The `commit-msg` hook blocks commits that touch
-   `apex/`/`portal/`/`conduit/` without it. Trivial change → `[skip-log]` in the
+   `apex/`/`portal/` without it. Trivial change → `[skip-log]` in the
    message.
 2. If a feature shipped or a durable fact surfaced, update `docs/PROJECT_STATE.md`.
 3. New clone? Run `./scripts/setup-hooks.sh` once to install the hook.
 
 ---
 
-## conduit Library Patterns
+## AgentRuntime Patterns
 
 ```python
-# Provider + interceptors
-model = with_interceptors(OpenAIChat(api_key=...), [RetryInterceptor(), LoggingInterceptor()])
-
-# Tool calling
-tool = Tool(name="search", fn=search_fn, input_schema=SearchInput)
-agent = make_agent(model, tools=[tool])
-
-# Memory
-memory = WindowedMemory(max_tokens=4000)
+runtime = build_runtime()                       # apex.runtime.factory (AGENT_RUNTIME=langgraph)
+result = await runtime.run(RunRequest(model=spec, messages=msgs, tools=[tool_spec]))
+async with runtime.client(spec) as client:      # single calls (judge, guardrails, RAG answer)
+    out = await client.complete(msgs, temperature=0.0)
 ```
 
-Interceptor order: retry → cache → logging → rate_limit → timeout
+Retry, timeout and usage summing (all model calls of a request) live in the runtime.

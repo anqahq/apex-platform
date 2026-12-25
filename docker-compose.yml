@@ -80,7 +80,6 @@ services:
     volumes:
       # Mount source code for hot-reload development
       - ./apex:/app
-      - ./conduit:/conduit
       # Exclude node_modules and other build artifacts from being overwritten
       - /app/__pycache__
       # Mount HuggingFace cache to persist downloaded models
@@ -89,10 +88,9 @@ services:
       - apex_network
     restart: unless-stopped
     # Run migrations and start server with hot-reload enabled
-    # Add conduit source to PYTHONPATH for development (volume mount)
     # Wait for postgres to be ready, then conditionally run migrations and start server
     # Migration control: Set RUN_MIGRATIONS_ON_STARTUP=false in production to run migrations manually
-    command: sh -c "export PYTHONPATH=/conduit/src:$$PYTHONPATH && until pg_isready -h postgres -U postgres; do echo 'Waiting for postgres...'; sleep 2; done && echo 'Postgres is ready!' && sleep 2 && if [ \"$${RUN_MIGRATIONS_ON_STARTUP:-true}\" = \"true\" ]; then echo 'Running migrations...' && alembic upgrade head; else echo 'Skipping migrations (RUN_MIGRATIONS_ON_STARTUP=false)'; fi && poetry run uvicorn apex.api.main:app --host 0.0.0.0 --port 8000 --reload"
+    command: sh -c "until pg_isready -h postgres -U postgres; do echo 'Waiting for postgres...'; sleep 2; done && echo 'Postgres is ready!' && sleep 2 && if [ \"$${RUN_MIGRATIONS_ON_STARTUP:-true}\" = \"true\" ]; then echo 'Running migrations...' && alembic upgrade head; else echo 'Skipping migrations (RUN_MIGRATIONS_ON_STARTUP=false)'; fi && poetry run uvicorn apex.api.main:app --host 0.0.0.0 --port 8000 --reload"
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
       interval: 30s
@@ -122,13 +120,12 @@ services:
         condition: service_healthy
     volumes:
       - ./apex:/app
-      - ./conduit:/conduit
       - /app/__pycache__
       - huggingface_cache:/root/.cache/huggingface
     networks:
       - apex_network
     restart: unless-stopped
-    command: sh -c "export PYTHONPATH=/app/src:/conduit/src:$$PYTHONPATH && python -m apex.worker"
+    command: sh -c "export PYTHONPATH=/app/src:$$PYTHONPATH && python -m apex.worker"
 
   # Schedule worker — polls for due agent schedules and fires them
   apex-schedule-worker:
@@ -153,13 +150,12 @@ services:
         condition: service_healthy
     volumes:
       - ./apex:/app
-      - ./conduit:/conduit
       - /app/__pycache__
       - huggingface_cache:/root/.cache/huggingface
     networks:
       - apex_network
     restart: unless-stopped
-    command: sh -c "export PYTHONPATH=/app/src:/conduit/src:$$PYTHONPATH && python -m apex.schedule_worker"
+    command: sh -c "export PYTHONPATH=/app/src:$$PYTHONPATH && python -m apex.schedule_worker"
 
   # Webhook delivery worker — consumes apex:webhook:delivery:queue, POSTs to operator URLs, retries
   apex-webhook-worker:
@@ -180,12 +176,11 @@ services:
         condition: service_healthy
     volumes:
       - ./apex:/app
-      - ./conduit:/conduit
       - /app/__pycache__
     networks:
       - apex_network
     restart: unless-stopped
-    command: sh -c "export PYTHONPATH=/app/src:/conduit/src:$$PYTHONPATH && python -m apex.webhook_worker"
+    command: sh -c "export PYTHONPATH=/app/src:$$PYTHONPATH && python -m apex.webhook_worker"
 
   # Portal Frontend
   portal:

@@ -9,6 +9,7 @@ from uuid import UUID
 from apex.guardrails.base import CheckConfig, GuardrailProvider, GuardrailResult
 from apex.guardrails.registry import ProviderRegistry
 from apex.repositories.connection_repository import ConnectionRepository
+from apex.runtime import ChatMessage, ModelClient
 
 logger = logging.getLogger(__name__)
 
@@ -32,7 +33,7 @@ class GuardrailService:
         message: str,
         agent: Any,
         org_id: UUID,
-        model: Any = None,
+        client: ModelClient | None = None,
     ) -> GuardrailResult:
         """Run all enabled input checks. Short-circuits on first failure."""
         config = self._parse_config(agent.guardrail_config)
@@ -61,8 +62,8 @@ class GuardrailService:
             # LLM-based off-topic: handled inline since it needs the agent's model
             if check_type == "off_topic" and provider_name == "llm":
                 topics: str = check_cfg.get("topics", "").strip()
-                if topics and model is not None:
-                    is_off_topic = await self._check_off_topic_llm(message, topics, model)
+                if topics and client is not None:
+                    is_off_topic = await self._check_off_topic_llm(message, topics, client)
                     if is_off_topic:
                         return GuardrailResult(
                             passed=False,
@@ -146,11 +147,8 @@ class GuardrailService:
         return provider or _FallbackPassProvider()
 
     @staticmethod
-    async def _check_off_topic_llm(message: str, topics: str, model: Any) -> bool:
+    async def _check_off_topic_llm(message: str, topics: str, client: ModelClient) -> bool:
         """Returns True if the message is off-topic (block). Fails open on error."""
-        from conduit.schema.messages import Message as ConduitMessage
-        from conduit.schema.options import ChatOptions
-
         prompt = (
             f"You are a strict message classifier. An assistant has been configured to only "
             f"discuss: {topics}\n\n"
@@ -159,12 +157,10 @@ class GuardrailService:
             f"Message: {message}"
         )
         try:
-            async with model:
-                response = await model.chat(
-                    [ConduitMessage(role="user", content=prompt)],
-                    ChatOptions(max_tokens=5, temperature=0.0),
-                )
-            return not response.extract_content().strip().lower().startswith("yes")
+            response = await client.complete(
+                [ChatMessage(role="user", content=prompt)], max_tokens=5, temperature=0.0
+            )
+            return not response.text.strip().lower().startswith("yes")
         except Exception as e:
             logger.warning("Off-topic LLM classifier failed, failing open: %s", e)
             return False

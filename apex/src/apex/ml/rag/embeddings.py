@@ -3,9 +3,8 @@
 import logging
 from typing import Any, Protocol
 
-from conduit.rag import EmbeddingModel
-
 from apex.ml.rag.huggingface_provider import HuggingFaceProvider
+from apex.rag import EmbeddingModel
 
 logger = logging.getLogger(__name__)
 

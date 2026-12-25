@@ -19,6 +19,8 @@ from apex.core.database import get_db
 from apex.repositories.agent_repository import AgentRepository
 from apex.repositories.chat_event_repository import ChatEventRepository
 from apex.repositories.tool_repository import AgentToolRepository, ToolRepository
+from apex.runtime import AgentRuntime
+from apex.runtime.factory import get_agent_runtime
 from apex.services.chat_service import ChatService
 from apex.services.guardrail_service import GuardrailService
 from apex.services.pii_detector import PiiDetector
@@ -44,6 +46,7 @@ def get_conversation_state_store(request: Request) -> ConversationStateStore | N
 def get_chat_service(
     request: Request,
     db: AsyncSession = Depends(get_db),
+    runtime: AgentRuntime = Depends(get_agent_runtime),
 ) -> ChatService:
     """Get chat service instance."""
     vector_store = get_vector_store(request)
@@ -54,7 +57,7 @@ def get_chat_service(
         tool_repository=ToolRepository(db),
         vector_retriever=vector_store,
         embedding_service=embedding_service,
-        chat_model=None,
+        client=None,
     )
 
     guardrail_service: GuardrailService | None = None
@@ -93,6 +96,7 @@ def get_chat_service(
         audit_log_repo=AuditLogRepository(db),
         webhook_service=webhook_service,
         quota_service=quota_service,
+        runtime=runtime,
     )
 
 
