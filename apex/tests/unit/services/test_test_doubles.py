@@ -6,17 +6,15 @@ from apex.core.config import settings
 
 from apex.ml.rag.embeddings import create_embedding_service
 from apex.ml.rag.fake_embeddings import FAKE_EMBEDDING_DIM, fake_embedding
-from apex.services.model_factory import (
-    create_conduit_model,
-    ensure_provider_allowed,
-    is_keyless_provider,
-)
+from apex.runtime import ModelSpec
+from apex.runtime.langchain_models import build_chat_model
+from apex.runtime.providers import ensure_provider_allowed, is_keyless_provider
 
 
 @pytest.mark.parametrize("env", ["development", "production", "staging", ""])
 def test_mock_provider_rejected_outside_test(env):
     with pytest.raises(ValueError, match="Unsupported provider"):
-        create_conduit_model("mock", "m", None, environment=env)
+        build_chat_model(ModelSpec(provider="mock", model_id="m", environment=env))
 
 
 @pytest.mark.parametrize("env", ["development", "production", "staging", ""])
@@ -33,12 +31,14 @@ async def test_scripted_model_replays_text_then_tool_call():
             "done",
         ]
     }
-    model = create_conduit_model("mock", "m", None, config=config, environment="test")
-    first = await model.chat([])
-    assert first.tool_calls and first.tool_calls[0].function.name == "search"
-    assert first.tool_calls[0].function.arguments == {"q": "hi"}
-    second = await model.chat([])
-    assert second.extract_content() == "done" and not second.tool_calls
+    model = build_chat_model(
+        ModelSpec(provider="mock", model_id="m", config=config, environment="test")
+    )
+    first = await model.ainvoke("x")
+    assert first.tool_calls and first.tool_calls[0]["name"] == "search"
+    assert first.tool_calls[0]["args"] == {"q": "hi"}
+    second = await model.ainvoke("x")
+    assert second.content == "done" and not second.tool_calls
 
 
 @pytest.mark.asyncio
@@ -54,7 +54,7 @@ async def test_fake_embeddings_are_deterministic_384_dim():
 def test_guards_ignore_process_test_setting_when_environment_given(monkeypatch, env):
     monkeypatch.setattr(settings, "environment", "test")
     with pytest.raises(ValueError, match="Unsupported provider"):
-        create_conduit_model("mock", "m", None, environment=env)
+        build_chat_model(ModelSpec(provider="mock", model_id="m", environment=env))
     with pytest.raises(ValueError, match="only available"):
         create_embedding_service("fake", "x", 8, env)
 

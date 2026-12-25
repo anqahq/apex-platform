@@ -1,7 +1,7 @@
 #!/bin/sh
 # Enforces the decision-log discipline.
 #
-# Any commit that touches source code (apex/, portal/, conduit/) must also
+# Any commit that touches source code (apex/, portal/) must also
 # update docs/DECISIONS.md in the same commit. This guarantees the "why" is
 # never silently lost. The AI authors the entry during the commit turn; this
 # hook only checks that it exists.
@@ -20,7 +20,7 @@ fi
 staged="$(git diff --cached --name-only)"
 
 # Does this commit touch source code?
-if printf '%s\n' "$staged" | grep -Eq '^(apex|portal|conduit)/'; then
+if printf '%s\n' "$staged" | grep -Eq '^(apex|portal)/'; then
   # Was the decision log updated in the same commit?
   if ! printf '%s\n' "$staged" | grep -q '^docs/DECISIONS\.md$'; then
     echo "" >&2

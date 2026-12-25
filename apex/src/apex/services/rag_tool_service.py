@@ -3,11 +3,13 @@
 import logging
 from uuid import UUID
 
-from conduit.rag import RAGChain, VectorRetriever
-from conduit.tools import Tool
 from pydantic import BaseModel, Field
 
+from apex.rag import VectorRetriever
+from apex.runtime import ModelClient, ToolSpec
+from apex.runtime.tools import make_tool_spec
 from apex.ml.rag.retriever import KnowledgeBaseRetriever, MultiKnowledgeBaseRetriever
+from apex.ml.rag.answer_chain import AnswerChain
 from apex.ml.rag.embeddings import EmbeddingServiceLike
 from apex.ml.rag.query_parser import QueryParser
 from apex.storage.vector_store import ApexVectorStore
@@ -32,7 +34,7 @@ class RAGToolService:
         self,
         tool_repository: ToolRepository,
         vector_retriever: VectorRetriever | ApexVectorStore,
-        chat_model=None,
+        client: ModelClient | None = None,
         embedding_service: EmbeddingServiceLike | None = None,
     ):
         """Initialize RAG tool service.
@@ -40,12 +42,12 @@ class RAGToolService:
         Args:
             tool_repository: Tool repository instance
             vector_retriever: Retriever (or vector store wrapper) for RAG
-            chat_model: Optional ChatModel instance for RAG chain (can be provided at call time)
+            client: Optional runtime ModelClient for the RAG generation call (can be provided at call time)
             embedding_service: Optional embedding service (used to build KB-scoped retrievers at runtime)
         """
         self.tool_repository = tool_repository
         self.vector_retriever = vector_retriever
-        self.chat_model = chat_model
+        self.client = client
         self.embedding_service = embedding_service
 
     def _get_retriever_for_tool(self, tool_model: ToolModel) -> VectorRetriever:
@@ -92,7 +94,7 @@ class RAGToolService:
 
     async def create_rag_tool_function(
         self,
-        rag_chain: RAGChain,
+        rag_chain: AnswerChain,
         knowledge_base_name: str,
         query_parser: QueryParser | None = None,
     ):
@@ -129,27 +131,27 @@ class RAGToolService:
 
         return search_knowledge_base
 
-    async def create_conduit_tool_from_db(
+    async def create_tool_spec_from_db(
         self,
         tool_model: ToolModel,
-        chat_model=None,
+        client: ModelClient | None = None,
         self_querying_enabled: bool = False,
-    ) -> Tool:
-        """Create a Conduit Tool instance from database model."""
+    ) -> ToolSpec:
+        """Create a runtime ToolSpec from a database tool model."""
         if tool_model.tool_type != "rag":
             raise ValueError(f"Tool type '{tool_model.tool_type}' not supported yet")
 
-        model = chat_model or self.chat_model
+        model = client or self.client
         if model is None:
-            raise ValueError("No chat model provided for RAG tool execution")
+            raise ValueError("No model client provided for RAG tool execution")
 
         cfg = tool_model.config or {}
         template = cfg.get("rag_template") or self._get_default_rag_template()
         k = cfg.get("rag_k", 5)
         retriever = self._get_retriever_for_tool(tool_model)
 
-        rag_chain = RAGChain(
-            model=model,
+        rag_chain = AnswerChain(
+            client=model,
             retriever=retriever,
             template=template,
             k=k,
@@ -162,7 +164,7 @@ class RAGToolService:
         query_parser = QueryParser(model) if self_querying_enabled else None
         tool_function = await self.create_rag_tool_function(rag_chain, kb_name, query_parser)
 
-        return Tool(
+        return make_tool_spec(
             name=tool_model.name,
             description=tool_model.description,
             parameters=KnowledgeBaseSearchParams,
@@ -172,16 +174,16 @@ class RAGToolService:
     async def create_merged_kb_rag_tool(
         self,
         tool_models: list[ToolModel],
-        chat_model=None,
+        client: ModelClient | None = None,
         self_querying_enabled: bool = False,
-    ) -> Tool:
+    ) -> ToolSpec:
         """Single RAG tool that retrieves across multiple knowledge bases (merged ranking)."""
         if len(tool_models) < 2:
             raise ValueError("Merged KB RAG requires at least two tool models")
 
-        model = chat_model or self.chat_model
+        model = client or self.client
         if model is None:
-            raise ValueError("No chat model provided for RAG tool execution")
+            raise ValueError("No model client provided for RAG tool execution")
 
         seen: set[UUID] = set()
         ordered: list[ToolModel] = []
@@ -208,8 +210,8 @@ class RAGToolService:
         template = str(templates[0]) if templates else self._get_default_rag_template()
 
         retriever = self._get_multi_retriever(kb_ids)
-        rag_chain = RAGChain(
-            model=model,
+        rag_chain = AnswerChain(
+            client=model,
             retriever=retriever,
             template=template,
             k=k,
@@ -226,7 +228,7 @@ class RAGToolService:
         query_parser = QueryParser(model) if self_querying_enabled else None
         tool_function = await self.create_rag_tool_function(rag_chain, kb_label, query_parser)
 
-        return Tool(
+        return make_tool_spec(
             name=MERGED_KB_TOOL_NAME,
             description=(
                 "Search across all knowledge bases attached to this assistant: "

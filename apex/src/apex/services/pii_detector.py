@@ -8,6 +8,8 @@ import logging
 import re
 from dataclasses import dataclass
 
+from apex.runtime import ChatMessage, ModelClient
+
 logger = logging.getLogger(__name__)
 
 # ── regex patterns ────────────────────────────────────────────────────────────
@@ -167,16 +169,13 @@ class PiiDetector:
         self,
         text: str,
         categories: list[str],
-        model: object,
+        client: ModelClient,
     ) -> list[PiiSpan]:
         """Use a cheap LLM call (NER) to find names and/or addresses.
 
         Fails with RuntimeError on timeout or unparseable response so the caller
         can decide whether to fail-open or fail-closed based on the configured action.
         """
-        from conduit.schema.messages import Message as ConduitMessage
-        from conduit.schema.options import ChatOptions
-
         cats_str = " and ".join(categories)
         # Truncate to avoid massive prompts; 3000 chars is generous for NER
         sample = text[:3000]
@@ -190,15 +189,13 @@ class PiiDetector:
 
         try:
             async with asyncio.timeout(_LLM_TIMEOUT_SECONDS):
-                async with model:  # type: ignore[attr-defined]
-                    response = await model.chat(  # type: ignore[attr-defined]
-                        [ConduitMessage(role="user", content=prompt)],
-                        ChatOptions(max_tokens=512, temperature=0.0),
-                    )
+                response = await client.complete(
+                    [ChatMessage(role="user", content=prompt)], max_tokens=512, temperature=0.0
+                )
         except TimeoutError:
             raise RuntimeError("PII LLM scan timed out")
 
-        raw = response.extract_content().strip()
+        raw = response.text.strip()
         # Strip markdown code fences if the model wraps its output
         if raw.startswith("```"):
             raw = re.sub(r"^```[a-z]*\n?", "", raw)
@@ -230,7 +227,7 @@ class PiiDetector:
         text: str,
         categories: list[str],
         custom_patterns: list[str] | None = None,
-        model: object | None = None,
+        client: ModelClient | None = None,
     ) -> PiiResult:
         """Full PII scan: regex pass + optional LLM pass for name/address."""
         if not text or not categories:
@@ -240,9 +237,9 @@ class PiiDetector:
         spans = self.scan_regex(text, categories, custom_patterns)
 
         llm_cats = list(_LLM_CATEGORIES & set(categories))
-        if llm_cats and model is not None:
+        if llm_cats and client is not None:
             try:
-                llm_spans = await self.scan_llm(text, llm_cats, model)
+                llm_spans = await self.scan_llm(text, llm_cats, client)
                 spans = _merge_spans(spans + llm_spans)
             except Exception as exc:
                 logger.warning("PII LLM scan failed (logging for fail-open): %s", exc)

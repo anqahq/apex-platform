@@ -4,18 +4,12 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 from dataclasses import dataclass
 from typing import Any
 
-from apex.services.model_factory import (
-    create_conduit_model,
-    ensure_provider_allowed,
-    is_keyless_provider,
-)
-from conduit.core.protocols import ChatModel
-from conduit.schema.messages import Message
-from conduit.schema.options import ChatOptions
+from apex.runtime import AgentRuntime, ChatMessage, ModelClient, ModelSpec
+from apex.runtime.factory import build_runtime
+from apex.runtime.providers import resolve_api_key
 
 logger = logging.getLogger(__name__)
 
@@ -117,31 +111,18 @@ class JudgeConfig:
         )
 
 
-def _resolve_judge_api_key(provider: str, api_key_env_var: str | None) -> str | None:
-    """Resolve API key from env. Returns None for keyless providers with no explicit env var."""
-    provider = provider.lower()
-    ensure_provider_allowed(provider)
-    if is_keyless_provider(provider):
-        return os.getenv(api_key_env_var) if api_key_env_var else None
-    env_var = api_key_env_var or {
-        "openai": "OPENAI_API_KEY",
-        "anthropic": "ANTHROPIC_API_KEY",
-        "groq": "GROQ_API_KEY",
-        "azure_openai": "AZURE_OPENAI_API_KEY",
-    }.get(provider, "OPENAI_API_KEY")
-    return os.getenv(env_var)
-
-
-def create_judge_model(config: JudgeConfig) -> ChatModel:
-    """Create a Conduit chat model for the judge from JudgeConfig."""
+def create_judge_model(config: JudgeConfig) -> ModelSpec:
+    """Build the runtime ``ModelSpec`` for the judge from JudgeConfig."""
     if not config.model:
         raise ValueError("JudgeConfig.model is required")
     if not config.provider:
         raise ValueError("JudgeConfig.provider is required")
-    return create_conduit_model(
+    if config.provider == "openai_compatible" and not (config.base_url or "").strip():
+        raise ValueError("base_url is required for openai_compatible provider")
+    return ModelSpec(
         provider=config.provider,
         model_id=config.model,
-        api_key=_resolve_judge_api_key(config.provider, config.api_key_env_var),
+        api_key=resolve_api_key(config.provider, api_key_env_var=config.api_key_env_var),
         base_url=config.base_url,
         api_version=config.api_version,
     )
@@ -203,25 +184,24 @@ async def run_judge(
     turn: TurnInput,
     config: JudgeConfig,
     *,
-    model: ChatModel | None = None,
+    client: ModelClient | None = None,
+    runtime: AgentRuntime | None = None,
 ) -> JudgeResult:
     """Run the LLM judge on one turn or full conversation. No DB; caller persists.
 
-    Pass a pre-created ``model`` to reuse one HTTP client across many concurrent
-    calls (caller owns the lifecycle via ``async with``). When omitted a fresh
-    client is created and closed for this call.
+    Pass a scoped ``client`` (``runtime.client(spec)``) to share one HTTP client across
+    many concurrent calls; the caller owns its lifecycle. When omitted a single
+    ``runtime.complete`` call with its own short-lived client is made.
     """
     template = config.prompt_template
     if turn.full_transcript is not None and "{{ full_transcript }}" not in template:
         template = DEFAULT_CONVERSATION_JUDGE_PROMPT_TEMPLATE
     prompt = _build_prompt(template, turn, config.rubric)
-    messages = [Message(role="user", content=prompt)]
-    opts = ChatOptions(temperature=0.0, max_tokens=1024)
-    if model is not None:
-        response = await model.chat(messages, opts)
+    messages = [ChatMessage(role="user", content=prompt)]
+    if client is not None:
+        result = await client.complete(messages, temperature=0.0, max_tokens=1024)
     else:
-        m = create_judge_model(config)
-        async with m:  # type: ignore[attr-defined]
-            response = await m.chat(messages, opts)
-    content = response.extract_content()
-    return _parse_judge_response(content)
+        result = await (runtime or build_runtime()).complete(
+            create_judge_model(config), messages, temperature=0.0, max_tokens=1024
+        )
+    return _parse_judge_response(result.text)

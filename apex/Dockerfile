@@ -16,10 +16,6 @@ ENV POETRY_NO_INTERACTION=1 \
     POETRY_VENV_IN_PROJECT=0 \
     POETRY_CACHE_DIR=/tmp/poetry_cache
 
-# Copy conduit first (needed for Poetry dependency resolution)
-# Place it at /conduit so that ../conduit from /app resolves correctly
-COPY conduit /conduit
-
 # Set working directory to /app (matches volume mount)
 WORKDIR /app
 
@@ -27,7 +23,6 @@ WORKDIR /app
 COPY apex/pyproject.toml apex/poetry.lock ./
 
 # Install dependencies
-# Conduit is available at /conduit (../conduit from /app)
 # At runtime, volume mount will override for development hot-reload
 RUN poetry config virtualenvs.create false && \
     poetry install --only main --no-root && \
@@ -40,7 +35,6 @@ COPY apex/alembic.ini ./
 COPY apex/scripts ./scripts
 
 # Add src to PYTHONPATH so the apex package is importable
-# Conduit will be added to PYTHONPATH at runtime via volume mount
 ENV PYTHONPATH=/app/src:${PYTHONPATH}
 
 # Expose port

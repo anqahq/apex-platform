@@ -32,6 +32,7 @@ from apex.repositories.evaluation_repository import (
     EvaluationScoreRepository,
     SavedConversationRepository,
 )
+from apex.runtime.factory import build_runtime
 from apex.services.evaluation_service import EvaluationService
 from apex.storage.conversation_state_store import ConversationStateStore
 from apex.utils.logging import setup_logging
@@ -82,6 +83,7 @@ async def process_evaluation_job(
                 score_repo=score_repo,
                 conversation_state_store=store,
                 saved_conversation_repo=saved_conv_repo,
+                runtime=build_runtime(),
             )
             await svc.execute_run(run_id)
             await session.commit()
