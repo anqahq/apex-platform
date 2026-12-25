@@ -30,6 +30,7 @@ from apex.api.v1.routes.api_keys import router as api_keys_router
 from apex.api.v1.routes.audit_logs import router as audit_logs_router
 from apex.api.v1.routes.roles import router as roles_router
 from apex.api.v1.routes.orgs import router as orgs_router
+from apex.api.health import read_migration_heads, router as health_router
 from apex.api.v1.public import public_router
 from apex.core.config import settings
 from apex.core.database import close_db, engine
@@ -138,8 +139,15 @@ async def lifespan(app: FastAPI):
     print("✓ Guardrail registry initialised (pattern + noop)", flush=True)
     logger.info("Guardrail registry initialised")
 
+    try:
+        app.state.migration_heads = read_migration_heads()
+    except Exception as exc:
+        app.state.migration_heads = None
+        logger.warning("Could not read migration heads: %s", type(exc).__name__)
+
     global _app_ready
     _app_ready = True
+    app.state.app_ready = True
     logger.info("Application ready")
 
     # Database schema is managed by Alembic migrations (run in Dockerfile before startup)
@@ -366,6 +374,7 @@ app.include_router(roles_router, prefix="/api/v1")
 app.include_router(orgs_router, prefix="/api/v1")
 
 # Public runtime plane — safe to expose to the internet. No control-plane routes.
+app.include_router(health_router)
 app.include_router(public_router)
 
 
