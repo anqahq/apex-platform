@@ -55,7 +55,7 @@ cd apex && poetry install && poetry run uvicorn apex.api.main:app --reload
 # Frontend (Next.js, port 3000)
 cd portal && npm install && npm run dev
 
-# Eval worker
+# Job worker (evaluation, webhooks, schedules, retention)
 cd apex && poetry run python -m apex.worker
 ```
 

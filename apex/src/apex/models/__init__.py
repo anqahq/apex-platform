@@ -24,6 +24,8 @@ from apex.models.user import Organization, OrganizationMember, User
 from apex.models.org_quota import OrgQuota
 from apex.models.retention import RetentionPolicy
 from apex.models.webhook import Webhook, WebhookDelivery
+from apex.models.job import Job
+from apex.models.conversation_state import ConversationStateRecord
 
 __all__ = [
     "ApiKey",
@@ -55,4 +57,6 @@ __all__ = [
     "RetentionPolicy",
     "Webhook",
     "WebhookDelivery",
+    "Job",
+    "ConversationStateRecord",
 ]

@@ -10,7 +10,7 @@
 | ORM models | `apex/src/apex/models/` |
 | DB/auth config | `apex/src/apex/core/` |
 | Vector store | `apex/src/apex/storage/` |
-| Eval worker | `apex/src/apex/worker.py` |
+| Job worker (eval, webhook, schedule, retention) | `apex/src/apex/worker.py`, `apex/src/apex/jobs/` |
 | Frontend pages | `portal/src/app/(dashboard)/` |
 | API client (FE) | `portal/src/lib/api/` |
 | Custom hooks | `portal/src/lib/hooks/` |
@@ -26,7 +26,7 @@
 ## Stack (one line each)
 - **Backend**: FastAPI + SQLAlchemy 2.0 async + asyncpg + Alembic + Poetry
 - **DB**: PostgreSQL + pgvector (384-dim, all-MiniLM-L6-v2 embeddings)
-- **Cache/Queue**: Redis (conversation TTL=1d, eval job queue)
+- **Cache/Queue**: Redis (rate limits, lockout, tokens, quota counters); conversation state and the job queue live in Postgres
 - **Auth**: JWT (python-jose, passlib/bcrypt)
 - **Frontend**: Next.js 14 App Router + TypeScript + TanStack Query + Zustand + shadcn/ui + Tailwind
 - **LLM runtime**: `AgentRuntime` (`apex/src/apex/runtime/`) — LangGraph + langchain-core chat models; OpenAI, Anthropic, Groq, Azure OpenAI, OpenAI-compatible/Ollama
@@ -38,7 +38,7 @@
 ```
 Route (FastAPI) → Service → Repository → SQLAlchemy Model → PostgreSQL
                          ↘ AgentRuntime (LLM calls)
-                         ↘ Redis (state / queue)
+                         ↘ Redis (rate limits / tokens / quota) + Postgres job table
                          ↘ pgvector (embeddings)
 ```
 
@@ -101,7 +101,7 @@ cd portal && npm install && npm run dev
 # Widget bundle (run once after checkout; output: portal/public/widget.js)
 cd portal && npm run build:widget
 
-# Eval worker
+# Job worker (one process runs every job type)
 cd apex && poetry run python -m apex.worker
 
 # DB migration

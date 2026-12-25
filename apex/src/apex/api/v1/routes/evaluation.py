@@ -44,10 +44,9 @@ from apex.api.v1.schemas.evaluation import (
     WeakSpotItem,
     WeakSpotResponse,
 )
-from apex.core.config import settings
 from apex.core.database import get_db
 from apex.ml.evaluation.judge import DEFAULT_JUDGE_PROMPT_TEMPLATE
-from apex.queue import enqueue_evaluation_run
+from apex.jobs.enqueue import enqueue_evaluation_run
 from apex.repositories.evaluation_repository import (
     EvaluationJudgeConfigRepository,
     EvaluationRunRepository,
@@ -60,7 +59,6 @@ from apex.runtime import AgentRuntime
 from apex.runtime.factory import get_agent_runtime
 from apex.services.evaluation_service import EvaluationService
 from apex.services.weak_spot_service import WeakSpotService
-from apex.storage.conversation_state_store import ConversationStateStore
 
 def get_weak_spot_service(
     request: Request,
@@ -322,21 +320,17 @@ async def persist_conversation(
     user_data: dict = Depends(get_current_principal),
 ):
     """
-    Save a conversation for evaluation. The conversation must exist in Redis for the
+    Save a conversation for evaluation. The conversation must exist in conversation state for the
     current user (e.g. from Test Agent). user_id and organization_id are taken from auth.
     """
     organization_id = UUID(user_data["org_id"])
     user_id = UUID(user_data["sub"])
-    redis = getattr(request.app.state, "redis", None)
-    if not redis:
+    store = getattr(request.app.state, "conversation_state_store", None)
+    if store is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Redis unavailable; cannot verify conversation",
+            detail="Conversation state unavailable; cannot verify conversation",
         )
-    store = ConversationStateStore(
-        redis,
-        ttl_seconds=settings.conversation_state_ttl_seconds,
-    )
     state = await store.get(str(user_id), body.conversation_id)
     if not state:
         raise HTTPException(
@@ -506,16 +500,7 @@ async def create_evaluation_run(
 
     run_repo = EvaluationRunRepository(db)
     score_repo = EvaluationScoreRepository(db)
-    redis = getattr(request.app.state, "redis", None)
-    if not redis:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Redis unavailable; cannot enqueue evaluation jobs",
-        )
-    store = ConversationStateStore(
-        redis,
-        ttl_seconds=settings.conversation_state_ttl_seconds,
-    )
+    store = getattr(request.app.state, "conversation_state_store", None)
     svc = EvaluationService(
         run_repo=run_repo,
         score_repo=score_repo,
@@ -531,7 +516,7 @@ async def create_evaluation_run(
         agent_id=body.agent_id,
         judge_config_id=body.judge_config_id,
     )
-    await enqueue_evaluation_run(redis, run.id)
+    await enqueue_evaluation_run(db, run.id, organization_id)
     await audit.log(
         action=Action.EVAL_RUN_CREATED,
         resource_type="eval_run",
@@ -881,13 +866,9 @@ async def run_test_suite(
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
-    redis = getattr(request.app.state, "redis", None)
-    if not redis:
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Redis unavailable")
-
     run_repo = EvaluationRunRepository(db)
     score_repo = EvaluationScoreRepository(db)
-    store = ConversationStateStore(redis, ttl_seconds=settings.conversation_state_ttl_seconds)
+    store = getattr(request.app.state, "conversation_state_store", None)
     svc = EvaluationService(
         run_repo=run_repo,
         score_repo=score_repo,
@@ -907,8 +888,8 @@ async def run_test_suite(
     )
     # Link run to suite
     await run_repo.update(run.id, test_suite_id=suite_id)
+    await enqueue_evaluation_run(db, run.id, organization_id)
     await db.commit()
-    await enqueue_evaluation_run(redis, run.id)
     return CreateRunResponse(run_id=run.id)
 
 

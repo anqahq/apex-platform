@@ -21,6 +21,84 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
+## 2026-12-25 — E5-T6: lease renewal and claim-before-run for job work
+
+- **What**: (1) `run_one` runs a lease-renewal task next to the heartbeat: `extend_lease()` every `LEASE_SECONDS/3`, cancelled in `finally`; a renewal that finds the job no longer `running` for this worker logs a warning. (2) `schedule_tick` lists due ids, then per schedule locks the row (`FOR UPDATE SKIP LOCKED`, still due?), stamps `next_run_at` and **commits before the agent runs**; the agent runs in its own session, so one failure neither rolls back other stamps nor poisons a shared session. (3) `get_due_retries` locks rows `SKIP LOCKED` and pushes `next_retry_at` 5 min ahead in the same transaction; the sweep commits that claim before POSTing (`mark_*` overwrite it). (4) Crash-reset path **removed** (`needs_reset`, `reset_reclaimed_run`): "running" was only flushed, so a crash rolls the run back to `pending` and the retry just works. In its place `EvaluationService.execute_run` claims with `UPDATE ... WHERE status='pending'` (`claim_pending`), so a second worker (lost lease) blocks on the row lock and then skips. (5) Jobs: indexes `(type, created_at)` and `organization_id`; daily `jobs_purge` deletes `succeeded`/`dead` jobs older than `JOBS_RETENTION_DAYS` (14). (6) `retention_worker.run_once` processes all orgs, then raises if any failed (job retries with backoff). (7) `jobs.last_error` is redacted (URL credentials, key-like tokens) and cut to 2000 chars. (8) Worker compose: `exec`, `stop_grace_period: 60s`, `depends_on` healthy `apex` (runs migrations); unused `apex.jobs.worker.main` removed.
+- **Why**: without renewal any job over 5 min was re-run by a second worker (duplicate scores/cost/schedules); the tick and sweep held no locks, so crashes and overlapping workers repeated side effects. Horizontal scaling of the worker is only valid with these claims.
+- **Rejected**: persisting "running" with a commit inside the service (layering: the caller owns the transaction, and it would leave runs stuck in `running` after a crash, which needs the reset path); a `claimed_at` column for webhook deliveries (pushing `next_retry_at` needs no migration); long-lived advisory locks for the tick (hold a connection across the agent call).
+
+## 2026-12-25 — E5-T5: review fixes for the job worker
+- **What**: webhook events (`fire_event`) in chat, evaluation, monitoring and the agent-update route are awaited instead of `asyncio.create_task`; they only write delivery rows and enqueue a job on the caller's session, so the delivery job commits with the schedule tick / request transaction. The worker heartbeat is beaten by a background task while a job runs. `apex-worker` gets `SECRET_KEY`/`HF_TOKEN` in both compose files. Docs now say jobs live in the Postgres `jobs` table; stale ruff ignores removed.
+- **Why**: a detached task used the tick's AsyncSession after commit/close (lost delivery, double firing); the 60 s healthcheck failed during long jobs; the worker could not decrypt webhook secrets.
+- **Rejected**: no webhook service for scheduled runs (drops `conversation.ended` events); a fresh session per detached task (still unawaited, lost on shutdown).
+
+
+## 2026-12-25 — Conversation state moves to Postgres; the Redis client is created unconditionally (E5-T4)
+
+**What:** New `conversation_states` table (unique `(principal, conversation_id)`, indexes on `last_activity_at` and
+`agent_id`, FK to `agents` with cascade) and `PostgresConversationStateStore`, which keeps the
+`get/set/delete/delete_all_for_principal` interface and opens its own short transactions from the session
+factory (the store lives for the whole app, not per request). Rows older than `conversation_state_ttl_seconds`
+count as missing and every write resets the clock (sliding, as Redis TTL did); the hourly
+`conversation_state_cleanup` periodic job deletes them. `CONVERSATION_STATE_BACKEND` defaults to `postgres`
+(config, both compose files, `.env.example`); `memory` stays for tests and local dev. The Redis store and
+the Redis SCAN purge are removed; retention now runs a SQL delete of `conversation_states` joined to the
+policy org's agents (the Redis purge had no org namespace and deleted other orgs' state). The API lifespan
+creates `app.state.redis` unconditionally (`None` if Redis is unreachable), since rate limits, login lockout,
+refresh tokens, quotas and `/health` need it. `process_evaluation_job` and the retention handler/`run_once`
+lost their `redis` argument; the evaluation routes read `app.state.conversation_state_store`. Existing Redis
+conversation state is dropped (no real users).
+
+**Why:** Redis was a single point of loss for chat history (restart = lost conversations) and only existed to
+host this state; Postgres is already the durable store and the jobs table gives us periodic cleanup.
+
+**Alternatives rejected:**
+- *Keep Redis as an option:* two backends to test for no user; the operator chose removal.
+- *Per-request store/session:* the store is created once at startup, so it owns its transactions instead.
+- *Copy existing Redis state over:* no real users or tenants.
+
+## 2026-12-25 — Schedules and retention run as periodic jobs in the one worker (E5-T3B)
+
+**What:** `schedule_tick` (30 s) and `retention_purge` (daily, dedupe key `periodic:retention_purge:<UTC date>`)
+are entries in `PERIODIC_JOBS` handled by the registry-based `apex.worker`. `schedule_worker.py`, the
+Redis key `apex:retention:last_run` and the separate worker containers are gone: compose has one
+`apex-worker` with a heartbeat healthcheck (also in the external-db compose). `ScheduleService.fire` now
+passes `principal=f"schedule:{schedule.id}"` (it passed `user_id`, a `TypeError` on every run). The
+`ChatService` wiring moved from `routes/chat.py` into `services/chat_wiring.build_chat_service`, used by the
+API and the schedule job; the worker loads the embedding model once, lazily, and no longer sets
+`load_dotenv(override=True)`.
+
+**Why:** one process and one durable queue; same chat wiring avoids drift (guardrail-less, state-less
+scheduled runs aside); the schedule bug was a real defect.
+
+**Alternatives rejected:** keeping a separate schedule container (second embedding model copy, no health
+signal); Redis idempotency key for retention (extra state outside Postgres); duplicating the ChatService
+wiring in the worker.
+
+## 2026-12-25 · Evaluation runs and webhook deliveries move to the job table (E5-T3)
+
+**What:** Job types `evaluation_run` (`{run_id}`, `max_attempts=3`, crash recovery only), `webhook_delivery` (`{delivery_id}`) and periodic `webhook_retry_sweep` (30 s, below the 60 s first backoff) with handlers in `apex/jobs/handlers.py`. Routes enqueue via `JobRepository.enqueue` in the run's own transaction (the suite route no longer commits first and enqueues after) and the "Redis unavailable" 503 is gone for run creation. `WebhookService` takes an injected `enqueue` (inline delivery stays when `None`); the delivery row and its job share the request transaction. A re-claimed evaluation job (attempt > 1) resets a `running` run to `pending` before `process_evaluation_job` (which still marks failures `failed`, so the job succeeds and failed runs are not retried). Deleted `queue.py` and `webhook_worker.py` (and its compose service); `apex.worker` now runs the job worker plus the daily retention check. E2 evaluation contract test asserts the queued `jobs` row and runs it through the registry.
+
+**Why:** At-most-once Redis lists lost jobs on crash and on commit-then-enqueue races; the table gives atomic enqueue and lease-based recovery.
+
+**Alternatives rejected:** retrying failed evaluation runs through the job (would re-bill judge calls); keeping a Redis enqueue path for webhooks (two queues).
+
+## 2026-12-25 · Single job worker with a handler registry (E5-T2)
+
+**What:** New `apex/jobs/` package: `JobContext` (session factory, settings, attempt, `runtime_factory`, `extend_lease()`), `build_handlers(**handlers)` returning a plain `dict[str, Handler]` from injected dependencies, a `PERIODIC_JOBS` table of `(job_type, interval)` enqueued idempotently by the worker (pure `due_periodic_types`, plus a `periodic:<type>` dedupe key against concurrent workers), and the loop in `jobs/worker.py` (release expired leases → enqueue periodic → claim → run → `complete`/`fail`). Shutdown uses an `asyncio.Event` set from `loop.add_signal_handler`; no `load_dotenv`. A heartbeat file `/tmp/apex-worker-heartbeat` is touched every loop; compose healthcheck (T3B) should check its age, e.g. `test $(( $(date +%s) - $(stat -c %Y /tmp/apex-worker-heartbeat) )) -lt 60`. `JobRepository` gained `extend_lease` and `last_created_at`.
+
+**Why:** One process for all job types, failures retried/dead-lettered through the DB, no module-level shutdown flag or `.env` overriding container env.
+
+**Alternatives rejected:** module-global handler registry (hidden state, hard to test); an HTTP health endpoint (extra port for a non-HTTP process); relying only on the dedupe key for periodic jobs (it only covers active jobs, so a fast job would re-enqueue every loop).
+
+## 2026-12-25 · Postgres job table and `JobRepository` (E5-T1)
+
+**What:** New `jobs` table (migration `a5e1b0c7d001`, index on `(status, run_after)`, partial unique index on `(type, dedupe_key)` for queued/running jobs) and `JobRepository` (`enqueue`, `claim` with `FOR UPDATE SKIP LOCKED`, `complete`, `fail`, `release_expired_leases`). Retry/dead decision, exponential backoff (30 s doubling, cap 1 h) and lease-expiry predicate are pure functions in `services/job_policy.py`. `enqueue` only flushes in the caller's session, so the job commits with the work's data; `enqueue(dedupe_key=...)` uses `ON CONFLICT DO NOTHING` and returns the existing active job. An expired lease counts as a failed attempt (so crash loops end `dead`).
+
+**Why:** Redis `BLPOP` queues lose work on a crash and enqueue outside the DB transaction; a durable table fixes both (E5).
+
+**Alternatives rejected:** Redis streams (second durable store, no transactional enqueue); `SELECT` then `UPDATE` without row locking (double claims); a lease expiry that does not consume an attempt (poison jobs would loop forever).
+
 ## 2026-12-25 · Usage over all model calls, provider timeout, runtime LLM logging, one provider policy module (E3-T10)
 
 **What:** (1) `ModelClient` has `usage()`: the sum of its `complete` calls. `ChatService` folds it into `RunResult.usage`, so the response `usage`, the `ChatEvent` and `quota_service.record` cover the agent loop plus the RAG generation, guardrail and PII calls (all use the request's one client; no global state). (2) New setting `PROVIDER_REQUEST_TIMEOUT_SECONDS` (default 60) is passed as `timeout=` to every provider model, so a hung connection fails fast and the runtime retry can act. (3) `_Caller` in `langgraph_adapter.py` calls `interceptors/llm_logging` (request/response previews, errors) on every model call; active when the logger `apex.services.chat_service.llm` is enabled for DEBUG (`LOG_LEVEL=DEBUG`), never logs keys. (4) `services/model_factory.py` moved to `runtime/providers.py` (allowed/keyless/test-only providers, `resolve_api_key`); services and `runtime/guard.py` import from it. (5) Docs: fixed T5/T9 dates and format, marked T4B superseded; `AGENT_RUNTIME=conduit` upgrade note in README and `.env.example`.

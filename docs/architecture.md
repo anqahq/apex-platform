@@ -20,7 +20,8 @@ Service                  apex/src/apex/services/
     │       LangGraph + langchain-core chat models; OpenAI / Anthropic / Groq /
     │       Azure OpenAI / OpenAI-compatible / Ollama; retry, timeout, usage summing
     │
-    └──► Redis            conversation state (TTL=1d), eval job queue
+    └──► Redis            rate limits, login lockout, refresh tokens, quota counters
+    (conversation state: Postgres `conversation_states`, TTL=1d via hourly cleanup job)
 ```
 
 **Rules that must not be broken:**
@@ -61,7 +62,7 @@ call must always be followed by `if not obj or obj.organization_id != org_id: 40
 | `apex/src/apex/core/` | Config, DB session, JWT security |
 | `apex/src/apex/storage/` | Vector store abstraction |
 | `apex/src/apex/ml/` | RAG retriever, evaluation judge, chunking |
-| `apex/src/apex/worker.py` | Redis eval job worker |
+| `apex/src/apex/worker.py` | Entry point of the single job worker (`apex/jobs/`: eval, webhook, schedule, retention) |
 | `portal/src/app/(dashboard)/` | Next.js pages |
 | `portal/src/lib/api/` | Typed API client |
 | `apex/src/apex/runtime/` | AgentRuntime (LangGraph) |

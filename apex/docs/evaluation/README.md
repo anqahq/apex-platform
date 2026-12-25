@@ -26,7 +26,7 @@ ANTHROPIC_API_KEY=...
 GROQ_API_KEY=...
 ```
 
-Both the **apex** and **apex-eval-worker** containers receive these vars. There are no `JUDGE_MODEL` / `JUDGE_PROVIDER` defaults.
+Both the **apex** and **apex-worker** containers receive these vars. There are no `JUDGE_MODEL` / `JUDGE_PROVIDER` defaults.
 
 ---
 

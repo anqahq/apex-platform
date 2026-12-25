@@ -288,7 +288,9 @@ class EvaluationService:
             logger.info("Evaluation run %s already in status %s, skipping", run_id, run.status)
             return
 
-        await self.run_repo.update(run_id, status="running")
+        if not await self.run_repo.claim_pending(run_id):
+            logger.info("Evaluation run %s was claimed by another worker, skipping", run_id)
+            return
         config = JudgeConfig.from_snapshot(run.judge_config_snapshot)
         scope_items = await self.resolve_scope_items(
             run.scope_type, run.scope_payload, organization_id=run.organization_id
@@ -346,7 +348,7 @@ class EvaluationService:
         )
 
         if self.webhook_service:
-            asyncio.create_task(self.webhook_service.fire_event(
+            await self.webhook_service.fire_event(
                 org_id=run.organization_id,
                 event="evaluation.run.completed",
                 data={
@@ -356,4 +358,4 @@ class EvaluationService:
                     "score_count": len(scope_items),
                     "error": first_error,
                 },
-            ))
+            )
