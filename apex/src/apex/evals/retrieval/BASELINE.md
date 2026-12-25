@@ -40,3 +40,12 @@ TBD: not measured. The worker could not run both models (no model download/TEI),
 |---|---|---|---|
 | all-MiniLM-L6-v2 | 0.902 (above) | 0.9608 (above) | 0.9293 (above) |
 | BAAI/bge-small-en-v1.5 | TBD | TBD | TBD |
+
+## Reranker vs no reranker
+
+TBD — needs the real embedding model and a running reranker (`docker compose --profile reranker up -d`); not run here, no invented numbers:
+
+```
+cd apex && poetry run python -m apex.evals.retrieval --store pgvector --search-mode hybrid
+cd apex && poetry run python -m apex.evals.retrieval --store pgvector --search-mode hybrid --rerank
+```
