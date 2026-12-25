@@ -21,6 +21,14 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
+## 2026-12-25 · PyJWT + pwdlib (argon2) with rehash on login (E6-T1)
+
+**What:** `core/security.py` uses PyJWT (same claims, HS256, expiry; `jwt.PyJWTError` caught) instead of python-jose, and pwdlib `PasswordHash((Argon2Hasher(), BcryptHasher()))` with default parameters for user passwords. New hashes are argon2; `login` uses `verify_and_update_password` and stores the argon2 rehash when the stored hash is bcrypt. API keys and agent public tokens stay on bcrypt (`hash_token`/`verify_token_hash`, not rehashed). `python-jose` (and its `ecdsa`/`rsa`/`pyasn1`) and the unused `passlib` are removed; `cryptography` is now declared directly (Fernet used to get it via jose's extra); `bcrypt` stays. No bulk rehash: existing hashes upgrade on next login.
+
+**Why:** python-jose has a critical Dependabot alert with no patched version, and `ecdsa` has none either; passlib is unmaintained and unused. Argon2 is the current default for password storage.
+
+**Alternatives rejected:** Moving token hashes to argon2 (they are high-entropy, checked rarely, and existing rows must keep verifying); a migration rehashing all users (impossible without plaintext; no real users); custom argon2 cost parameters (operator chose defaults).
+
 ## 2026-12-25 · Usage over all model calls, provider timeout, runtime LLM logging, one provider policy module (E3-T10)
 
 **What:** (1) `ModelClient` has `usage()`: the sum of its `complete` calls. `ChatService` folds it into `RunResult.usage`, so the response `usage`, the `ChatEvent` and `quota_service.record` cover the agent loop plus the RAG generation, guardrail and PII calls (all use the request's one client; no global state). (2) New setting `PROVIDER_REQUEST_TIMEOUT_SECONDS` (default 60) is passed as `timeout=` to every provider model, so a hung connection fails fast and the runtime retry can act. (3) `_Caller` in `langgraph_adapter.py` calls `interceptors/llm_logging` (request/response previews, errors) on every model call; active when the logger `apex.services.chat_service.llm` is enabled for DEBUG (`LOG_LEVEL=DEBUG`), never logs keys. (4) `services/model_factory.py` moved to `runtime/providers.py` (allowed/keyless/test-only providers, `resolve_api_key`); services and `runtime/guard.py` import from it. (5) Docs: fixed T5/T9 dates and format, marked T4B superseded; `AGENT_RUNTIME=conduit` upgrade note in README and `.env.example`.
