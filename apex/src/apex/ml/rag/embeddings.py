@@ -43,6 +43,7 @@ class EmbeddingService:
         model_name: str = "all-MiniLM-L6-v2",
         batch_size: int = 32,
         provider: Any = None,
+        query_prefix: str = "",
     ):
         """Initialize embedding service.
 
@@ -51,7 +52,7 @@ class EmbeddingService:
             batch_size: Batch size for embedding operations
         """
         self.provider = provider or HuggingFaceProvider(model_name, batch_size)
-        self.embedding_model = EmbeddingModel(self.provider)
+        self.embedding_model = EmbeddingModel(self.provider, query_prefix)
         logger.info(f"Initialized embedding service with model: {model_name}")
 
     async def embed(self, texts: str | list[str]) -> dict[str, Any]:
@@ -96,6 +97,7 @@ def create_embedding_service(
     base_url: str = "",
     api_key: str | None = None,
     dimension: int = 384,
+    query_prefix: str = "",
 ) -> EmbeddingServiceLike:
     """Build the configured embedding service; the fake one is only allowed in the test env."""
     if provider == "fake":
@@ -110,6 +112,7 @@ def create_embedding_service(
         return EmbeddingService(
             model_name=model_name,
             batch_size=batch_size,
+            query_prefix=query_prefix,
             provider=OpenAICompatibleEmbeddable(
                 base_url=base_url,
                 model=model_name,
@@ -120,7 +123,7 @@ def create_embedding_service(
         )
     if provider not in LOCAL_PROVIDERS:
         raise ValueError(f"Unsupported embedding provider: {provider}")
-    return EmbeddingService(model_name=model_name, batch_size=batch_size)
+    return EmbeddingService(model_name=model_name, batch_size=batch_size, query_prefix=query_prefix)
 
 
 @lru_cache(maxsize=4)
@@ -132,6 +135,7 @@ def _cached_service(
     base_url: str,
     api_key: str,
     dimension: int,
+    query_prefix: str,
 ) -> EmbeddingServiceLike:
     return create_embedding_service(
         provider,
@@ -141,6 +145,7 @@ def _cached_service(
         base_url=base_url,
         api_key=api_key,
         dimension=dimension,
+        query_prefix=query_prefix,
     )
 
 
@@ -156,6 +161,7 @@ def create_embedding_service_from_settings() -> EmbeddingServiceLike:
         settings.embedding_base_url,
         settings.embedding_api_key,
         settings.embedding_dimension,
+        settings.embedding_query_prefix,
     )
 
 

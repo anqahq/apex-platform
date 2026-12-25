@@ -922,3 +922,11 @@ pattern) is simpler and correct. `min_judge_score` is therefore a post-fetch fil
 - *New `ExportJob` ORM model* — no state to persist; export is fire-and-forget per request.
 - *Separate `/fine-tuning/export` prefix* — `POST /evaluation/export` is the natural home since
   the data comes entirely from the evaluation pipeline; avoids a detached route namespace.
+
+## 2026-12-25 — E4-T3: self-hosted embedding service (TEI + bge-small), re-embed CLI
+
+**What:** `docker-compose.yml` gets an `embeddings` service (`ghcr.io/huggingface/text-embeddings-inference:cpu-1.10`, `BAAI/bge-small-en-v1.5`, 384 dims, `embeddings_cache` volume, `/health` check). Compose and `.env.example` default to `EMBEDDING_PROVIDER=openai_compatible` at `http://embeddings:8080/v1` (TEI serves `/v1/embeddings`, verified in its `router/src/http/server.rs`). `EMBEDDING_QUERY_PREFIX` (bge instruction) is applied by `EmbeddingModel.embed_query` only, never to documents. `python -m apex.cli.reembed --kb <id>|--all` deletes a KB's old vectors, resets its `documents` rows to `processing` (committed), then re-embeds; failures leave rows `failed`. The settings default stays `local` (tests, non-compose runs).
+
+**Why:** free, one model load shared by API and workers, no sentence-transformers in the request path. bge-small and MiniLM are both 384-dim so no migration, but vector spaces differ: re-embedding existing KBs is a required one-time operator step. `apex` has no `depends_on` on `embeddings` so `docker-smoke` and `/health` never wait for the model download (T2 makes startup tolerate an unreachable service).
+
+**Alternatives rejected:** Ollama (TEI has the OpenAI route, so no fallback needed); `depends_on: service_healthy` (blocks smoke on a download); a data-preserving migration (no real tenants); prefix baked into the client default (would corrupt non-bge models).

@@ -16,8 +16,9 @@ class Embeddable(Protocol):
 class EmbeddingModel:
     """Wraps an ``Embeddable`` with query/document helpers."""
 
-    def __init__(self, embeddable: Embeddable) -> None:
+    def __init__(self, embeddable: Embeddable, query_prefix: str = "") -> None:
         self.embeddable = embeddable
+        self.query_prefix = query_prefix
 
     async def embed_texts(
         self, texts: list[str], *, batch_size: int | None = None
@@ -39,7 +40,7 @@ class EmbeddingModel:
         return out
 
     async def embed_query(self, text: str) -> list[float]:
-        result = await self.embeddable.embed(text)
+        result = await self.embeddable.embed(f"{self.query_prefix}{text}")
         embeddings = result.get("embeddings", [])
         if not embeddings:
             raise ValueError("Embedding model did not return 'embeddings' key")
