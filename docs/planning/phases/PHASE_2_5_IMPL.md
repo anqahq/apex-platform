@@ -1,3 +1,5 @@
+> Historical: Conduit was replaced by the Apex AgentRuntime (LangGraph) in E3, see docs/planning/rebuild/E3_AGENT_RUNTIME.md.
+
 # Phase 2.5 — Implementation Plan (MCP — Model Context Protocol)
 
 **Spec:** `docs/planning/phases/PHASE_2_INTEGRATIONS.md §2.5`  

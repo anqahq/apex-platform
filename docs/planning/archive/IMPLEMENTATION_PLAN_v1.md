@@ -1,3 +1,5 @@
+> Historical: Conduit was replaced by the Apex AgentRuntime (LangGraph) in E3, see docs/planning/rebuild/E3_AGENT_RUNTIME.md.
+
 # Implementation Plan — MVP
 
 *Last updated: 2026-03-09*
