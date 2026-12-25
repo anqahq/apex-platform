@@ -26,7 +26,7 @@
 ## Stack (one line each)
 - **Backend**: FastAPI + SQLAlchemy 2.0 async + asyncpg + Alembic + Poetry
 - **DB**: PostgreSQL + pgvector (384-dim, all-MiniLM-L6-v2 embeddings)
-- **Cache/Queue**: Redis (conversation TTL=1d, eval job queue)
+- **Cache/Queue**: Redis (rate limits, lockout, tokens, quota counters); conversation state and the job queue live in Postgres
 - **Auth**: JWT (python-jose, passlib/bcrypt)
 - **Frontend**: Next.js 14 App Router + TypeScript + TanStack Query + Zustand + shadcn/ui + Tailwind
 - **LLM runtime**: `AgentRuntime` (`apex/src/apex/runtime/`) — LangGraph + langchain-core chat models; OpenAI, Anthropic, Groq, Azure OpenAI, OpenAI-compatible/Ollama
@@ -38,7 +38,7 @@
 ```
 Route (FastAPI) → Service → Repository → SQLAlchemy Model → PostgreSQL
                          ↘ AgentRuntime (LLM calls)
-                         ↘ Redis (state / queue)
+                         ↘ Redis (rate limits / tokens / quota) + Postgres job table
                          ↘ pgvector (embeddings)
 ```
 

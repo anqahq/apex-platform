@@ -25,6 +25,7 @@ logger = logging.getLogger(__name__)
 HEARTBEAT_PATH = Path("/tmp/apex-worker-heartbeat")
 LEASE_SECONDS = 300
 POLL_INTERVAL = 2.0
+HEARTBEAT_INTERVAL = 15.0
 
 # (job_type, interval): the one table of periodic jobs. Handlers are added with their tasks.
 # The sweep must run at least as often as the smallest webhook backoff (60 s).
@@ -48,6 +49,13 @@ def heartbeat_age(path: Path = HEARTBEAT_PATH, now: float | None = None) -> floa
         return float("inf")
 
 
+async def beat_while_running(path: Path, interval: float) -> None:
+    """Keep the heartbeat fresh until cancelled (a job may run for minutes)."""
+    while True:
+        beat(path)
+        await asyncio.sleep(interval)
+
+
 async def enqueue_periodic(
     session: AsyncSession, table: Sequence[PeriodicJob], now: datetime
 ) -> list[str]:
@@ -69,6 +77,8 @@ async def run_one(
     settings: Any,
     runtime_factory: Callable[[], AgentRuntime],
     lease_seconds: int = LEASE_SECONDS,
+    heartbeat_path: Path = HEARTBEAT_PATH,
+    heartbeat_interval: float = HEARTBEAT_INTERVAL,
 ) -> bool:
     """Claim and process one job. Returns False when nothing was due."""
     async with session_factory() as session:
@@ -87,11 +97,14 @@ async def run_one(
 
     ctx = JobContext(session_factory, settings, attempt, runtime_factory, extend_lease)
     error: str | None = None
+    beater = asyncio.create_task(beat_while_running(heartbeat_path, heartbeat_interval))
     try:
         await handlers[job_type](payload, ctx)
     except Exception as exc:  # noqa: BLE001 - any handler failure is a failed attempt
         logger.exception("job %s (%s) failed", job_id, job_type)
         error = f"{type(exc).__name__}: {exc}"
+    finally:
+        beater.cancel()
 
     async with session_factory() as session:
         repo = JobRepository(session)
@@ -131,6 +144,7 @@ async def run_worker(
                 session_factory=session_factory,
                 settings=settings,
                 runtime_factory=runtime_factory,
+                heartbeat_path=heartbeat_path,
             )
         except Exception:  # noqa: BLE001 - keep the loop alive across DB hiccups
             logger.exception("worker loop error")

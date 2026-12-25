@@ -20,6 +20,11 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 **Alternatives rejected:** what else we considered and why it lost. (omit if none)
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
+## 2026-12-25 — E5-T5: review fixes for the job worker
+- **What**: webhook events (`fire_event`) in chat, evaluation, monitoring and the agent-update route are awaited instead of `asyncio.create_task`; they only write delivery rows and enqueue a job on the caller's session, so the delivery job commits with the schedule tick / request transaction. The worker heartbeat is beaten by a background task while a job runs. `apex-worker` gets `SECRET_KEY`/`HF_TOKEN` in both compose files. Docs now say jobs live in the Postgres `jobs` table; stale ruff ignores removed.
+- **Why**: a detached task used the tick's AsyncSession after commit/close (lost delivery, double firing); the 60 s healthcheck failed during long jobs; the worker could not decrypt webhook secrets.
+- **Rejected**: no webhook service for scheduled runs (drops `conversation.ended` events); a fresh session per detached task (still unawaited, lost on shutdown).
+
 
 ## 2026-12-25 — Conversation state moves to Postgres; the Redis client is created unconditionally (E5-T4)
 

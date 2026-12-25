@@ -1,6 +1,5 @@
 """Agent CRUD endpoints."""
 
-import asyncio
 import logging
 from typing import Any
 from uuid import UUID
@@ -365,7 +364,7 @@ async def update_agent(
         )
 
     if webhook_svc:
-        asyncio.create_task(webhook_svc.fire_event(
+        await webhook_svc.fire_event(
             org_id=organization_id,
             event="agent.updated",
             data={
@@ -373,7 +372,7 @@ async def update_agent(
                 "name": agent.name,
                 "changed_fields": sorted(agent_data.model_fields_set),
             },
-        ))
+        )
 
     await audit.log(
         action=Action.AGENT_UPDATED,
