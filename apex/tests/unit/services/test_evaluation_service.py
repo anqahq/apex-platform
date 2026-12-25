@@ -1,10 +1,12 @@
 """Unit tests for evaluation service."""
 
+from contextlib import asynccontextmanager
 from uuid import uuid4
 
 import pytest
 
 from apex.ml.evaluation.judge import JudgeResult
+from apex.runtime import ModelSpec
 from apex.services.evaluation_service import EvaluationService
 
 
@@ -282,27 +284,26 @@ async def test_execute_run_calls_judge_and_persists_scores(judge_snapshot):
         async def create(self, **kwargs):
             scores_created.append(kwargs)
 
-    async def mock_run_judge(turn, config, *, model=None):
+    async def mock_run_judge(turn, config, *, client=None, runtime=None):
         return JudgeResult(scores={"accuracy": 4}, raw_output="{}", comment=None)
+
+    class FakeRuntime:
+        @asynccontextmanager
+        async def client(self, spec):
+            yield object()
 
     svc = EvaluationService(
         run_repo=FakeRunRepo(),
         score_repo=FakeScoreRepo(),
         conversation_state_store=None,
+        runtime=FakeRuntime(),  # type: ignore[arg-type]
     )
     # Patch run_judge so we don't call real LLM
     import apex.services.evaluation_service as evs
-    class FakeJudgeModel:
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *exc):
-            return None
-
     original = evs.run_judge
     original_create = evs.create_judge_model
     evs.run_judge = mock_run_judge
-    evs.create_judge_model = lambda config: FakeJudgeModel()
+    evs.create_judge_model = lambda config: ModelSpec(provider="mock", model_id="judge")
     try:
         await svc.execute_run(run_id)
     finally:

@@ -4,6 +4,7 @@ import asyncio
 import logging
 import os
 import time
+from contextlib import AsyncExitStack
 from datetime import datetime
 from typing import Any, Optional
 from uuid import UUID, uuid4
@@ -21,11 +22,7 @@ from apex.storage.conversation_state import (
     ConversationState,
     ConversationStateMetadata,
 )
-from apex.services.model_factory import (
-    create_conduit_model,
-    ensure_provider_allowed,
-    is_keyless_provider,
-)
+from apex.services.model_factory import ensure_provider_allowed, is_keyless_provider
 from apex.storage.conversation_state_store import ConversationStateStore
 from apex.runtime import (
     AgentRuntime,
@@ -34,7 +31,8 @@ from apex.runtime import (
     RunRequest,
     user_content,
 )
-from apex.runtime.conduit_adapter import ConduitRuntime, tool_spec_from_conduit
+from apex.runtime.conduit_adapter import tool_spec_from_conduit
+from apex.runtime.factory import build_runtime
 
 logger = logging.getLogger(__name__)
 
@@ -84,7 +82,7 @@ class ChatService:
         self.audit_log_repo = audit_log_repo
         self.webhook_service = webhook_service
         self.quota_service = quota_service
-        self.runtime = runtime
+        self.runtime: AgentRuntime = runtime or build_runtime()
 
     def _resolve_api_key(self, connection: Connection) -> str | None:
         """Resolve API key for a connection. Returns None for keyless providers."""
@@ -134,26 +132,34 @@ class ChatService:
             config=model_config or {},
         )
 
-    def _create_model(
-        self, connection: Connection, runtime_id: str, model_config: dict[str, Any] | None = None
-    ):
-        """Create a Conduit model for guardrails/tools (still Conduit-typed until T3)."""
-        spec = self._model_spec(connection, runtime_id, model_config)
-        return create_conduit_model(
-            provider=spec.provider,
-            model_id=spec.model_id,
-            api_key=spec.api_key,
-            base_url=spec.base_url,
-            api_version=spec.api_version,
-            config=spec.config,
-        )
-
-    def _runtime_for(self, model) -> AgentRuntime:
-        """Injected runtime, else a Conduit runtime sharing ``model`` with guardrails and tools."""
-        return self.runtime or ConduitRuntime(model_factory=lambda _spec: model)
-
     async def chat(
         self,
+        agent_id: UUID,
+        user_message: str,
+        organization_id: UUID,
+        principal: str,
+        conversation_id: Optional[UUID] = None,
+        attachments: Optional[list[dict]] = None,
+        source: str = "portal",
+        token_id: Optional[UUID] = None,
+    ):
+        """Chat with an agent; see ``_chat``. Owns the scoped model client for the request."""
+        async with AsyncExitStack() as stack:
+            return await self._chat(
+                stack,
+                agent_id,
+                user_message,
+                organization_id,
+                principal,
+                conversation_id=conversation_id,
+                attachments=attachments,
+                source=source,
+                token_id=token_id,
+            )
+
+    async def _chat(
+        self,
+        stack: AsyncExitStack,
         agent_id: UUID,
         user_message: str,
         organization_id: UUID,
@@ -211,7 +217,7 @@ class ChatService:
 
         logger.info(f"Chatting with agent {agent_id} ({agent.name})")
 
-        # Create model instance
+        # Open the scoped model client (shared by guardrails, PII scan and RAG tools)
         try:
             if not agent.model_ref or not agent.model_ref.connection:
                 raise ValueError("Agent has no model_ref/connection configured")
@@ -220,11 +226,7 @@ class ChatService:
                 runtime_id=agent.model_ref.runtime_id,
                 model_config=agent.model_ref.config,
             )
-            model = self._create_model(
-                connection=agent.model_ref.connection,
-                runtime_id=agent.model_ref.runtime_id,
-                model_config=agent.model_ref.config,
-            )
+            client = await stack.enter_async_context(self.runtime.client(model_spec))
         except ValueError as e:
             logger.error(f"Failed to create model: {e}")
             raise
@@ -232,7 +234,7 @@ class ChatService:
         # Input guardrails — all checks (pattern-based + optional LLM off-topic) in one pass
         if self.guardrail_service and agent.guardrail_config:
             input_result = await self.guardrail_service.check_input(
-                user_message, agent, organization_id, model=model
+                user_message, agent, organization_id, client=client
             )
             if not input_result.passed:
                 raise ValueError(input_result.reason or "Message blocked by guardrail.")
@@ -251,7 +253,7 @@ class ChatService:
                 user_message,
                 pii_categories,
                 pii_custom_patterns,
-                model=model if _needs_llm else None,
+                client=client if _needs_llm else None,
             )
             if pii_input_action == "block":
                 if input_pii.found or input_pii.llm_scan_failed:
@@ -299,7 +301,7 @@ class ChatService:
             if len(synced_ordered) > 1:
                 try:
                     merged = await self.rag_tool_service.create_merged_kb_rag_tool(
-                        synced_ordered, chat_model=model, self_querying_enabled=self_querying
+                        synced_ordered, client=client, self_querying_enabled=self_querying
                     )
                     conduit_tools.append(merged)
                     logger.info(
@@ -313,7 +315,7 @@ class ChatService:
                 try:
                     conduit_tools.append(
                         await self.rag_tool_service.create_conduit_tool_from_db(
-                            tm, chat_model=model, self_querying_enabled=self_querying
+                            tm, client=client, self_querying_enabled=self_querying
                         )
                     )
                     logger.info("Loaded RAG tool: %s", tm.name)
@@ -324,7 +326,7 @@ class ChatService:
                 try:
                     conduit_tools.append(
                         await self.rag_tool_service.create_conduit_tool_from_db(
-                            tool_model, chat_model=model, self_querying_enabled=self_querying
+                            tool_model, client=client, self_querying_enabled=self_querying
                         )
                     )
                     logger.info("Loaded RAG tool: %s", tool_model.name)
@@ -365,7 +367,7 @@ class ChatService:
                 max_tokens=agent.max_tokens,
                 max_iterations=agent.max_iterations,
             )
-            result = await self._runtime_for(model).run(request)
+            result = await self.runtime.run(request)
         except Exception as e:
             _invoke_error = e
             logger.error(f"Agent invocation failed: {e}")
@@ -413,7 +415,7 @@ class ChatService:
                 response_content,
                 pii_categories,
                 pii_custom_patterns,
-                model=model if _needs_llm else None,
+                client=client if _needs_llm else None,
             )
             if pii_output_action == "block":
                 if output_pii.found or output_pii.llm_scan_failed:

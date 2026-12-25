@@ -39,12 +39,14 @@ async def redis(monkeypatch):
 def _scripted_judge(monkeypatch):
     """The judge snapshot carries no ModelRef config, so script the judge model's reply here."""
     from apex.services import evaluation_service
-    from apex.services.model_factory import create_scripted_model
+    from apex.runtime import ModelSpec
 
     monkeypatch.setattr(
         evaluation_service,
         "create_judge_model",
-        lambda _config: create_scripted_model("judge", {"replies": [JUDGE_REPLY]}),
+        lambda _config: ModelSpec(
+            provider="mock", model_id="judge", config={"replies": [JUDGE_REPLY]}
+        ),
     )
 
 

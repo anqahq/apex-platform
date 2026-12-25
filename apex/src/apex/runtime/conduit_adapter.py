@@ -7,6 +7,7 @@ Conduit types never leave this module.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import random
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
@@ -16,6 +17,12 @@ from typing import Any
 
 from conduit.agent.loop import tool_loop
 from conduit.core.protocols import ChatModel
+from conduit.providers.anthropic import AnthropicModel
+from conduit.providers.azure_openai import AzureOpenAIModel
+from conduit.providers.groq import GroqModel
+from conduit.providers.mock import MockModel
+from conduit.providers.openai import OpenAIModel
+from conduit.providers.openai_compatible import OpenAICompatibleModel
 from conduit.errors import (
     MaxIterationsError,
     RateLimitError,
@@ -28,10 +35,16 @@ from conduit.schema.options import ChatOptions
 from conduit.schema.responses import FunctionCall as ConduitFunctionCall
 from conduit.schema.responses import Response as ConduitResponse
 from conduit.schema.responses import ToolCall as ConduitToolCall
+from conduit.schema.responses import Usage as ConduitUsage
 from conduit.tools import Tool as ConduitTool
 from pydantic import BaseModel, ConfigDict
 
-from apex.interceptors import LLMMessageLoggingInterceptor
+from apex.interceptors.llm_logging import (
+    LlmLogConfig,
+    log_llm_error,
+    log_llm_request,
+    log_llm_response,
+)
 from apex.runtime.contract import (
     ChatMessage,
     CompletionResult,
@@ -50,7 +63,7 @@ from apex.runtime.errors import (
     RuntimeError_,
     RuntimeTimeout,
 )
-from apex.services.model_factory import create_conduit_model
+from apex.services.model_factory import ensure_provider_allowed
 
 logger = logging.getLogger(__name__)
 
@@ -70,6 +83,129 @@ class RetryPolicy:
 
 
 DEFAULT_DEADLINE_SECONDS = 300.0
+
+
+# --- model construction -----------------------------------------------------------
+
+
+class ScriptedModel(MockModel):
+    """MockModel usable as an async context manager, like the real providers."""
+
+    async def __aenter__(self) -> "ScriptedModel":
+        return self
+
+    async def __aexit__(self, *exc: Any) -> None:
+        return None
+
+
+def _scripted_response(index: int, reply: str | dict[str, Any]) -> ConduitResponse:
+    """Build a Response from a scripted reply: plain text, or {"tool_call": {...}, "text": ...}."""
+    usage = ConduitUsage(input_tokens=10, output_tokens=5, total_tokens=15)
+    if isinstance(reply, str):
+        return ConduitResponse(content=reply, stop_reason="end_turn", usage=usage)
+    call = reply["tool_call"]
+    return ConduitResponse(
+        content=reply.get("text", ""),
+        stop_reason="tool_use",
+        usage=usage,
+        tool_calls=[
+            ConduitToolCall(
+                id=call.get("id", f"call_{index}"),
+                function=ConduitFunctionCall(name=call["name"], arguments=call.get("arguments", {})),
+            )
+        ],
+    )
+
+
+def create_scripted_model(model_id: str, config: dict[str, Any] | None) -> ScriptedModel:
+    """Build a MockModel replaying config["replies"] in order (cycled)."""
+    replies = (config or {}).get("replies") or ["Mock response"]
+    return ScriptedModel(
+        responses=[_scripted_response(i, r) for i, r in enumerate(replies)], model=model_id
+    )
+
+
+def create_conduit_model(
+    provider: str,
+    model_id: str,
+    api_key: str | None,
+    base_url: str | None = None,
+    api_version: str | None = None,
+    config: dict[str, Any] | None = None,
+    environment: str | None = None,
+) -> ChatModel:
+    """Instantiate the correct conduit ChatModel from provider primitives.
+
+    Args:
+        provider: Provider name (openai, anthropic, groq, azure_openai, openai_compatible, ollama)
+        model_id: Model identifier / deployment name
+        api_key: API key, or None for keyless providers
+        base_url: Override base URL (required for openai_compatible / azure_openai)
+        api_version: Azure API version (azure_openai only)
+        config: ModelRef config; for the test-only ``mock`` provider, ``replies`` is the script
+        environment: Override of settings.environment (``mock`` requires "test")
+
+    Returns:
+        A conduit ChatModel ready to use as a context manager.
+
+    Raises:
+        ValueError: If required fields are missing or the provider is unsupported.
+    """
+    if not provider:
+        raise ValueError("provider is required")
+    provider = provider.lower()
+    ensure_provider_allowed(provider, environment)
+    base_url = (base_url or "").strip() or None
+
+    if provider == "mock":
+        return create_scripted_model(model_id, config)
+
+    if provider in ("openai_compatible", "ollama"):
+        url = base_url or ("http://localhost:11434/v1" if provider == "ollama" else None)
+        if not url:
+            raise ValueError("base_url is required for openai_compatible provider")
+        return OpenAICompatibleModel(api_key=api_key, model=model_id, base_url=url)
+
+    if provider == "azure_openai":
+        if not base_url:
+            raise ValueError("base_url (Azure endpoint) is required for azure_openai")
+        if not api_key:
+            raise ValueError("API key must be set for azure_openai")
+        return AzureOpenAIModel(
+            api_key=api_key,
+            model=model_id,
+            azure_endpoint=base_url,
+            api_version=api_version or "2024-02-01",
+        )
+
+    if provider == "openai":
+        if not api_key:
+            raise ValueError("API key must be set for openai")
+        return OpenAIModel(
+            api_key=api_key,
+            model=model_id,
+            base_url=base_url or "https://api.openai.com/v1",
+        )
+
+    if provider == "anthropic":
+        if not api_key:
+            raise ValueError("API key must be set for anthropic")
+        return AnthropicModel(
+            api_key=api_key,
+            model=model_id,
+            base_url=base_url or "https://api.anthropic.com/v1",
+        )
+
+    if provider == "groq":
+        if not api_key:
+            raise ValueError("API key must be set for groq")
+        return GroqModel(
+            api_key=api_key,
+            model=model_id,
+            base_url=base_url or "https://api.groq.com/openai/v1",
+        )
+
+    raise ValueError(f"Unsupported provider: {provider}")
 
 
 # --- pure mapping helpers ---------------------------------------------------------
@@ -139,6 +275,19 @@ def from_conduit_message(message: ConduitMessage) -> ChatMessage:
         tool_call_id=message.tool_call_id,
         tool_calls=calls,
     )
+
+
+def response_message(response: ConduitResponse) -> ChatMessage:
+    """Conduit response -> runtime assistant message."""
+    calls = (
+        [
+            ToolCallRequest(id=tc.id, name=tc.function.name, arguments=tc.function.arguments)
+            for tc in response.tool_calls
+        ]
+        if response.tool_calls
+        else None
+    )
+    return ChatMessage(role="assistant", content=response.extract_content(), tool_calls=calls)
 
 
 def from_conduit_usage(response: ConduitResponse) -> Usage:
@@ -242,17 +391,20 @@ class _MeteredModel:
     inner: ChatModel
     policy: RetryPolicy
     sleep: Sleep
+    log: LlmLogConfig = field(default_factory=LlmLogConfig)
     usages: list[Usage] = field(default_factory=list)
 
     async def chat(
         self, messages: list[ConduitMessage], options: ChatOptions | None = None
     ) -> ConduitResponse:
         attempt = 1
+        log_llm_request(self.log, [from_conduit_message(m) for m in messages])
         while True:
             try:
                 response = await self.inner.chat(messages, options)
             except Exception as e:
                 if not is_retryable(e) or attempt >= self.policy.max_attempts:
+                    log_llm_error(self.log, e)
                     raise
                 delay = backoff_delay(self.policy, attempt, e, random.random())
                 logger.warning(
@@ -265,7 +417,9 @@ class _MeteredModel:
                 await self.sleep(delay)
                 attempt += 1
                 continue
-            self.usages.append(from_conduit_usage(response))
+            usage = from_conduit_usage(response)
+            self.usages.append(usage)
+            log_llm_response(self.log, response_message(response), usage)
             return response
 
 
@@ -313,22 +467,23 @@ class ConduitRuntime:
         self._model_factory = model_factory
         self._retry = retry or RetryPolicy()
         self._default_deadline = default_deadline
-        self._interceptors: list[Interceptor] = (
-            interceptors
-            if interceptors is not None
-            else [
-                LLMMessageLoggingInterceptor(  # type: ignore[list-item]
-                    logger=logging.getLogger("apex.services.chat_service.llm"),
-                    log_level=logging.DEBUG,
-                    content_max_len=500,
-                )
-            ]
-        )
+        self._interceptors: list[Interceptor] = interceptors or []
+        self._scripted: dict[tuple[str, str], ChatModel] = {}
         self._sleep = sleep
+
+    def _model_for(self, spec: ModelSpec) -> ChatModel:
+        """Build the model; ``mock`` scripts are shared per runtime so one script spans
+        the agent loop and nested calls (tools, guardrails) of the same request."""
+        if spec.provider.lower() != "mock":
+            return self._model_factory(spec)
+        key = (spec.model_id, json.dumps(spec.config.get("replies"), sort_keys=True, default=str))
+        if key not in self._scripted:
+            self._scripted[key] = self._model_factory(spec)
+        return self._scripted[key]
 
     @asynccontextmanager
     async def _open(self, spec: ModelSpec) -> AsyncIterator[ChatModel]:
-        model = self._model_factory(spec)
+        model = self._model_for(spec)
         async with AsyncExitStack() as stack:
             if hasattr(model, "__aenter__"):
                 await stack.enter_async_context(model)  # type: ignore[arg-type]

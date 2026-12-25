@@ -16,6 +16,8 @@ from apex.repositories.evaluation_repository import (
     EvaluationScoreRepository,
     SavedConversationRepository,
 )
+from apex.runtime import AgentRuntime, ModelClient
+from apex.runtime.factory import build_runtime
 from apex.storage.conversation_state_store import ConversationStateStore
 
 logger = logging.getLogger(__name__)
@@ -51,7 +53,9 @@ class EvaluationService:
         conversation_state_store: ConversationStateStore | None = None,
         saved_conversation_repo: SavedConversationRepository | None = None,
         webhook_service=None,
+        runtime: AgentRuntime | None = None,
     ):
+        self.runtime = runtime or build_runtime()
         self.run_repo = run_repo
         self.score_repo = score_repo
         self.conversation_state_store = conversation_state_store
@@ -296,14 +300,15 @@ class EvaluationService:
             logger.warning("Evaluation run %s had no scope items", run_id)
             return
         semaphore = asyncio.Semaphore(_JUDGE_CONCURRENCY)
-        judge_model = create_judge_model(config)
+        judge_spec = create_judge_model(config)
 
         async def _judge_one(
+            client: ModelClient,
             item: ScopeItem,
         ) -> tuple[ScopeItem, JudgeResult | None, str | None]:
             async with semaphore:
                 try:
-                    return item, await run_judge(item.turn, config, model=judge_model), None
+                    return item, await run_judge(item.turn, config, client=client), None
                 except Exception as exc:
                     logger.exception(
                         "Judge failed for run %s conversation %s turn %s",
@@ -311,8 +316,8 @@ class EvaluationService:
                     )
                     return item, None, f"{type(exc).__name__}: {exc}"
 
-        async with judge_model:  # type: ignore[attr-defined]
-            outcomes = await asyncio.gather(*(_judge_one(item) for item in scope_items))
+        async with self.runtime.client(judge_spec) as client:
+            outcomes = await asyncio.gather(*(_judge_one(client, item) for item in scope_items))
 
         first_error: str | None = None
         for item, result, err in outcomes:
