@@ -24,6 +24,7 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ## 2026-12-25 — E6-T7B: FastAPI 0.168 / Starlette 1.11 / python-multipart 0.0.37
 **What:** `fastapi` `^0.115` → `>=0.168.4,<1.0` (locked 0.168.4, starlette 0.46.2 → 1.11.2, satisfies >=1.3.1), `python-multipart` `^0.0.9` → `>=0.0.31` (locked 0.0.37). `cryptography` was already a direct dep (`^51.0.1`, from E6-T1). Replaced deprecated Starlette status names `HTTP_413_REQUEST_ENTITY_TOO_LARGE`→`HTTP_413_CONTENT_TOO_LARGE` and `HTTP_422_UNPROCESSABLE_ENTITY`→`HTTP_422_UNPROCESSABLE_CONTENT` (same numeric codes).
 **Why:** close Dependabot alerts; FastAPI 0.115 capped starlette <0.47.
+**Also:** `ChatService` now awaits `webhook_service.fire_event` instead of `asyncio.create_task`; the task shared the request DB session, and newer FastAPI runs the `get_db` commit right after the response, so both hit asyncpg at once ("another operation is in progress"). `fire_event` only enqueues and swallows errors.
 **Rejected:** staying on the newest FastAPI that supports starlette 0.x (leaves starlette alerts open).
 
 ## 2026-12-25 — E6-T7E: portal lockfile refresh (dev/build tools)
