@@ -115,6 +115,21 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-apex
+      # The restore drill (tests/integration/test_backup_restore_drill.py) needs pg_dump/pg_restore
+      # of the server's major version. PG_MAJOR must match the postgres service image tag above.
+      - name: Install PostgreSQL client matching the service (PGDG)
+        env:
+          PG_MAJOR: "16"
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" \
+            | sudo tee /etc/apt/sources.list.d/pgdg.list > /dev/null
+          sudo apt-get update -qq -o Dir::Etc::sourcelist=sources.list.d/pgdg.list -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0
+          sudo apt-get install -y -qq --no-install-recommends "postgresql-client-${PG_MAJOR}"
+          echo "/usr/lib/postgresql/${PG_MAJOR}/bin" >> "$GITHUB_PATH"
+      - run: pg_dump --version
       - run: PGPASSWORD=postgres psql -h localhost -U postgres -d apex_test -c "CREATE EXTENSION IF NOT EXISTS vector"
       - run: poetry run alembic upgrade head
-      - run: poetry run pytest tests/integration -q
+      # -rsp lists skipped (with reason) and passed tests, so a skipped drill is visible.
+      - run: poetry run pytest tests/integration -q -rsp
