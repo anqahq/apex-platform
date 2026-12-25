@@ -1,4 +1,4 @@
-"""Build executable Conduit tools from org-defined HTTP API tool configs."""
+"""Build runtime tool specs from org-defined HTTP API tool configs."""
 
 from __future__ import annotations
 
@@ -12,8 +12,8 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field, create_model
 
 from apex.models.tool import Tool as ToolModel
-from conduit.errors import ToolExecutionError
-from conduit.tools.definition import Tool as ConduitTool
+from apex.runtime import ToolError, ToolSpec
+from apex.runtime.tools import make_tool_spec
 
 logger = logging.getLogger(__name__)
 
@@ -128,7 +128,7 @@ def _truncate_body(text: str, max_chars: int) -> str:
 class ApiToolService:
     """Factory for HTTP tools stored in the database (tool_type='api')."""
 
-    def create_conduit_tool(self, tool_model: ToolModel) -> ConduitTool:
+    def create_tool_spec(self, tool_model: ToolModel) -> ToolSpec:
         cfg = tool_model.config or {}
         validate_api_tool_config(cfg)
 
@@ -162,13 +162,13 @@ class ApiToolService:
                             headers=headers or None,
                         )
                     else:
-                        raise ToolExecutionError(
+                        raise ToolError(
                             f"Unsupported HTTP method: {method}",
                             tool_name=tool_model.name,
                         )
             except httpx.HTTPError as e:
                 logger.warning("API tool %s HTTP error: %s", tool_model.name, e)
-                raise ToolExecutionError(
+                raise ToolError(
                     f"HTTP request failed: {e}",
                     tool_name=tool_model.name,
                 ) from e
@@ -189,7 +189,7 @@ class ApiToolService:
                 "body": body,
             }
 
-        return ConduitTool(
+        return make_tool_spec(
             name=tool_model.name,
             description=tool_model.description,
             parameters=params_model,
