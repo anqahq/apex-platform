@@ -22,6 +22,7 @@ from apex.models.evaluation import (  # noqa: F401
     SavedConversation,
 )
 from apex.models.model_ref import ModelRef  # noqa: F401
+from apex.models.job import Job  # noqa: F401
 from apex.core.config import settings
 
 # this is the Alembic Config object, which provides

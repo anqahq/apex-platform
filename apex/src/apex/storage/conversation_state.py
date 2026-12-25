@@ -1,4 +1,4 @@
-"""Conversation state (messages + metadata) for Redis-backed session chat."""
+"""Conversation state (messages + metadata) for session chat."""
 
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ class ConversationState:
     metadata: ConversationStateMetadata
 
     def to_dict(self) -> dict[str, Any]:
-        """Serialize for Redis (JSON)."""
+        """Serialize to a JSON-compatible dict."""
         return {
             "messages": self.messages,
             "metadata": asdict(self.metadata),
@@ -38,7 +38,7 @@ class ConversationState:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> ConversationState:
-        """Deserialize from Redis."""
+        """Deserialize from a dict."""
         meta = data.get("metadata") or {}
         # Support old keys written with "user_id" before the principal rename.
         principal = str(meta.get("principal") or meta.get("user_id", ""))
@@ -56,10 +56,10 @@ class ConversationState:
 
 
 def state_key(principal: str, conversation_id: UUID) -> str:
-    """Redis key for one conversation state."""
+    """Key for one conversation state."""
     return f"apex:{principal}:conversation:{conversation_id}"
 
 
 def principal_pattern(principal: str) -> str:
-    """Redis SCAN pattern for all conversation keys of a principal."""
+    """Key prefix pattern for all conversation keys of a principal."""
     return f"apex:{principal}:*"

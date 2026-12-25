@@ -81,12 +81,13 @@ class Settings(BaseSettings):
     # Prepended to search queries (used by retrieval)
     embedding_query_prefix: str = ""
 
-    # Conversation state backend: "memory" (in-process dict, no deps) or "redis" (persistent, requires Redis)
-    conversation_state_backend: str = "memory"
+    # Conversation state backend: "postgres" (durable, default) or "memory" (in-process dict; tests and local dev)
+    conversation_state_backend: str = "postgres"
 
-    # Redis (only used when conversation_state_backend = "redis")
+    # Redis (rate limits, login lockout, refresh tokens, quota counters)
     redis_url: str = "redis://localhost:6379/0"
     conversation_state_ttl_seconds: int = 86400  # 1 day
+    jobs_retention_days: int = 14  # succeeded/dead jobs older than this are purged
 
     # Public runtime plane — rate limit applied per (agent_id, token_id)
     public_chat_rate_limit_per_min: int = 20

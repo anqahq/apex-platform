@@ -29,6 +29,7 @@ from apex.core.security import (
     sign_webhook_payload,
 )
 from apex.repositories.webhook_repository import WebhookDeliveryRepository, WebhookRepository
+from apex.jobs.enqueue import webhook_delivery_enqueuer
 from apex.services.webhook_service import WebhookService
 
 logger = logging.getLogger(__name__)
@@ -37,11 +38,10 @@ router = APIRouter(prefix="/webhooks", tags=["webhooks"])
 
 
 def _get_webhook_service(request: Request, db: AsyncSession = Depends(get_db)) -> WebhookService:
-    redis = getattr(request.app.state, "redis", None)
     return WebhookService(
         webhook_repo=WebhookRepository(db),
         delivery_repo=WebhookDeliveryRepository(db),
-        redis=redis,
+        enqueue=webhook_delivery_enqueuer(db),
     )
 
 

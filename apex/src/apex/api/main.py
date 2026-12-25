@@ -46,6 +46,19 @@ logger = logging.getLogger("uvicorn.error")
 access_logger = logging.getLogger("uvicorn.access")
 
 
+async def connect_redis(url: str) -> Redis | None:
+    """Create the Redis client; ``None`` (features degrade) when Redis is unreachable."""
+    try:
+        client = Redis.from_url(url, encoding="utf-8", decode_responses=True)
+        await client.ping()
+    except Exception as e:
+        print(f"⚠ Redis connection failed, Redis-backed features disabled: {e}", flush=True)
+        logger.error("Redis connection failed: %s", e, exc_info=True)
+        return None
+    print("✓ Redis connected", flush=True)
+    return client
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Lifespan context manager for startup and shutdown events."""
@@ -100,33 +113,19 @@ async def lifespan(app: FastAPI):
         app.state.embedding_service = None
         app.state.vector_store = None
 
-    # Conversation state store (memory or redis, per CONVERSATION_STATE_BACKEND)
-    from apex.storage.conversation_state_store import ConversationStateStore, MemoryConversationStateStore
+    # Redis backs rate limiting, login lockout, refresh tokens, quotas and /health
+    app.state.redis = await connect_redis(settings.redis_url)
 
-    if settings.conversation_state_backend == "redis":
-        try:
-            redis_client = Redis.from_url(
-                settings.redis_url,
-                encoding="utf-8",
-                decode_responses=True,
-            )
-            app.state.redis = redis_client
-            app.state.conversation_state_store = ConversationStateStore(
-                redis=redis_client,
-                ttl_seconds=settings.conversation_state_ttl_seconds,
-            )
-            print("✓ Redis connected for conversation state", flush=True)
-            logger.info("Redis connected for conversation state")
-        except Exception as e:
-            print(f"⚠ Redis connection failed, falling back to memory store: {e}", flush=True)
-            logger.error("Redis connection failed: %s", e, exc_info=True)
-            app.state.redis = None
-            app.state.conversation_state_store = MemoryConversationStateStore()
-    else:
-        app.state.redis = None
-        app.state.conversation_state_store = MemoryConversationStateStore()
-        print("✓ Using in-memory conversation state store", flush=True)
-        logger.info("Using in-memory conversation state store")
+    # Conversation state store (postgres or memory, per CONVERSATION_STATE_BACKEND)
+    from apex.core.database import AsyncSessionLocal
+    from apex.storage.conversation_state_store import build_conversation_state_store
+
+    app.state.conversation_state_store = build_conversation_state_store(
+        settings.conversation_state_backend,
+        AsyncSessionLocal,
+        settings.conversation_state_ttl_seconds,
+    )
+    print(f"✓ Conversation state backend: {settings.conversation_state_backend}", flush=True)
 
     # Guardrail provider registry
     from apex.guardrails.registry import ProviderRegistry

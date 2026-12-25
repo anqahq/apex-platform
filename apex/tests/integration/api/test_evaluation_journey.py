@@ -22,13 +22,12 @@ JUDGE_REPLY = json.dumps({"scores": JUDGE_SCORES, "comment": "ok"})
 
 @pytest_asyncio.fixture
 async def redis(monkeypatch):
-    """In-memory Redis on the app (conversation state + run enqueue); no server needed."""
+    """In-memory Redis and conversation state store on the app; no server needed."""
     from apex.api.main import app
-    from apex.core.config import settings
-    from apex.storage.conversation_state_store import ConversationStateStore
+    from apex.storage.conversation_state_store import MemoryConversationStateStore
 
     client = fakeredis.FakeRedis(decode_responses=True)
-    store = ConversationStateStore(client, ttl_seconds=settings.conversation_state_ttl_seconds)
+    store = MemoryConversationStateStore()
     monkeypatch.setattr(app.state, "redis", client, raising=False)
     monkeypatch.setattr(app.state, "conversation_state_store", store, raising=False)
     yield client
@@ -84,8 +83,14 @@ async def _saved_conversation(client: AsyncClient, org: OrgWithAgent) -> str:
 
 @pytest.mark.asyncio
 async def test_evaluation_journey(client: AsyncClient, redis):
-    from apex.queue import EVAL_QUEUE_KEY
-    from apex.worker import process_evaluation_job
+    from sqlalchemy import select
+
+    from apex.core.config import settings
+    from apex.core.database import AsyncSessionLocal
+    from apex.jobs.context import JobContext
+    from apex.jobs.handlers import build_default_handlers
+    from apex.models.job import Job
+    from apex.runtime.factory import build_runtime
 
     org = await create_org_with_agent(client)
     config_id = await _judge_config(client, org)
@@ -108,9 +113,21 @@ async def test_evaluation_journey(client: AsyncClient, redis):
     pending = await client.get(f"/api/v1/evaluation/runs/{run_id}", headers=org.headers)
     assert pending.json()["status"] == "pending"
     assert pending.json()["score_count"] == 0
-    assert await redis.lrange(EVAL_QUEUE_KEY, 0, -1) == [run_id]
 
-    await process_evaluation_job(uuid.UUID(run_id), redis)
+    async with AsyncSessionLocal() as session:
+        job = (
+            await session.execute(
+                select(Job).where(Job.type == "evaluation_run", Job.payload["run_id"].astext == run_id)
+            )
+        ).scalar_one()
+        assert job.status == "queued"
+        payload = dict(job.payload)
+
+    async def _extend_lease() -> None:
+        return None
+
+    ctx = JobContext(AsyncSessionLocal, settings, 1, build_runtime, _extend_lease)
+    await build_default_handlers(redis)["evaluation_run"](payload, ctx)
 
     done = await client.get(f"/api/v1/evaluation/runs/{run_id}", headers=org.headers)
     assert done.json()["status"] == "completed", done.text

@@ -168,4 +168,4 @@ Serving `widget.js` from the portal is sufficient for self-hosted installs. When
 
 In a managed SaaS deployment the public runtime would typically sit behind an API gateway (AWS API Gateway, Kong, Apigee) that handles TLS termination, WAF rules, and DDoS protection. The Apex-level rate limit (`check_public_token_rate_limit`) is an inner defense; do not rely on it as the only layer in production.
 
-The `CONVERSATION_STATE_TTL_SECONDS` env var (default 86400 s / 1 day) controls how long an external session's conversation history survives in Redis. Tune this per product SLA.
+The `CONVERSATION_STATE_TTL_SECONDS` env var (default 86400 s / 1 day) controls how long an external session's conversation history survives in Postgres (rows older than the TTL count as missing; an hourly job deletes them). Tune this per product SLA.

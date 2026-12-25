@@ -16,22 +16,13 @@ from apex.api.v1.schemas.chat import (
     ConversationStateResponse,
 )
 from apex.core.database import get_db
-from apex.repositories.agent_repository import AgentRepository
-from apex.repositories.chat_event_repository import ChatEventRepository
-from apex.repositories.tool_repository import AgentToolRepository, ToolRepository
 from apex.runtime import AgentRuntime
 from apex.runtime.factory import get_agent_runtime
 from apex.services.chat_service import ChatService
+from apex.services.chat_wiring import build_chat_service
 from apex.services.guardrail_service import GuardrailService
-from apex.services.pii_detector import PiiDetector
-from apex.services.rag_tool_service import RAGToolService
-from apex.repositories.audit_log_repository import AuditLogRepository
 from apex.storage.conversation_state_store import ConversationStateStore
 from apex.repositories.connection_repository import ConnectionRepository
-from apex.repositories.org_quota_repository import OrgQuotaRepository
-from apex.repositories.webhook_repository import WebhookDeliveryRepository, WebhookRepository
-from apex.services.quota_service import QuotaService
-from apex.services.webhook_service import WebhookService
 from apex.core.exceptions import QuotaExceeded
 
 logger = logging.getLogger(__name__)
@@ -53,13 +44,6 @@ def get_chat_service(
     embedding_service = get_embedding_service(request)
     conversation_state_store = get_conversation_state_store(request)
 
-    rag_tool_service = RAGToolService(
-        tool_repository=ToolRepository(db),
-        vector_retriever=vector_store,
-        embedding_service=embedding_service,
-        client=None,
-    )
-
     guardrail_service: GuardrailService | None = None
     registry = getattr(request.app.state, "guardrail_registry", None)
     if registry is not None:
@@ -68,35 +52,14 @@ def get_chat_service(
             connection_repo=ConnectionRepository(db),
         )
 
-    redis = getattr(request.app.state, "redis", None)
-
-    webhook_service = WebhookService(
-        webhook_repo=WebhookRepository(db),
-        delivery_repo=WebhookDeliveryRepository(db),
-        redis=redis,
-    )
-
-    quota_service: QuotaService | None = None
-    if redis is not None:
-        quota_service = QuotaService(
-            repo=OrgQuotaRepository(db),
-            redis=redis,
-            webhook_service=webhook_service,
-        )
-
-    return ChatService(
-        agent_repo=AgentRepository(db),
-        tool_repo=ToolRepository(db),
-        agent_tool_repo=AgentToolRepository(db),
-        rag_tool_service=rag_tool_service,
-        conversation_state_store=conversation_state_store,
-        chat_event_repo=ChatEventRepository(db),
-        guardrail_service=guardrail_service,
-        pii_detector=PiiDetector(),
-        audit_log_repo=AuditLogRepository(db),
-        webhook_service=webhook_service,
-        quota_service=quota_service,
+    return build_chat_service(
+        db,
+        vector_store=vector_store,
+        embedding_service=embedding_service,
         runtime=runtime,
+        conversation_state_store=conversation_state_store,
+        guardrail_service=guardrail_service,
+        redis=getattr(request.app.state, "redis", None),
     )
 
 

@@ -1,4 +1,4 @@
-# Apex + portal + Redis + eval worker; you supply PostgreSQL (pgvector) via DATABASE_URL.
+# Apex + portal + Redis + job worker; you supply PostgreSQL (pgvector) via DATABASE_URL.
 #
 # Prerequisites on your database:
 #   CREATE EXTENSION IF NOT EXISTS vector;
@@ -53,7 +53,7 @@ services:
       EMBEDDING_BATCH_SIZE: ${EMBEDDING_BATCH_SIZE:-32}
       VECTOR_STORE_TYPE: ${VECTOR_STORE_TYPE:-pgvector}
       EMBEDDING_DIMENSION: ${EMBEDDING_DIMENSION:-384}
-      CONVERSATION_STATE_BACKEND: ${CONVERSATION_STATE_BACKEND:-redis}
+      CONVERSATION_STATE_BACKEND: ${CONVERSATION_STATE_BACKEND:-postgres}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
       CONVERSATION_STATE_TTL_SECONDS: ${CONVERSATION_STATE_TTL_SECONDS:-86400}
     ports:
@@ -107,11 +107,11 @@ services:
       retries: 3
       start_period: 40s
 
-  apex-eval-worker:
+  apex-worker:
     build:
       context: .
       dockerfile: apex/Dockerfile
-    container_name: apex_eval_worker_external_db
+    container_name: apex_worker_external_db
     environment:
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
@@ -121,9 +121,15 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       GROQ_API_KEY: ${GROQ_API_KEY:-}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-all-MiniLM-L6-v2}
+      EMBEDDING_BATCH_SIZE: ${EMBEDDING_BATCH_SIZE:-32}
+      SECRET_KEY: ${SECRET_KEY:-your-secret-key-change-in-production}
+      HF_TOKEN: ${HF_TOKEN:-}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
+      apex:
+        condition: service_healthy
       redis:
         condition: service_healthy
     volumes:
@@ -133,7 +139,14 @@ services:
     networks:
       - apex_network
     restart: unless-stopped
-    command: sh -c "export PYTHONPATH=/app/src:$$PYTHONPATH && python -m apex.worker"
+    stop_grace_period: 60s
+    command: sh -c "export PYTHONPATH=/app/src:$$PYTHONPATH && exec python -m apex.worker"
+    healthcheck:
+      test: ["CMD-SHELL", "PYTHONPATH=/app/src python -c \"from apex.jobs.worker import heartbeat_age; raise SystemExit(0 if heartbeat_age() < 60 else 1)\""]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
 
 networks:
   apex_network:
