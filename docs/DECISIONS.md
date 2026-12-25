@@ -21,6 +21,29 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
+## 2026-12-25 — E4-T4: hybrid search (full-text + vector, RRF)
+
+**What:** Migration `a7c1e4f2b9d3` adds `vector_embeddings.content_tsv`
+(`GENERATED ALWAYS AS (to_tsvector('english', content)) STORED`) with a GIN index.
+`PgVectorStore.hybrid_search_with_score` runs a `websearch_to_tsquery` query and the cosine query
+(same JSONB `metadata @>` scope, OR-ed per KB for multi-KB), and merges them with the pure
+`apex.rag.reciprocal_rank_fusion` (k=60). `SEARCH_MODE=vector|hybrid` (default `vector`) is read by
+`ApexVectorStore`; the memory store keeps vector-only search and logs once when hybrid is requested.
+The retrieval harness takes `--search-mode`.
+
+**Why:** exact terms (product codes, names) are weak spots of embeddings; full-text catches them
+with no extra service. Default stays `vector` until the harness has been run with the real model
+(operator decision); hybrid-vs-vector numbers in BASELINE.md are TBD.
+
+**Caveats:** adding a stored generated column rewrites `vector_embeddings` under a lock — plan a
+window on large installs. `english` vs `simple` config is untested against the harness.
+
+**Alternatives rejected:** a tsvector on `documents` (includes processing/failed rows, not what is
+searched); an org parameter (the vector table has no org column; org scoping stays in the API
+layer); SQL-side RRF (the pure Python function is unit-testable).
+
+
+
 ## 2026-12-25 · Labeled retrieval eval set and recall@k harness (E4-T1)
 
 **What:** New package `apex.evals.retrieval` (`python -m apex.evals.retrieval [--store memory|pgvector] [--embedding configured|fake] [--write-baseline]`): 12-document synthetic corpus (36 chunks, exact codes/names plus paraphrases), 51 questions labelled by stable chunk keys `source#chunk_index`, recall@1, recall@5 and MRR printed as JSON with embedding model, provider, store and `search_mode`. `--write-baseline` refuses `--embedding fake`. The pgvector run is a `retrieval_eval` pytest marker (`tests/integration/evals`), excluded from the default run via `addopts`. `BASELINE.md` holds the real all-MiniLM-L6-v2 numbers on the memory store. No defaults changed.
@@ -922,24 +945,3 @@ pattern) is simpler and correct. `min_judge_score` is therefore a post-fetch fil
 - *New `ExportJob` ORM model* — no state to persist; export is fire-and-forget per request.
 - *Separate `/fine-tuning/export` prefix* — `POST /evaluation/export` is the natural home since
   the data comes entirely from the evaluation pipeline; avoids a detached route namespace.
-
-## 2026-12-25 — E4-T4: hybrid search (full-text + vector, RRF)
-
-**What:** Migration `a7c1e4f2b9d3` adds `vector_embeddings.content_tsv`
-(`GENERATED ALWAYS AS (to_tsvector('english', content)) STORED`) with a GIN index.
-`PgVectorStore.hybrid_search_with_score` runs a `websearch_to_tsquery` query and the cosine query
-(same JSONB `metadata @>` scope, OR-ed per KB for multi-KB), and merges them with the pure
-`apex.rag.reciprocal_rank_fusion` (k=60). `SEARCH_MODE=vector|hybrid` (default `vector`) is read by
-`ApexVectorStore`; the memory store keeps vector-only search and logs once when hybrid is requested.
-The retrieval harness takes `--search-mode`.
-
-**Why:** exact terms (product codes, names) are weak spots of embeddings; full-text catches them
-with no extra service. Default stays `vector` until the harness has been run with the real model
-(operator decision); hybrid-vs-vector numbers in BASELINE.md are TBD.
-
-**Caveats:** adding a stored generated column rewrites `vector_embeddings` under a lock — plan a
-window on large installs. `english` vs `simple` config is untested against the harness.
-
-**Alternatives rejected:** a tsvector on `documents` (includes processing/failed rows, not what is
-searched); an org parameter (the vector table has no org column; org scoping stays in the API
-layer); SQL-side RRF (the pure Python function is unit-testable).
