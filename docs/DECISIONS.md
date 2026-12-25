@@ -21,6 +21,30 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
+## 2026-12-25 — Conversation state moves to Postgres; the Redis client is created unconditionally (E5-T4)
+
+**What:** New `conversation_states` table (unique `(principal, conversation_id)`, indexes on `last_activity_at` and
+`agent_id`, FK to `agents` with cascade) and `PostgresConversationStateStore`, which keeps the
+`get/set/delete/delete_all_for_principal` interface and opens its own short transactions from the session
+factory (the store lives for the whole app, not per request). Rows older than `conversation_state_ttl_seconds`
+count as missing and every write resets the clock (sliding, as Redis TTL did); the hourly
+`conversation_state_cleanup` periodic job deletes them. `CONVERSATION_STATE_BACKEND` defaults to `postgres`
+(config, both compose files, `.env.example`); `memory` stays for tests and local dev. The Redis store and
+the Redis SCAN purge are removed; retention now runs a SQL delete of `conversation_states` joined to the
+policy org's agents (the Redis purge had no org namespace and deleted other orgs' state). The API lifespan
+creates `app.state.redis` unconditionally (`None` if Redis is unreachable), since rate limits, login lockout,
+refresh tokens, quotas and `/health` need it. `process_evaluation_job` and the retention handler/`run_once`
+lost their `redis` argument; the evaluation routes read `app.state.conversation_state_store`. Existing Redis
+conversation state is dropped (no real users).
+
+**Why:** Redis was a single point of loss for chat history (restart = lost conversations) and only existed to
+host this state; Postgres is already the durable store and the jobs table gives us periodic cleanup.
+
+**Alternatives rejected:**
+- *Keep Redis as an option:* two backends to test for no user; the operator chose removal.
+- *Per-request store/session:* the store is created once at startup, so it owns its transactions instead.
+- *Copy existing Redis state over:* no real users or tenants.
+
 ## 2026-12-25 — Schedules and retention run as periodic jobs in the one worker (E5-T3B)
 
 **What:** `schedule_tick` (30 s) and `retention_purge` (daily, dedupe key `periodic:retention_purge:<UTC date>`)

@@ -110,11 +110,10 @@ async def test_schedule_tick_fires_all_due_despite_failure():
 @pytest.mark.asyncio
 async def test_retention_handler_runs_once():
     session = MagicMock()
-    redis = object()
     ctx = JobContext(_factory(session), None, 1, MagicMock(), AsyncMock())
     with patch.object(handlers.retention_worker, "run_once", AsyncMock()) as run_once:
-        await handlers.make_retention_handler(redis)({}, ctx)
-    run_once.assert_awaited_once_with(session, redis)
+        await handlers.make_retention_handler()({}, ctx)
+    run_once.assert_awaited_once_with(session)
 
 
 def test_default_handlers_cover_periodic_table():

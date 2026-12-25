@@ -44,7 +44,6 @@ from apex.api.v1.schemas.evaluation import (
     WeakSpotItem,
     WeakSpotResponse,
 )
-from apex.core.config import settings
 from apex.core.database import get_db
 from apex.ml.evaluation.judge import DEFAULT_JUDGE_PROMPT_TEMPLATE
 from apex.jobs.enqueue import enqueue_evaluation_run
@@ -60,7 +59,6 @@ from apex.runtime import AgentRuntime
 from apex.runtime.factory import get_agent_runtime
 from apex.services.evaluation_service import EvaluationService
 from apex.services.weak_spot_service import WeakSpotService
-from apex.storage.conversation_state_store import ConversationStateStore
 
 def get_weak_spot_service(
     request: Request,
@@ -322,21 +320,17 @@ async def persist_conversation(
     user_data: dict = Depends(get_current_principal),
 ):
     """
-    Save a conversation for evaluation. The conversation must exist in Redis for the
+    Save a conversation for evaluation. The conversation must exist in conversation state for the
     current user (e.g. from Test Agent). user_id and organization_id are taken from auth.
     """
     organization_id = UUID(user_data["org_id"])
     user_id = UUID(user_data["sub"])
-    redis = getattr(request.app.state, "redis", None)
-    if not redis:
+    store = getattr(request.app.state, "conversation_state_store", None)
+    if store is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Redis unavailable; cannot verify conversation",
+            detail="Conversation state unavailable; cannot verify conversation",
         )
-    store = ConversationStateStore(
-        redis,
-        ttl_seconds=settings.conversation_state_ttl_seconds,
-    )
     state = await store.get(str(user_id), body.conversation_id)
     if not state:
         raise HTTPException(

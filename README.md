@@ -40,7 +40,7 @@ Full deployment guide: [docs/deployment.md](docs/deployment.md)
 - **Agents** — CRUD; attach knowledge bases, tools, and a model
 - **Knowledge & RAG** — Upload documents; pgvector embeddings; semantic search
 - **Tools** — Function, API, and RAG tools; attach to agents
-- **Chat** — REST API + portal UI; conversation state in Redis
+- **Chat** — REST API + portal UI; conversation state in Postgres
 - **Consumer experience** — Invite end users; role-based redirect to `/chat`
 - **Web chat widget** — Embeddable `<script>` tag that adds a chat bubble to any page; Shadow DOM isolated; per-agent origin-bound tokens; theme + position configurable
 - **Evaluation** — LLM judge configs; single / batch / conversation runs; async job worker
@@ -85,7 +85,7 @@ docs/       Architecture, deployment, API docs, decision log, roadmap
 
 - **Backend**: FastAPI + SQLAlchemy 2.0 async + asyncpg + Alembic + Poetry
 - **Database**: PostgreSQL + pgvector (all-MiniLM-L6-v2, 384-dim)
-- **Cache / Queue**: Redis (conversation TTL=1d, eval job queue)
+- **Cache / Queue**: Redis (rate limits, lockout, refresh tokens, quota counters); conversation state in Postgres (TTL=1d)
 - **Auth**: JWT (python-jose, passlib/bcrypt)
 - **Frontend**: Next.js 14 App Router + TypeScript + TanStack Query + Zustand + shadcn/ui
 

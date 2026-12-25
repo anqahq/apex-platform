@@ -20,7 +20,8 @@ Service                  apex/src/apex/services/
     │       LangGraph + langchain-core chat models; OpenAI / Anthropic / Groq /
     │       Azure OpenAI / OpenAI-compatible / Ollama; retry, timeout, usage summing
     │
-    └──► Redis            conversation state (TTL=1d), eval job queue
+    └──► Redis            rate limits, login lockout, refresh tokens, quota counters
+    (conversation state: Postgres `conversation_states`, TTL=1d via hourly cleanup job)
 ```
 
 **Rules that must not be broken:**

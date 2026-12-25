@@ -27,14 +27,13 @@ from apex.repositories.evaluation_repository import (
 from apex.runtime.contract import AgentRuntime
 from apex.runtime.factory import build_runtime
 from apex.services.evaluation_service import EvaluationService
-from apex.storage.conversation_state_store import ConversationStateStore
+from apex.storage.conversation_state_store import build_conversation_state_store
 from apex.utils.logging import setup_logging
 
 logger = logging.getLogger(__name__)
 
 async def process_evaluation_job(
     run_id: UUID,
-    redis: Redis,
     session_factory: Callable[[], AsyncSession] = AsyncSessionLocal,
     runtime_factory: Callable[[], AgentRuntime] = build_runtime,
 ) -> None:
@@ -44,9 +43,10 @@ async def process_evaluation_job(
             run_repo = EvaluationRunRepository(session)
             score_repo = EvaluationScoreRepository(session)
             saved_conv_repo = SavedConversationRepository(session)
-            store = ConversationStateStore(
-                redis,
-                ttl_seconds=settings.conversation_state_ttl_seconds,
+            store = build_conversation_state_store(
+                settings.conversation_state_backend,
+                session_factory,  # type: ignore[arg-type]
+                settings.conversation_state_ttl_seconds,
             )
             svc = EvaluationService(
                 run_repo=run_repo,
