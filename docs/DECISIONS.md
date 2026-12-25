@@ -21,6 +21,11 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
+## 2026-12-25 — E6-T4: thin evaluation routes (whole module)
+**What:** `routes/evaluation.py` (1031 → ~400 lines) no longer imports repositories or holds logic. New `services/evaluation_catalog_service.py` (`EvaluationCatalogService`: judge configs, saved conversations, test suites, run/score reads, judge-snapshot resolution, pure `aggregate_trends`/`overall_scores`), `api/v1/evaluation_providers.py` (`CatalogDep`, `EvaluationServiceDep`, `OwnedRun`, `OrgId`, `RequiredStore`, `WeakSpotServiceDep`), ORM→response functions in `api/v1/mappers.py`. Old 404/400 `HTTPException`s became `NotFoundError`/`ValidationError` with identical status and message; the 503 (no conversation store) stays an `HTTPException`. `enqueue_evaluation_run` calls and the `AgentRuntime` dependency are unchanged (the runtime now comes in via `get_evaluation_service`).
+**Why:** same E1 pattern; handlers become validate/delegate/map.
+**Alternatives rejected:** growing `EvaluationService` (the worker builds it with run execution deps only); moving enqueue into the service (E5-T3 replaces it).
+
 ## 2026-12-25 — E6-T7G: zod 3 → 4.6, @hookform/resolvers 3 → 5.9 (portal)
 **What:** `zod` `^3.22.4` → `^4.6.7`, `@hookform/resolvers` `^3.3.4` → `^5.9.2`. `z.ZodIssueCode.custom` (deprecated) → `"custom"` in connections page. Zod 4 changed default messages for `.min()/.max()` on numbers, so the displayed ones (max_iterations, temperature, max_tokens in agent new/edit) now pass the old zod 3 wording explicitly.
 **Why:** close Dependabot alerts; keep user-visible validation text unchanged.

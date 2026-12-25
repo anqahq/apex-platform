@@ -1,9 +1,26 @@
 """ORM model -> response schema mappers."""
 
 from datetime import datetime
+from uuid import UUID
 
+from apex.api.v1.schemas.evaluation import (
+    JudgeConfigResponse,
+    RunDetailResponse,
+    RunListItem,
+    SavedConversationResponse,
+    ScoreResponse,
+    SuiteRunListItem,
+    TestSuiteResponse,
+)
 from apex.api.v1.schemas.knowledge import DocumentResponse, KnowledgeBaseResponse
 from apex.api.v1.schemas.tools import ToolResponse
+from apex.models.evaluation import (
+    EvaluationJudgeConfig,
+    EvaluationRun,
+    EvaluationScore,
+    SavedConversation,
+    TestSuite,
+)
 from apex.models.knowledge import Document as DocumentRow
 from apex.models.knowledge import KnowledgeBase
 from apex.models.tool import Tool
@@ -53,4 +70,118 @@ def tool_to_response(tool: Tool) -> ToolResponse:
         organization_id=tool.organization_id,
         created_at=_iso(tool.created_at),
         updated_at=_iso(tool.updated_at),
+    )
+
+
+def judge_config_to_response(c: EvaluationJudgeConfig) -> JudgeConfigResponse:
+    return JudgeConfigResponse(
+        id=c.id,
+        name=c.name,
+        prompt_template=c.prompt_template,
+        rubric=c.rubric,
+        model_ref_id=c.model_ref_id,
+        organization_id=c.organization_id,
+        created_at=_iso(c.created_at),
+        updated_at=_iso(c.updated_at),
+    )
+
+
+def saved_conversation_to_response(s: SavedConversation) -> SavedConversationResponse:
+    return SavedConversationResponse(
+        id=s.id,
+        organization_id=s.organization_id,
+        conversation_id=s.conversation_id,
+        user_id=s.user_id,
+        label=s.label,
+        agent_id=s.agent_id,
+        created_at=_iso(s.created_at),
+        updated_at=_iso(s.updated_at),
+    )
+
+
+def saved_conversation_to_detail(s: SavedConversation) -> SavedConversationResponse:
+    return saved_conversation_to_list_item(s).model_copy(update={"messages": s.messages})
+
+
+def saved_conversation_to_list_item(s: SavedConversation) -> SavedConversationResponse:
+    return SavedConversationResponse(
+        id=s.id,
+        organization_id=s.organization_id,
+        conversation_id=s.conversation_id,
+        user_id=s.user_id,
+        label=s.label,
+        agent_id=s.agent_id,
+        message_count=len(s.messages) if s.messages else 0,
+        created_at=_iso(s.created_at),
+        updated_at=_iso(s.updated_at),
+    )
+
+
+def run_to_detail(run: EvaluationRun, score_count: int) -> RunDetailResponse:
+    return RunDetailResponse(
+        id=run.id,
+        name=run.name,
+        scope_type=run.scope_type,
+        status=run.status,
+        score_count=score_count,
+        error_message=run.error_message,
+        organization_id=run.organization_id,
+        agent_id=run.agent_id,
+        judge_config_id=run.judge_config_id,
+        created_at=_iso(run.created_at),
+        updated_at=_iso(run.updated_at),
+    )
+
+
+def run_to_list_item(run: EvaluationRun, score_count: int) -> RunListItem:
+    return RunListItem(
+        id=run.id,
+        name=run.name,
+        scope_type=run.scope_type,
+        status=run.status,
+        score_count=score_count,
+        error_message=run.error_message,
+        created_at=_iso(run.created_at),
+        updated_at=_iso(run.updated_at),
+    )
+
+
+def run_to_suite_item(run: EvaluationRun, score_count: int) -> SuiteRunListItem:
+    return SuiteRunListItem(
+        id=run.id,
+        name=run.name,
+        status=run.status,
+        score_count=score_count,
+        error_message=run.error_message,
+        created_at=_iso(run.created_at),
+    )
+
+
+def score_to_response(s: EvaluationScore) -> ScoreResponse:
+    return ScoreResponse(
+        id=s.id,
+        run_id=s.run_id,
+        conversation_id=s.conversation_id,
+        turn_index=s.turn_index,
+        scores=s.scores,
+        raw_judge_output=s.raw_judge_output,
+        human_score=s.human_score,
+        human_comment=s.human_comment,
+        human_reviewed_at=_iso(s.human_reviewed_at) if s.human_reviewed_at else None,
+        saved_conversation_id=s.saved_conversation_id,
+        created_at=_iso(s.created_at),
+    )
+
+
+def suite_to_response(suite: TestSuite) -> TestSuiteResponse:
+    return TestSuiteResponse(
+        id=suite.id,
+        name=suite.name,
+        organization_id=suite.organization_id,
+        agent_id=suite.agent_id,
+        saved_conversation_ids=[
+            UUID(s) if isinstance(s, str) else s for s in (suite.saved_conversation_ids or [])
+        ],
+        created_at=_iso(suite.created_at),
+        updated_at=_iso(suite.updated_at),
     )
