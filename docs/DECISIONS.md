@@ -21,6 +21,12 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
+## 2026-12-25 · OpenTelemetry tracing for API, DB and httpx, off by default (E8-T1)
+**Commit:** pending
+**What:** `apex/core/telemetry.py` (`build_tracer_provider`, `setup_telemetry`, `shutdown_telemetry`), settings `OTEL_EXPORTER_OTLP_ENDPOINT` / `OTEL_SERVICE_NAME` / `OTEL_SAMPLE_RATIO`, FastAPI + SQLAlchemy + httpx instrumentation; `/health*` and `/ready` excluded; SQL statements but no bound parameters, bodies or headers.
+**Why:** latency visibility per request across DB and outgoing HTTP with a self-hosted collector. With no endpoint nothing is installed, so no data leaves the host unless opted in. The provider is passed to each instrumentor instead of set globally, so tests and the app never share hidden state. Installed at import time in `main.py` because Starlette forbids adding middleware inside lifespan.
+**Alternatives rejected:** `opentelemetry-instrument` auto-instrumentation wrapper (enables everything, global, harder to guarantee off-by-default); SQLCommenter (would leak trace context into SQL text).
+
 ## 2026-12-25 · Backup/restore scripts and restore drill (E8-T4)
 **Commit:** pending
 **What:** `scripts/backup.sh` / `scripts/restore.sh` (pg_dump custom format, retention, `--yes` guard, `pg_restore --list` check), bundled-stack or `BACKUP_DATABASE_URL` mode, documented drill in `docs/deployment.md`, fake-binary unit tests.

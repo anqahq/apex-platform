@@ -63,3 +63,40 @@ async def test_chat_with_kb_tool_works_under_fakes(client: AsyncClient, kb_with_
     )
     assert resp.status_code == 200, resp.text
     assert resp.json()["content"] == "Hello from the mock model."
+
+
+@pytest.mark.asyncio
+async def test_chat_request_is_traced_with_server_and_db_spans(
+    client: AsyncClient, org_with_agent: OrgWithAgent
+):
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+    from opentelemetry.trace import SpanKind
+    from types import SimpleNamespace
+
+    from apex.api.main import app
+    from apex.core.database import engine
+    from apex.core.telemetry import setup_telemetry, shutdown_telemetry
+
+    exporter = InMemorySpanExporter()
+    config = SimpleNamespace(
+        otel_exporter_otlp_endpoint="http://collector.invalid:4318",
+        otel_service_name="apex-test",
+        otel_sample_ratio=1.0,
+    )
+    setup_telemetry(app, engine, config, exporter)
+    try:
+        resp = await client.post(
+            f"/api/v1/agents/{org_with_agent.agent_id}/chat",
+            headers=org_with_agent.headers,
+            json={"message": "hi"},
+        )
+    finally:
+        shutdown_telemetry(app, engine)
+    assert resp.status_code == 200, resp.text
+
+    spans = exporter.get_finished_spans()
+    server = [s for s in spans if s.kind == SpanKind.SERVER and "/chat" in s.name]
+    assert server, [s.name for s in spans]
+    trace_id = server[0].context.trace_id
+    db = [s for s in spans if s.attributes.get("db.system") == "postgresql"]
+    assert any(s.context.trace_id == trace_id for s in db)
