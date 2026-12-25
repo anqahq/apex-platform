@@ -12,9 +12,10 @@ import json
 import logging
 import operator
 import random
+import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Annotated, Any, TypedDict
 
 import anthropic
@@ -29,6 +30,7 @@ from langchain_core.messages import (
     ToolMessage,
 )
 from langgraph.graph import END, START, StateGraph
+from opentelemetry.trace import Tracer
 
 from apex.runtime.contract import (
     ChatMessage,
@@ -58,6 +60,18 @@ from apex.interceptors.llm_logging import (
 )
 from apex.runtime.guard import validate_model_spec
 from apex.runtime.retry import RetryPolicy, backoff_delay
+from apex.runtime.tracing import (
+    MODEL_SPAN,
+    RUN_SPAN,
+    TOOL_SPAN,
+    model_attributes,
+    noop_tracer,
+    record_error,
+    run_attributes,
+    set_attributes,
+    tool_attributes,
+    usage_attributes,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -242,13 +256,34 @@ class _Caller:
     options: dict[str, Any]
     remaining: Callable[[], float] | None = None
     log: LlmLogConfig = LlmLogConfig()
+    tracer: Tracer = field(default_factory=noop_tracer)
+    spec: ModelSpec | None = None
 
     async def __call__(self, messages: list[AnyMessage]) -> AIMessage:
+        """One model call (with its retries) as one ``gen_ai.chat`` span."""
+        started = time.monotonic()
+        with self.tracer.start_as_current_span(
+            MODEL_SPAN, record_exception=False, set_status_on_exception=False
+        ) as span:
+            if self.spec is not None:
+                set_attributes(span, model_attributes(self.spec))
+            try:
+                reply = await self._call(messages, span)
+            except BaseException as e:
+                record_error(span, e)
+                raise
+            finally:
+                span.set_attribute("apex.llm.latency_ms", (time.monotonic() - started) * 1000)
+            set_attributes(span, usage_attributes(usage_of(reply)))
+            return reply
+
+    async def _call(self, messages: list[AnyMessage], span: Any) -> AIMessage:
         debug = self.log.logger.isEnabledFor(self.log.level)
         if debug:
             log_llm_request(self.log, [from_lc_message(m) for m in messages])
         attempt = 1
         while True:
+            span.set_attribute("apex.llm.attempts", attempt)
             try:
                 reply = await self.model.ainvoke(messages, **self.options)
             except Exception as e:
@@ -291,20 +326,37 @@ class _State(TypedDict):
     iterations: int
 
 
-async def _run_tool(tools: dict[str, ToolSpec], name: str, args: dict[str, Any]) -> str:
+async def _run_tool(
+    tools: dict[str, ToolSpec], name: str, args: dict[str, Any]
+) -> tuple[str, bool]:
+    """Run a tool; returns (message content, success)."""
     tool = tools.get(name)
     if tool is None:
-        return f"Error: Tool '{name}' not found"
+        return f"Error: Tool '{name}' not found", False
     try:
-        return format_tool_result(await tool.fn(args))
+        return format_tool_result(await tool.fn(args)), True
     except Exception as e:
-        return f"Error executing tool: {e}"
+        return f"Error executing tool: {e}", False
+
+
+async def _traced_tool(
+    tracer: Tracer, tools: dict[str, ToolSpec], name: str, args: dict[str, Any]
+) -> str:
+    """``apex.tool`` span: name and success flag only (no arguments, no result)."""
+    with tracer.start_as_current_span(TOOL_SPAN) as span:
+        content, ok = await _run_tool(tools, name, args)
+        set_attributes(span, tool_attributes(name, ok))
+        if not ok:
+            span.set_attribute("error.type", "ToolError")
+        return content
 
 
 def build_graph(call_model: Callable[[list[AnyMessage]], Awaitable[AIMessage]],
-                tools: Sequence[ToolSpec], max_iterations: int) -> Any:
+                tools: Sequence[ToolSpec], max_iterations: int,
+                tracer: Tracer | None = None) -> Any:
     """Compile model -> tools -> model loop; raises ``MaxIterationsExceeded`` at the cap."""
     by_name = {t.name: t for t in tools}
+    tracer = tracer or noop_tracer()
 
     async def model_node(state: _State) -> dict[str, Any]:
         reply = await call_model(state["messages"])
@@ -319,7 +371,7 @@ def build_graph(call_model: Callable[[list[AnyMessage]], Awaitable[AIMessage]],
         assert isinstance(last, AIMessage)
         results = [
             ToolMessage(
-                content=await _run_tool(by_name, tc["name"], tc["args"]),
+                content=await _traced_tool(tracer, by_name, tc["name"], tc["args"]),
                 tool_call_id=tc["id"] or "",
                 name=tc["name"],
             )
@@ -351,7 +403,16 @@ def build_graph(call_model: Callable[[list[AnyMessage]], Awaitable[AIMessage]],
 class _LangGraphClient:
     """``ModelClient`` over one chat model; safe for concurrent calls."""
 
-    def __init__(self, model: BaseChatModel, policy: RetryPolicy, sleep: Sleep) -> None:
+    def __init__(
+        self,
+        model: BaseChatModel,
+        policy: RetryPolicy,
+        sleep: Sleep,
+        tracer: Tracer | None = None,
+        spec: ModelSpec | None = None,
+    ) -> None:
+        self._tracer = tracer or noop_tracer()
+        self._spec = spec
         self._model = model
         self._policy = policy
         self._sleep = sleep
@@ -368,7 +429,12 @@ class _LangGraphClient:
         max_tokens: int | None = None,
     ) -> CompletionResult:
         caller = _Caller(
-            self._model, self._policy, self._sleep, _options(temperature, max_tokens)
+            self._model,
+            self._policy,
+            self._sleep,
+            _options(temperature, max_tokens),
+            tracer=self._tracer,
+            spec=self._spec,
         )
         reply = await caller([to_lc_message(m) for m in messages])
         usage = usage_of(reply)
@@ -386,7 +452,9 @@ class LangGraphRuntime:
         retry: RetryPolicy | None = None,
         default_deadline: float = DEFAULT_DEADLINE_SECONDS,
         sleep: Sleep = asyncio.sleep,
+        tracer: Tracer | None = None,
     ) -> None:
+        self._tracer = tracer or noop_tracer()
         self._model_factory = model_factory
         self._retry = retry or RetryPolicy()
         self._default_deadline = default_deadline
@@ -406,7 +474,9 @@ class LangGraphRuntime:
     @asynccontextmanager
     async def client(self, spec: ModelSpec) -> AsyncIterator[ModelClient]:
         validate_model_spec(spec)
-        yield _LangGraphClient(self._model_for(spec), self._retry, self._sleep)
+        yield _LangGraphClient(
+            self._model_for(spec), self._retry, self._sleep, self._tracer, spec
+        )
 
     async def complete(
         self,
@@ -428,7 +498,16 @@ class LangGraphRuntime:
         scope = asyncio.timeout(deadline)
         try:
             async with scope:
-                return await self._run(request, lambda: ends_at - loop.time())
+                with self._tracer.start_as_current_span(
+                    RUN_SPAN, record_exception=False, set_status_on_exception=False
+                ) as span:
+                    try:
+                        result = await self._run(request, lambda: ends_at - loop.time())
+                    except BaseException as e:
+                        record_error(span, e)
+                        raise
+                    set_attributes(span, run_attributes(result.usage, result.iterations))
+                    return result
         except Exception as e:
             if isinstance(e, TimeoutError) and scope.expired():
                 raise RuntimeTimeout(f"Agent run exceeded its deadline of {deadline:g}s") from e
@@ -450,8 +529,10 @@ class LangGraphRuntime:
             self._sleep,
             _options(request.temperature, request.max_tokens),
             remaining,
+            tracer=self._tracer,
+            spec=request.model,
         )
-        graph = build_graph(caller, request.tools, request.max_iterations)
+        graph = build_graph(caller, request.tools, request.max_iterations, self._tracer)
         system: list[AnyMessage] = (
             [SystemMessage(content=request.system_message)] if request.system_message else []
         )

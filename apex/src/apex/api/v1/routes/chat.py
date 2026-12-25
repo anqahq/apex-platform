@@ -20,7 +20,7 @@ from apex.repositories.agent_repository import AgentRepository
 from apex.repositories.chat_event_repository import ChatEventRepository
 from apex.repositories.tool_repository import AgentToolRepository, ToolRepository
 from apex.runtime import AgentRuntime
-from apex.runtime.factory import get_agent_runtime
+from apex.runtime.factory import get_agent_runtime, get_tracer
 from apex.services.chat_service import ChatService
 from apex.services.guardrail_service import GuardrailService
 from apex.services.pii_detector import PiiDetector
@@ -97,6 +97,7 @@ def get_chat_service(
         webhook_service=webhook_service,
         quota_service=quota_service,
         runtime=runtime,
+        tracer=get_tracer(request),
     )
 
 
