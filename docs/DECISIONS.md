@@ -21,6 +21,14 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
+## 2026-12-25 · Tighter PII phone regex (E6-T9)
+
+**What:** `_PHONE_RE` now needs a leading `+`, a parenthesised area code, or separators between digit groups; bare digit runs (build/order numbers, `20241225`) no longer match. `scan_regex` drops phone spans overlapping a card or SSN span, so those are labelled only as card/SSN.
+
+**Why:** The old pattern flagged SSNs, card numbers and 8-digit numbers as phones.
+
+**Alternatives rejected:** Presidio (E6-T6 decision: keep regex); a phone library (new dependency for a guardrail heuristic).
+
 ## 2026-12-25 · PyJWT + pwdlib (argon2) with rehash on login (E6-T1)
 
 **What:** `core/security.py` uses PyJWT (same claims, HS256, expiry; `jwt.PyJWTError` caught) instead of python-jose, and pwdlib `PasswordHash((Argon2Hasher(), BcryptHasher()))` with default parameters for user passwords. New hashes are argon2; `login` uses `verify_and_update_password` and stores the argon2 rehash when the stored hash is bcrypt. API keys and agent public tokens stay on bcrypt (`hash_token`/`verify_token_hash`, not rehashed). `python-jose` (and its `ecdsa`/`rsa`/`pyasn1`) and the unused `passlib` are removed; `cryptography` is now declared directly (Fernet used to get it via jose's extra); `bcrypt` stays. No bulk rehash: existing hashes upgrade on next login.

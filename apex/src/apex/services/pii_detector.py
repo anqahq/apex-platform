@@ -17,11 +17,11 @@ logger = logging.getLogger(__name__)
 _EMAIL_RE = re.compile(r"\b[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}\b")
 
 _PHONE_RE = re.compile(
-    r"(?<!\d)"
-    r"(?:\+\d{1,3}[\s.\-]?)?"          # optional country code (+1, +44, etc.)
-    r"(?:\(\d{2,4}\)|\d{2,4})"         # area code: 2-4 digits, with or without parens
-    r"[\s.\-]?\d{2,4}[\s.\-]?\d{4}"   # local number segments
-    r"(?!\d)"
+    r"(?<![\d(])(?:"
+    r"\+\d{1,3}[\s.\-]?(?:\(\d{2,4}\)|\d{2,4})[\s.\-]?\d{2,4}[\s.\-]?\d{4}"  # leading +
+    r"|\(\d{2,4}\)[\s.\-]?\d{2,4}[\s.\-]?\d{4}"                            # (area) number
+    r"|\d{2,4}[\s.\-]\d{2,4}[\s.\-]\d{4}"                                      # separated groups
+    r")(?!\d)"
 )
 
 # Covers Visa (13/16), Mastercard (16, both ranges), Amex (15), Diners (14), Discover (16)
@@ -80,6 +80,16 @@ def _luhn_check(number: str) -> bool:
                 d -= 9
         total += d
     return total % 10 == 0
+
+
+def _drop_covered_phones(spans: list[PiiSpan]) -> list[PiiSpan]:
+    """Remove phone spans that overlap a card or SSN span."""
+    strong = [s for s in spans if s.category in ("credit_card", "ssn")]
+    return [
+        s
+        for s in spans
+        if s.category != "phone" or not any(s.start < o.end and o.start < s.end for o in strong)
+    ]
 
 
 def _merge_spans(spans: list[PiiSpan]) -> list[PiiSpan]:
@@ -153,6 +163,8 @@ class PiiDetector:
                     if not _luhn_check(digits):
                         continue
                 spans.append(PiiSpan(start=m.start(), end=m.end(), category=cat, text=m.group()))
+
+        spans = _drop_covered_phones(spans)
 
         for i, pat_str in enumerate(custom_patterns or []):
             try:
