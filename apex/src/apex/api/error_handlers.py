@@ -5,10 +5,14 @@ from fastapi.responses import JSONResponse
 
 from apex.api.middleware import get_request_id
 from apex.core.exceptions import (
+    AuthenticationError,
     DomainError,
+    ForbiddenError,
     NotFoundError,
     PayloadTooLargeError,
     ProcessingError,
+    ServiceUnavailableError,
+    TooManyRequestsError,
     UnsupportedMediaError,
     ValidationError,
 )
@@ -19,6 +23,10 @@ STATUS_BY_ERROR: dict[type[DomainError], int] = {
     UnsupportedMediaError: status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
     PayloadTooLargeError: status.HTTP_413_CONTENT_TOO_LARGE,
     ProcessingError: status.HTTP_500_INTERNAL_SERVER_ERROR,
+    AuthenticationError: status.HTTP_401_UNAUTHORIZED,
+    ForbiddenError: status.HTTP_403_FORBIDDEN,
+    TooManyRequestsError: status.HTTP_429_TOO_MANY_REQUESTS,
+    ServiceUnavailableError: status.HTTP_503_SERVICE_UNAVAILABLE,
 }
 
 

@@ -199,6 +199,21 @@ class AgentService:
             return await self.agent_repo.get_with_tools(agent_id)
         return None
 
+    async def get_default_agent(self, organization_id: UUID) -> Optional[Agent]:
+        agent = await self.agent_repo.get_default(organization_id)
+        return await self.get_agent(agent.id, organization_id) if agent else None
+
+    async def set_default_agent(self, agent_id: UUID, organization_id: UUID) -> Optional[Agent]:
+        agent = await self.agent_repo.set_default(agent_id, organization_id)
+        return await self.get_agent(agent_id, organization_id) if agent else None
+
+    async def list_agents_with_tools(
+        self, organization_id: UUID, skip: int = 0, limit: int = 100
+    ) -> list[Agent]:
+        agents = await self.list_agents(organization_id, skip=skip, limit=limit)
+        loaded = [await self.get_agent(a.id, organization_id) for a in agents]
+        return [a for a in loaded if a is not None]
+
     async def list_agents(
         self, organization_id: UUID, skip: int = 0, limit: int = 100
     ) -> list[Agent]:
