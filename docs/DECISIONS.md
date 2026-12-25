@@ -21,6 +21,14 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
+## 2026-12-25 — OpenRouter as an LLM provider
+
+**What:** Provider `openrouter` is served by the existing OpenAI-compatible path (`ChatOpenAI`) with default base URL `https://openrouter.ai/api/v1` and a required key (`DEFAULT_KEY_ENV_VARS["openrouter"] = OPENROUTER_API_KEY`). `OPENROUTER_API_KEY` is forwarded to `apex` and `apex-worker` in both compose files. The judge works through the same `ModelSpec`. Portal connection form gets an "OpenRouter" kind (stored as `vendor_api`/`openrouter`). No `HTTP-Referer`/`X-Title` headers.
+
+**Why:** Operator wants to use an OpenRouter key; compose passes only listed variables, so the key never reached the containers.
+
+**Alternative rejected:** a new client or SDK for OpenRouter (it is OpenAI-compatible); storing it as `openai_compatible` (needs a user-supplied base URL and treats the key as optional).
+
 ## 2026-12-25 — Switch-off semantics of the feature switches (E7-T3)
 
 **What:** (1) Webhooks off: every `WebhookService` is built by `build_webhook_service` (`services/webhook_wiring.py`), which reads `settings.features`; `enabled` has no default any more. `fire_event` is a no-op (no events, rows or jobs, also from chat and quota) and `deliver` does not POST: the delivery row stays `pending`. The retry sweep now also claims `pending` rows older than 10 minutes, so they are sent once the switch is on again. (2) SSO off: orgs with `force_sso` stay blocked from password login (fail closed); the message says SSO is disabled on this server and to contact the administrator, instead of pointing at a 404 route. (3) Custom roles off: `RoleService.resolve_permissions` counts only built-in (`is_system`) roles, falling back to `membership.role` when none remain; custom assignments stay in the database and count again when the switch is on. (4) Schedules: `stamp` computes `next_run_at` from now, so after the switch was off for days a schedule runs once, not once per missed slot. (5) Agent versioning off: only the `/versions` routes are 404; snapshots are still written on update, so history has no gap. Also: `parse_features` is cached (unknown names warn once), and `PUT /orgs/{id}/retention` requires `org:manage`.

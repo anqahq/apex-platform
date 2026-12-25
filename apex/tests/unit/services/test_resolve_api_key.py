@@ -32,3 +32,12 @@ def test_mock_rejected_outside_test(monkeypatch):
     monkeypatch.setattr(settings, "environment", "production")
     with pytest.raises(ValueError):
         resolve_api_key("mock")
+
+
+def test_openrouter_default_env_var(monkeypatch):
+    key = "-".join(["fake", "or", "key"])
+    monkeypatch.setenv("OPENROUTER_API_KEY", key)
+    assert resolve_api_key("openrouter") == key
+    monkeypatch.delenv("OPENROUTER_API_KEY")
+    with pytest.raises(ValueError, match="OPENROUTER_API_KEY"):
+        resolve_api_key("openrouter")

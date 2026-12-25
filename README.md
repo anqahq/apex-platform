@@ -13,7 +13,7 @@ Apex is an open-source platform for the full agent lifecycle: configure agents w
 | No visibility into why agents fail | Evaluation runs score every turn; weak-spot clustering groups failures by topic |
 | Eval results don't connect to production | Monitoring captures token usage, latency, and tool calls per request; same data model as eval |
 | Hard to compare agent versions | Regression testing: run a test suite on two agent versions and see per-conversation score deltas |
-| Vendor lock-in | Bring your own LLM (OpenAI, Anthropic, Groq); bring your own Postgres and Redis |
+| Vendor lock-in | Bring your own LLM (OpenAI, Anthropic, Groq, OpenRouter); bring your own Postgres and Redis |
 
 ---
 
@@ -24,6 +24,7 @@ git clone https://github.com/anqahq/apex-platform.git
 cd apex-platform
 cp .env.example .env
 # Edit .env: set SECRET_KEY and at least one LLM API key
+# (OpenAI, Anthropic, Groq or OpenRouter)
 docker compose up -d
 ```
 
