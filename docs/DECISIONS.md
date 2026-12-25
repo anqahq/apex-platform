@@ -21,6 +21,11 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
+## 2026-12-25 — E6-T7F: portal axios / form-data / follow-redirects
+- **What**: `portal/package.json` axios range `^1.6.7` -> `^1.22.0` (lock resolves axios 1.23.0, form-data 4.0.7, follow-redirects 1.16.3); lint, type-check, build pass.
+- **Why**: the range allowed vulnerable axios; the floor now guarantees patched axios and its transitive form-data (>=4.0.6) and follow-redirects.
+- **Rejected**: overrides for the transitive deps — unnecessary once the axios floor is raised.
+
 ## 2026-12-25 — E6-T7E: portal lockfile refresh (dev/build tools)
 - **What**: `npm audit fix` (no --force) in `portal/`; added override `@typescript-eslint/typescript-estree > minimatch ^10.2.4` (lint, type-check, build pass).
 - **Why**: clear cross-spawn, js-yaml, glob, brace-expansion, flatted, picomatch, browserslist, nanoid, source-map-js, lodash, postcss (top-level) alerts; minimatch 9.x has no patched release.
