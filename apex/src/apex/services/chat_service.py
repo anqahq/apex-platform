@@ -1,6 +1,5 @@
 """Chat interaction handling service."""
 
-import asyncio
 import logging
 import time
 from contextlib import AsyncExitStack
@@ -484,7 +483,7 @@ class ChatService:
             await self.quota_service.record(organization_id, usage.total_tokens)
 
         if self.webhook_service:
-            asyncio.create_task(self.webhook_service.fire_event(
+            await self.webhook_service.fire_event(
                 org_id=organization_id,
                 event="conversation.ended",
                 data={
@@ -492,7 +491,7 @@ class ChatService:
                     "conversation_id": str(conversation_id) if conversation_id else None,
                     "source": source,
                 },
-            ))
+            )
 
         return {
             "id": message_id,

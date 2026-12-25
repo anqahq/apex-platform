@@ -64,7 +64,7 @@ See [ENTERPRISE_LICENSE.md](ENTERPRISE_LICENSE.md) for details.
 ## Repo layout
 
 ```
-apex/       FastAPI backend, services, repositories, ORM models, eval worker
+apex/       FastAPI backend, services, repositories, ORM models, job worker (Postgres job table)
 portal/     Next.js 14 frontend (TypeScript, TanStack Query, shadcn/ui)
 docs/       Architecture, deployment, API docs, decision log, roadmap
 ```

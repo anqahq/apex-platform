@@ -346,7 +346,7 @@ class EvaluationService:
         )
 
         if self.webhook_service:
-            asyncio.create_task(self.webhook_service.fire_event(
+            await self.webhook_service.fire_event(
                 org_id=run.organization_id,
                 event="evaluation.run.completed",
                 data={
@@ -356,4 +356,4 @@ class EvaluationService:
                     "score_count": len(scope_items),
                     "error": first_error,
                 },
-            ))
+            )

@@ -132,3 +132,48 @@ async def test_webhook_service_uses_injected_enqueue():
     await svc.fire_event(uuid4(), "agent.updated", {})
     enqueue.assert_awaited_once_with(delivery.id)
     delivery_repo.get.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_scheduled_webhook_is_awaited_before_commit():
+    """fire_event runs inside the tick transaction: enqueued before commit, no detached task."""
+    import asyncio
+
+    from apex.services.chat_service import ChatService
+
+    order: list[str] = []
+    session = _session()
+    session.commit = AsyncMock(side_effect=lambda: order.append("commit"))
+
+    async def fire_event(**kw):
+        await asyncio.sleep(0)
+        order.append("fire_event")
+
+    chat = ChatService.__new__(ChatService)
+    chat.webhook_service = SimpleNamespace(fire_event=fire_event)
+
+    class Svc:
+        def __init__(self, repo): ...
+
+        async def fire(self, schedule, chat_service):
+            await chat_service.webhook_service.fire_event(org_id=uuid4(), event="conversation.ended", data={})
+
+    repo = MagicMock()
+    repo.get_due = AsyncMock(return_value=[SimpleNamespace(id=uuid4()), SimpleNamespace(id=uuid4())])
+    before = asyncio.all_tasks()
+    with patch.object(handlers, "ScheduleRepository", return_value=repo), patch.object(handlers, "ScheduleService", Svc):
+        await handlers.make_schedule_tick_handler(lambda s, c: chat)({}, _ctx(_factory(session)))
+    assert order == ["fire_event", "fire_event", "commit"]
+    assert asyncio.all_tasks() == before
+
+
+@pytest.mark.parametrize(
+    "module",
+    ["apex.services.chat_service", "apex.services.evaluation_service",
+     "apex.services.monitoring_service", "apex.api.v1.routes.agents"],
+)
+def test_webhook_events_are_not_fired_from_detached_tasks(module):
+    import importlib
+    import inspect
+
+    assert "create_task" not in inspect.getsource(importlib.import_module(module))

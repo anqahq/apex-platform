@@ -10,7 +10,7 @@ FastAPI backend for the Apex platform. Handles agent management, RAG, chat, eval
 
 - **Framework**: FastAPI + SQLAlchemy 2.0 async + asyncpg + Alembic
 - **Database**: PostgreSQL + pgvector (384-dim, all-MiniLM-L6-v2 embeddings)
-- **Cache / Queue**: Redis (conversation TTL=1d, eval job queue)
+- **Cache / Queue**: Redis (rate limits, tokens, quota counters); conversation state and jobs in Postgres
 - **Auth**: JWT (python-jose, passlib/bcrypt)
 - **LLM**: `AgentRuntime` (LangGraph + langchain-core chat models: OpenAI, Anthropic, Groq, Azure OpenAI, OpenAI-compatible/Ollama)
 - **Package manager**: Poetry
@@ -30,7 +30,7 @@ apex/src/apex/
   core/                   ← DB session, config, JWT auth
   storage/                ← vector store (pgvector)
   ml/rag/                 ← retrieval pipeline
-  worker.py               ← evaluation Redis worker
+  worker.py               ← the single job worker (Postgres `jobs` table)
 ```
 
 ---
@@ -46,7 +46,7 @@ cd apex
 poetry install
 poetry run uvicorn apex.api.main:app --reload --host 0.0.0.0 --port 8000
 
-# Eval worker only
+# Job worker only
 cd apex
 poetry run python -m apex.worker
 
@@ -92,7 +92,7 @@ pytest tests/e2e
 
 ## Evaluation worker
 
-The eval worker (`apex/worker.py`) pulls jobs from a Redis queue and runs LLM-judge scoring.
+The one job worker (`apex/worker.py`, jobs in `apex/jobs/`) claims jobs from the Postgres `jobs` table: LLM-judge scoring, webhook delivery, schedules and retention.
 
 - **Concurrency**: `asyncio.gather` + semaphore (`_JUDGE_CONCURRENCY=10`) for parallel judge calls per run.
 - **Judge model**: determined by the run's snapshotted judge config — no global defaults.

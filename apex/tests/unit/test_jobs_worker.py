@@ -92,3 +92,28 @@ async def test_enqueue_periodic_enqueues_only_due():
         due = await worker.enqueue_periodic(MagicMock(), table, NOW)
     assert due == ["a"]
     repo.enqueue.assert_awaited_once_with("a", {}, dedupe_key="periodic:a")
+
+
+@pytest.mark.asyncio
+async def test_heartbeat_beats_while_job_runs(tmp_path: Path):
+    import asyncio
+
+    hb = tmp_path / "hb"
+    seen: list[float] = []
+
+    async def slow(payload, ctx):
+        await asyncio.sleep(0.12)
+        seen.append(worker.heartbeat_age(hb))
+
+    repo = MagicMock()
+    job = _job()
+    repo.claim = AsyncMock(return_value=job)
+    repo.get = AsyncMock(return_value=job)
+    repo.complete = AsyncMock()
+    with patch.object(worker, "JobRepository", return_value=repo):
+        await worker.run_one(
+            worker_id="w", handlers={"t": slow}, session_factory=_session_factory(),
+            settings=None, runtime_factory=MagicMock(),
+            heartbeat_path=hb, heartbeat_interval=0.02,
+        )
+    assert seen and seen[0] < 0.1
