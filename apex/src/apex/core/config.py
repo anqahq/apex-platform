@@ -58,7 +58,11 @@ class Settings(BaseSettings):
     # Log level: DEBUG, INFO, WARNING, ERROR (set LOG_LEVEL=DEBUG in Docker to see all logs)
     log_level: str = "INFO"
     
+    # Runtime environment; test doubles (mock LLM provider, fake embeddings) require "test"
+    environment: str = "development"
+
     # Embedding configuration
+    embedding_provider: str = "huggingface"  # "fake" is only honoured when environment == "test"
     embedding_model: str = "all-MiniLM-L6-v2"
     embedding_batch_size: int = 32
 

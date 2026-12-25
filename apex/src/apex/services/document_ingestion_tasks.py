@@ -3,9 +3,8 @@
 import logging
 from uuid import UUID
 
-from apex.core.config import settings
 from apex.core.database import AsyncSessionLocal
-from apex.ml.rag.embeddings import EmbeddingService
+from apex.ml.rag.embeddings import create_embedding_service_from_settings
 from apex.repositories.knowledge_repository import (
     DocumentRepository,
     KnowledgeBaseRepository,
@@ -28,10 +27,7 @@ async def finalize_document_embeddings_task(
             kb_repo = KnowledgeBaseRepository(session)
             doc_repo = DocumentRepository(session)
             vector_store = create_vector_store()
-            embedding_service = EmbeddingService(
-                model_name=settings.embedding_model,
-                batch_size=settings.embedding_batch_size,
-            )
+            embedding_service = create_embedding_service_from_settings()
             knowledge_service = KnowledgeService(
                 knowledge_base_repo=kb_repo,
                 document_repo=doc_repo,

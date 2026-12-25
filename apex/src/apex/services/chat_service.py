@@ -22,7 +22,11 @@ from apex.storage.conversation_state import (
     ConversationState,
     ConversationStateMetadata,
 )
-from apex.services.model_factory import KEYLESS_PROVIDERS, create_conduit_model
+from apex.services.model_factory import (
+    create_conduit_model,
+    ensure_provider_allowed,
+    is_keyless_provider,
+)
 from apex.storage.conversation_state_store import ConversationStateStore
 from conduit.agent import make_agent
 from conduit.schema.messages import ImageBlock, ImageSource, Message as ConduitMessage, TextBlock
@@ -85,9 +89,10 @@ class ChatService:
 
         provider = (connection.provider or "").lower()
         conn_type = (connection.connection_type or "").lower()
+        ensure_provider_allowed(provider)
 
         # Keyless providers (Ollama, self-hosted): only look up a key if explicitly configured
-        if provider in KEYLESS_PROVIDERS or conn_type in KEYLESS_PROVIDERS:
+        if is_keyless_provider(provider) or is_keyless_provider(conn_type):
             env_var = connection.api_key_env_var
             return os.getenv(env_var) if env_var else None
 
@@ -107,18 +112,21 @@ class ChatService:
 
         return api_key
 
-    def _create_model(self, connection: Connection, runtime_id: str):
+    def _create_model(
+        self, connection: Connection, runtime_id: str, model_config: dict[str, Any] | None = None
+    ):
         """Create a Conduit model instance from Connection + ModelRef runtime id."""
         provider = (connection.provider or "").lower()
         conn_type = (connection.connection_type or "").lower()
         api_key = self._resolve_api_key(connection)
         config = connection.config or {}
         return create_conduit_model(
-            provider=conn_type if conn_type in KEYLESS_PROVIDERS else provider,
+            provider=conn_type if is_keyless_provider(conn_type) else provider,
             model_id=runtime_id,
             api_key=api_key,
             base_url=connection.base_url,
             api_version=config.get("api_version"),
+            config=model_config,
         )
 
     @staticmethod
@@ -247,6 +255,7 @@ class ChatService:
             model = self._create_model(
                 connection=agent.model_ref.connection,
                 runtime_id=agent.model_ref.runtime_id,
+                model_config=agent.model_ref.config,
             )
         except ValueError as e:
             logger.error(f"Failed to create model: {e}")

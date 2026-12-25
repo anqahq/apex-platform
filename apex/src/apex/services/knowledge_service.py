@@ -9,7 +9,7 @@ from conduit.rag import Document as ConduitDocument
 from conduit.rag import RecursiveSplitter
 
 from apex.core.exceptions import NotFoundError
-from apex.ml.rag.embeddings import EmbeddingService
+from apex.ml.rag.embeddings import EmbeddingServiceLike
 from apex.repositories.knowledge_repository import (
     DocumentRepository,
     KnowledgeBaseRepository,
@@ -37,7 +37,7 @@ class KnowledgeService:
         knowledge_base_repo: KnowledgeBaseRepository,
         document_repo: DocumentRepository,
         vector_store: ApexVectorStore,
-        embedding_service: EmbeddingService,
+        embedding_service: EmbeddingServiceLike,
         tool_repo: ToolRepository,
     ):
         """Initialize knowledge service.

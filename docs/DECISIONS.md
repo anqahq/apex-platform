@@ -21,8 +21,95 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
-## 2026-12-24 · Permissions and audit on knowledge endpoints (E1-T5)
+## 2026-12-26 · Knowledge contract test seeds a second KB to prove isolation (E2-T9)
 
+**What:** `test_contract_knowledge_journey.py` now also creates KB B in a second org holding a chunk with the same exact phrase as KB A's target. It asserts that searches in KB A never return B's chunk (before and after deleting a KB A document), and that after deleting KB A, a search in KB B (API and store, filtered) still returns B's chunk. The journey runs inside try/finally that deletes both KBs (and thus their vectors) even if an assertion fails midway.
+
+**Why:** The E2-T8 test could pass with the `knowledge_base_id` filter dropped, because only one KB held data. Now, if `PgVectorStore.similarity_search_with_score` skips the `metadata @> :meta_filter` clause, B's chunk (identical text, so best cosine match) ranks first in A's search and the isolation assertions fail. If KB delete removed other KBs' vectors (e.g. delete by something broader than the doc `vector_id`s), B's post-delete search returns nothing and fails.
+
+**Alternatives rejected:** a separate isolation test (duplicates the slow upload setup); a second KB in the same org (the cross-org case is the stricter one).
+
+## 2026-12-25 · Contract tests for the chat journey (E2-T2)
+
+**What:** `apex/tests/integration/contracts/test_chat_contract.py` pins the chat journey over HTTP:
+response shape, usage fields, multi-turn history (via the conversation-state endpoint), one KB tool
+call followed by text, and rejection of missing/invalid tokens, cross-org and unknown agents. A
+`contracts/conftest.py` re-exports the API integration fixtures. A `MemoryConversationStateStore` is
+injected into `app.state` because the ASGI test client does not run the app lifespan.
+
+**Why:** E3 (runtime swap) needs a user-visible safety net. Assertions are on schema and status codes
+only; rejections accept the documented set of codes (401/403 unauthenticated, 400/403/404 cross-org)
+so a later move from 400 to 404 does not break the contract. History is asserted through the public
+state endpoint, not internals.
+
+**Alternatives rejected:** *Asserting exact status 400 for cross-org* (couples to the current
+ValueError mapping). *Real Redis for state* (the store contract is identical and CI Redis is not
+needed). *Moving fixtures to a top-level conftest* (out of scope; churns existing tests).
+
+## 2026-12-25 · Knowledge contract test runs on pgvector (E2-T8)
+
+**What:** `test_contract_knowledge_journey.py` builds a `PgVectorStore` explicitly (fixture `pgvector_store`), shares it between the ingestion task and the search route, and asserts the type, so it no longer depends on `VECTOR_STORE_TYPE` (CI sets `memory`). Ranking uses three text docs sharing most words with the exact phrase in one; delete asserts remaining docs still return and none match the deleted content/source/id; KB delete asserts 404s and that the store (filtered and unfiltered) holds no vectors of that KB. (Cross-KB isolation was added in E2-T9.)
+
+**Why:** A contract test that never touches pgvector cannot protect E4 retrieval changes. As first written (E2-T8) only one KB held data, so filtered and unfiltered searches returned the same rows and a dropped `knowledge_base_id` filter went unnoticed; E2-T9 closes that (see the entry above). The test does fail if vectors are not deleted (deleted chunk still returned by search; leftovers non-empty).
+
+**Alternatives rejected:** changing CI `VECTOR_STORE_TYPE` to `pgvector` (workflow files out of scope, would change all integration tests); optional CI diff: set `VECTOR_STORE_TYPE: pgvector` in `.github/workflows/backend.yml`.
+
+## 2026-12-24 · Close test-double gaps from E2-T1 review (E2-T7)
+
+**What:** `FakeEmbeddingService` now has `embedding_model` (a `FakeEmbeddingModel` with
+`embed_query`/`embed_texts`), so KB-tool and merged-KB RAG work under the fakes. The embedding
+factory returns an `EmbeddingServiceLike` Protocol, so the `type: ignore` is gone. The model
+factory's environment guard uses `environment if environment is not None else settings.environment`
+(`""` no longer falls back to the process setting). `mock` is no longer in `KEYLESS_PROVIDERS`;
+`ensure_provider_allowed` / `is_keyless_provider` reject it outside `test` with
+`Unsupported provider: mock` before key resolution (chat service, judge, factory).
+
+**Why:** the fake lacked a member real callers read (AttributeError at chat time); `or` made the
+guard depend on process state; `mock` failed late with an unrelated key error.
+
+**Alternatives rejected:** a plain string `embedding_model` on the fake (retrievers call
+`embed_query` on it); keeping `type: ignore` (hides the next missing member).
+
+## 2026-12-24 · E2-T4: evaluation-journey contract test; worker job handler extracted
+
+**What:** `tests/integration/api/test_evaluation_journey.py` pins judge config -> run over a saved
+conversation -> job handler -> scores -> human review. The body of the worker loop moved verbatim
+into `apex.worker.process_evaluation_job(run_id, redis, session_factory)`; the loop just calls it.
+
+**Why:** The handler must be callable without a worker process or Redis queue. The test uses
+fakeredis for conversation state/enqueue and scripts the judge reply via the test-only mock model
+(the judge snapshot carries no ModelRef config, so the mock would otherwise return non-JSON).
+
+**Alternative rejected:** driving the real `run_worker_loop` with a live Redis (slow, needs shutdown
+signalling); changing the snapshot to carry ModelRef config (product change, out of scope).
+
+## 2026-12-24 · Contract test: knowledge journey (E2-T3)
+
+**What:** `tests/integration/api/test_contract_knowledge_journey.py` drives the HTTP API end to end: create KB, upload text (JSON) plus a generated PDF and DOCX (multipart), wait for all chunks to be `ready`, exact-phrase search returns the matching chunk first, delete a document and search no longer returns it, delete the KB (404 afterwards).
+
+**Why:** Pins user-visible knowledge behaviour so E3/E4/E5 can change internals safely. Fixtures are generated in-test (hand-built PDF, python-docx), so no binary files are committed. It polls the document list rather than calling the finalize task, so it also covers the background task wiring.
+
+**Alternatives rejected:** committed binary fixtures (opaque in review); calling `finalize_document_embeddings_task` directly (skips the route's task scheduling).
+
+## 2026-12-24 · Deterministic test doubles for LLM and embeddings (E2-T1)
+
+**What:** New `settings.environment` (default `development`) and `settings.embedding_provider`.
+`create_conduit_model` accepts provider `mock` only when `environment == "test"`; replies come from
+the ModelRef `config["replies"]` (text, or `{"tool_call": {name, arguments}}`), and `ChatService`
+now passes `model_ref.config` through. `create_embedding_service` returns a hash-based 384-dim
+`FakeEmbeddingService` for `embedding_provider="fake"`, again only in the test environment; all
+four construction sites use it. Integration conftest enables both and adds `org_with_agent` and
+`kb_with_docs` fixtures.
+
+**Why:** Contract tests (E2) must run in CI without API keys or a model download, and the doubles
+must be impossible to switch on in a real deployment (both raise outside `test`).
+
+**Alternatives rejected:** monkeypatching `ChatService` / the embedding service in tests (does not
+exercise the real wiring and breaks when E3 swaps the runtime); a standalone mock server over HTTP
+(extra process, slower, needs a base URL on the connection).
+
+## 2026-12-24 · Permissions and audit on knowledge endpoints (E1-T5)
+**Commit:** ba75b64
 **What:** Knowledge routes now use `require_permission`: `knowledge:view` for reads/search,
 `knowledge:create` for KB create, `knowledge:edit` for KB update, uploads and KB tool update,
 `knowledge:delete` for KB/document/bulk/tool deletes. Bulk delete writes one audit entry
@@ -36,8 +123,10 @@ changes left no audit trail. Permission names are the ones already in `core/secu
 `knowledge:upload` permission (not defined by roles; uploads are edits); `require_scope`
 (API-key oriented, `require_permission` covers both caller kinds).
 
-## 2026-12-24 — E1-T4: knowledge routes are thin; logic moves to `KnowledgeService`, uploads and domain errors
+---
 
+## 2026-12-24 · Thin knowledge routes; logic moves to `KnowledgeService` (E1-T4)
+**Commit:** e20a67f
 **What:** `routes/knowledge.py` now only validates, calls one service method and maps the result.
 `KnowledgeService` gained `list_knowledge_bases`, `list_documents`, `search`, `delete_documents`
 (one `get_by_ids` ownership query, one vector delete, one `DocumentRepository.delete_by_ids`),
@@ -46,7 +135,7 @@ KB-tool `list/update/delete` (it takes a `ToolRepository`). File handling is pur
 `services/uploads.py` (`sanitize_filename`, `validate_upload`, `extract_documents`). Domain errors
 (`NotFoundError`, `ValidationError`, `UnsupportedMediaError`, `PayloadTooLargeError`, `ProcessingError`
 in `core/exceptions.py`) are mapped to 404/400/415/413/500 by one handler (`api/error_handlers.py`)
-registered in `main.py`. The upload-files 500 now returns a generic message and logs the cause.
+registered in `main.py`. The upload-files 500 body is now generic (`Error processing file '<name>'.`, no `str(e)`); the cause is only logged.
 Response mappers moved to `api/v1/mappers.py`. Paths, codes and shapes are unchanged.
 
 **Why:** the route duplicated the upload flow, built `HTTPException`s by hand, issued O(n) queries on
@@ -56,27 +145,29 @@ bulk delete and leaked `str(e)` on 500.
 different conflict rules; the KB-scoped ownership check is simpler in the KB service); a status code
 attribute on each exception (HTTP concerns would leak into core).
 
+---
+
 ## 2026-12-24 · Shared knowledge dependencies (E1-T3)
-**Commit:** (this commit)
+**Commit:** 9046d48
 **What:** `apex/api/providers.py` now owns `get_vector_store` / `get_embedding_service` (deleted from `chat.py`, `knowledge.py`, `evaluation.py`) plus `get_knowledge_service` and `get_owned_knowledge_base` (404 unless the KB belongs to the principal's org), exposed as `KnowledgeServiceDep` / `OwnedKnowledgeBase`. `knowledge.py` uses them everywhere and maps rows via pure `kb_to_response` / `document_row_to_response` / `tool_to_response`. KB tool update/delete no longer re-check `tool.organization_id` (the tool must belong to an already org-checked KB). The evaluation fallback embedding service now uses the configured model/batch size like chat did.
 **Why:** the same org check was pasted ~11 times, the service was built by hand 6 times and the providers existed in three copies with separate global singletons.
 **Alternatives rejected:** `model_validate` with aliases on the response schemas — `meta_data`→`metadata` and datetime→str would need validators on the schemas shared with other routes; plain mapper functions are simpler.
 
 ---
 
-## 2026-12-24 · Regression tests for `BaseRepository.update` keyword-argument call sites
-**Commit:** (this commit)
-**What:** `tests/unit/services/test_repository_update_calls.py` covers KB rename (`KnowledgeService.update_knowledge_base`), KB tool update (route `update_tool`) and `ToolService.update_tool`: each asserts `update(id, **fields)` is called with keywords only and that a `None` result is handled (ValueError / 404 / `None`). A grep of `apex/src` found no remaining positional `.update(id, dict)` calls.
-**Why:** E0B fixed the three `TypeError` call sites but added no test, so a regression would go unnoticed.
-**Alternatives rejected:** a real-DB integration test — slower and not needed to pin the call signature; the mocks' side effect has the real `update(id, **kwargs)` signature.
-
----
-
 ## 2026-12-24 · Extend KB org-isolation test (E1-T2)
-**Commit:** (this commit)
+**Commit:** c558e45
 **What:** `test_knowledge_base_isolation` now also asserts org B gets 404 on `PUT` KB, list documents, search, JSON document upload and `upload-files` for org A's KB, and that org A's KB is unchanged and its document list is empty.
 **Why:** Only get and delete were covered; the other KB-scoped endpoints each carry their own copy of the org check, which the E1 refactor will move.
 **Alternatives rejected:** a separate test per endpoint — more setup (two orgs each) for no extra coverage.
+
+---
+
+## 2026-12-24 · Regression tests for `BaseRepository.update` keyword-argument call sites (E1-T1)
+**Commit:** 9e0aa0d
+**What:** `tests/unit/services/test_repository_update_calls.py` covers KB rename (`KnowledgeService.update_knowledge_base`), KB tool update (`KnowledgeService.update_tool`) and `ToolService.update_tool`: each asserts `update(id, **fields)` is called with keywords only and that a `None` result is handled (`NotFoundError` for KB rename and KB tool update, `None` returned by `ToolService.update_tool`). A grep of `apex/src` found no remaining positional `.update(id, dict)` calls.
+**Why:** E0B fixed the three `TypeError` call sites but added no test, so a regression would go unnoticed.
+**Alternatives rejected:** a real-DB integration test — slower and not needed to pin the call signature; the mocks' side effect has the real `update(id, **kwargs)` signature.
 
 ---
 
