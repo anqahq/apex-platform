@@ -18,6 +18,7 @@ from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from apex.core.config import settings
+from apex.core.error_safety import redact_secrets, safe_error_message
 from apex.core.database import AsyncSessionLocal, close_db
 from apex.repositories.evaluation_repository import (
     EvaluationRunRepository,
@@ -60,13 +61,13 @@ async def process_evaluation_job(
             logger.info("Completed evaluation run %s", run_id)
         except Exception as e:
             await session.rollback()
-            logger.exception("Evaluation run %s failed: %s", run_id, e)
+            logger.exception("Evaluation run %s failed: %s", run_id, redact_secrets(str(e)))
             try:
                 run_repo = EvaluationRunRepository(session)
                 await run_repo.update(
                     run_id,
                     status="failed",
-                    error_message=str(e),
+                    error_message=safe_error_message(e),
                 )
                 await session.commit()
             except Exception:

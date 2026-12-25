@@ -21,6 +21,12 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
+## 2026-12-25 — E6-T3: no internal error text in API responses
+- **What**: `X-Request-ID` middleware (`api/middleware.py`; caller value accepted if `[A-Za-z0-9._-]{8,64}`, else UUID) stores `request.state.request_id`, echoes the header, and adds `request_id` to the global, DB and domain error bodies and to log records (`RequestIdFilter`). New `core/error_safety.py`: `redact_secrets` (Bearer, `sk-`, query-string keys, long tokens) for logs and `safe_error_message` (generic text per class: rate limit, unavailable, timeout, auth/config, other). `ChatService` now raises `ValueError(<generic>)` (still 400) and stores the generic text in `ChatEvent.error_message`; evaluation `error_message` (judge failures, worker) stores the generic text; `routes/chat.py` 500 and SAML metadata 500 return a generic detail with the request id; SAML assertion 401 returns a fixed message (library text is not client-safe). `LANGSMITH_TRACING=false` set in both compose files and `.env.example`.
+- **Why**: provider SDK text can carry URLs and key fragments; no request id existed to correlate.
+- **Rejected**: moving all `HTTPException(400, str(e))` sites to `ValidationError` (those carry intended messages; out of this task's scope); a new exception class for provider failures (would change the 400 status contract).
+
+
 ## 2026-12-25 — E6-T7G: zod 3 → 4.6, @hookform/resolvers 3 → 5.9 (portal)
 **What:** `zod` `^3.22.4` → `^4.6.7`, `@hookform/resolvers` `^3.3.4` → `^5.9.2`. `z.ZodIssueCode.custom` (deprecated) → `"custom"` in connections page. Zod 4 changed default messages for `.min()/.max()` on numbers, so the displayed ones (max_iterations, temperature, max_tokens in agent new/edit) now pass the old zod 3 wording explicitly.
 **Why:** close Dependabot alerts; keep user-visible validation text unchanged.

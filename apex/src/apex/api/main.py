@@ -33,6 +33,12 @@ from apex.api.v1.routes.orgs import router as orgs_router
 from apex.api.v1.public import public_router
 from apex.core.config import settings
 from apex.core.database import close_db, engine
+from apex.api.middleware import (
+    REQUEST_ID_HEADER,
+    get_request_id,
+    request_id_middleware,
+)
+from apex.core.error_safety import redact_secrets
 from apex.utils.logging import setup_logging
 from redis.asyncio import Redis
 
@@ -179,7 +185,7 @@ async def log_requests(request: Request, call_next):
     except Exception as e:
         # Log the exception before re-raising so it can be handled by exception handlers
         logger.error(
-            f"Unhandled exception in middleware for {request.method} {request.url.path}: {str(e)}",
+            f"Unhandled exception in middleware for {request.method} {request.url.path}: {redact_secrets(str(e))}",
             exc_info=True,
             extra={
                 "method": request.method,
@@ -188,6 +194,9 @@ async def log_requests(request: Request, call_next):
             }
         )
         raise
+
+# Registered last so it is the outermost user middleware (sets request_id for all others)
+app.middleware("http")(request_id_middleware)
 
 # Exception handler for database connection errors
 @app.exception_handler(OperationalError)
@@ -201,7 +210,8 @@ async def database_operational_error_handler(request: Request, exc: OperationalE
             "method": request.method,
             "path": request.url.path,
             "error_type": type(exc).__name__,
-            "error_message": error_msg,
+            "error_message": redact_secrets(error_msg),
+            "request_id": get_request_id(request),
         }
     )
     
@@ -210,6 +220,7 @@ async def database_operational_error_handler(request: Request, exc: OperationalE
         content={
             "detail": "Database connection error. Please check database availability.",
             "error": "database_unavailable",
+            "request_id": get_request_id(request),
         },
     )
 
@@ -225,7 +236,8 @@ async def database_disconnection_error_handler(request: Request, exc: Disconnect
             "method": request.method,
             "path": request.url.path,
             "error_type": type(exc).__name__,
-            "error_message": error_msg,
+            "error_message": redact_secrets(error_msg),
+            "request_id": get_request_id(request),
         }
     )
     
@@ -234,6 +246,7 @@ async def database_disconnection_error_handler(request: Request, exc: Disconnect
         content={
             "detail": "Database connection lost. Please retry.",
             "error": "database_disconnected",
+            "request_id": get_request_id(request),
         },
     )
 
@@ -249,7 +262,8 @@ async def database_error_handler(request: Request, exc: DatabaseError):
             "method": request.method,
             "path": request.url.path,
             "error_type": type(exc).__name__,
-            "error_message": error_msg,
+            "error_message": redact_secrets(error_msg),
+            "request_id": get_request_id(request),
         }
     )
     
@@ -258,6 +272,7 @@ async def database_error_handler(request: Request, exc: DatabaseError):
         content={
             "detail": "Database error occurred.",
             "error": "database_error",
+            "request_id": get_request_id(request),
         },
     )
 
@@ -311,7 +326,7 @@ register_error_handlers(app)
 async def global_exception_handler(request: Request, exc: Exception):
     """Handle all unhandled exceptions with detailed logging."""
     error_type = type(exc).__name__
-    error_msg = str(exc)
+    error_msg = redact_secrets(str(exc))
     
     logger.error(
         f"Unhandled exception: {error_type}: {error_msg}",
@@ -321,7 +336,8 @@ async def global_exception_handler(request: Request, exc: Exception):
             "path": request.url.path,
             "client": request.client.host if request.client else "unknown",
             "error_type": error_type,
-            "error_message": error_msg,
+            "error_message": redact_secrets(error_msg),
+            "request_id": get_request_id(request),
         }
     )
     
@@ -335,10 +351,18 @@ async def global_exception_handler(request: Request, exc: Exception):
         flush=True
     )
     
-    content: dict = {"detail": "An internal server error occurred.", "error": "internal_server_error"}
+    rid = get_request_id(request)
+    content: dict = {
+        "detail": "An internal server error occurred.",
+        "error": "internal_server_error",
+        "request_id": rid,
+    }
     if settings.debug:
         content["error_type"] = error_type
-    return JSONResponse(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, content=content)
+    headers = {REQUEST_ID_HEADER: rid} if rid else None
+    return JSONResponse(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, content=content, headers=headers
+    )
 
 # Include routers
 app.include_router(auth.router, prefix="/api/v1")

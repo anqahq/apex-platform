@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from apex.api.dependencies import AgentSession, get_agent_session
 from apex.api.v1.routes.chat import get_chat_service
 from apex.api.v1.schemas.public import PublicChatRequest, PublicChatResponse
+from apex.core.error_safety import redact_secrets
 from apex.services.chat_service import ChatService
 
 logger = logging.getLogger(__name__)
@@ -48,7 +49,7 @@ async def public_chat(
         logger.warning("Public chat blocked: %s", e)
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
     except Exception as e:
-        logger.error("Public chat error: %s", e, exc_info=True)
+        logger.error("Public chat error: %s", redact_secrets(str(e)), exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Chat execution failed.",

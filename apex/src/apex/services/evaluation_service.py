@@ -16,6 +16,7 @@ from apex.repositories.evaluation_repository import (
     EvaluationScoreRepository,
     SavedConversationRepository,
 )
+from apex.core.error_safety import safe_error_message
 from apex.runtime import AgentRuntime, ModelClient
 from apex.runtime.factory import build_runtime
 from apex.storage.conversation_state_store import ConversationStateStore
@@ -316,7 +317,7 @@ class EvaluationService:
                         "Judge failed for run %s conversation %s turn %s",
                         run_id, item.conversation_id, item.turn_index,
                     )
-                    return item, None, f"{type(exc).__name__}: {exc}"
+                    return item, None, safe_error_message(exc)
 
         async with self.runtime.client(judge_spec) as client:
             outcomes = await asyncio.gather(*(_judge_one(client, item) for item in scope_items))
