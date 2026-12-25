@@ -12,8 +12,8 @@ from apex.repositories.base import BaseRepository
 
 _BUILTIN_ROLES: dict[str, list[str]] = {
     "admin": ["*"],
-    "agent_builder": ["agents:*", "knowledge:*", "tools:*"],
-    "analyst": ["evaluation:read", "monitoring:read", "conversations:read"],
+    "agent_builder": ["agents:*", "knowledge:*", "tools:*", "connections:view"],
+    "analyst": ["evaluation:read", "monitoring:read", "conversations:read", "connections:view"],
     "end_user": ["chat:send", "chat:view_own"],
 }
 

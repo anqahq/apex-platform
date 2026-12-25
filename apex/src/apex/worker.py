@@ -22,6 +22,8 @@ from apex.core.config import settings
 from apex.core.error_safety import redact_secrets, safe_error_message
 from apex.core.database import AsyncSessionLocal, close_db, engine
 from apex.core.telemetry import setup_telemetry_safely, shutdown_provider
+from apex.repositories.connection_repository import ConnectionRepository
+from apex.services.connection_keys import ConnectionKeyHealth
 from apex.repositories.evaluation_repository import (
     EvaluationRunRepository,
     EvaluationScoreRepository,
@@ -59,6 +61,8 @@ async def process_evaluation_job(
                 conversation_state_store=store,
                 saved_conversation_repo=saved_conv_repo,
                 runtime=runtime_factory(),
+                connection_repo=ConnectionRepository(session),
+                key_health=ConnectionKeyHealth(session_factory),
             )
             await svc.execute_run(run_id)
             await session.commit()

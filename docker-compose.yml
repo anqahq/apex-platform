@@ -83,6 +83,7 @@ services:
       context: .
       dockerfile: apex/Dockerfile
     container_name: apex_backend
+    # No env_file: only the variables listed under `environment` reach the container.
     environment:
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-apex_db}
       SECRET_KEY: ${SECRET_KEY:-your-secret-key-change-in-production}
@@ -102,6 +103,15 @@ services:
       # Migration control: Set to false in production to run migrations manually
       RUN_MIGRATIONS_ON_STARTUP: ${RUN_MIGRATIONS_ON_STARTUP:-true}
       # LLM provider credentials (set in repo .env; Compose passes them into the container)
+      # Provider key policy (see docs/deployment.md): keys pasted in the portal need the encryption key
+      APEX_ENCRYPTION_KEY: ${APEX_ENCRYPTION_KEY:-}
+      # Server env vars connections may use as provider key; empty = none (opt in on single-tenant servers)
+      APEX_SHARED_KEY_ENV_VARS: ${APEX_SHARED_KEY_ENV_VARS:-}
+      # true = allow localhost/private/compose-service base URLs for ollama/openai_compatible connections
+      APEX_ALLOW_PRIVATE_MODEL_URLS: ${APEX_ALLOW_PRIVATE_MODEL_URLS:-false}
+      APEX_LICENSE_KEY: ${APEX_LICENSE_KEY:-}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8000}
+      PORTAL_URL: ${PORTAL_URL:-http://localhost:3000}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       GROQ_API_KEY: ${GROQ_API_KEY:-}
@@ -163,6 +173,7 @@ services:
       context: .
       dockerfile: apex/Dockerfile
     container_name: apex_worker
+    # No env_file: only the variables listed under `environment` reach the container.
     environment:
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-apex_db}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
@@ -170,6 +181,12 @@ services:
       APEX_FEATURES: ${APEX_FEATURES-retention}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       DEBUG: ${DEBUG:-false}
+      # Provider key policy (see docs/deployment.md): keys pasted in the portal need the encryption key
+      APEX_ENCRYPTION_KEY: ${APEX_ENCRYPTION_KEY:-}
+      # Server env vars connections may use as provider key; empty = none (opt in on single-tenant servers)
+      APEX_SHARED_KEY_ENV_VARS: ${APEX_SHARED_KEY_ENV_VARS:-}
+      # true = allow localhost/private/compose-service base URLs for ollama/openai_compatible connections
+      APEX_ALLOW_PRIVATE_MODEL_URLS: ${APEX_ALLOW_PRIVATE_MODEL_URLS:-false}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       GROQ_API_KEY: ${GROQ_API_KEY:-}

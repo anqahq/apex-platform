@@ -64,7 +64,10 @@ The optional cross-encoder `reranker` service (`BAAI/bge-reranker-base`) is off 
 | `DATABASE_URL` | Yes | asyncpg connection string |
 | `SECRET_KEY` | Yes | JWT signing secret — generate with `openssl rand -hex 32` |
 | `REDIS_URL` | Yes | Redis connection string |
-| At least one of `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY` | Yes | LLM provider key |
+| `APEX_ENCRYPTION_KEY` | To store provider keys in the portal | Fernet key encrypting stored API keys — generate with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. Comma-separated list rotates keys (first encrypts, all decrypt). Back it up: without it stored keys cannot be read |
+| `APEX_SHARED_KEY_ENV_VARS` | No (empty by default) | Comma-separated names of server env vars that connections may read as provider key, e.g. `OPENAI_API_KEY,ANTHROPIC_API_KEY`. Opt in only on a single-tenant server or with self-registration off: every registrant is admin of their own org and could otherwise spend your provider credit. Such keys are only sent to the provider's default URL (Azure: the endpoint in `AZURE_OPENAI_ENDPOINT`); a custom base URL needs a pasted key. `SECRET_KEY`, `APEX_ENCRYPTION_KEY`, `DATABASE_URL`, `REDIS_URL`, `POSTGRES_*`, `LANGFUSE_*` and names containing `PASSWORD`/`SECRET` are never usable |
+| `APEX_ALLOW_PRIVATE_MODEL_URLS` | No (`false`) | Set `true` to let `ollama` / `openai_compatible` connections use localhost, private-range or compose-service URLs (local Ollama, vLLM). Link-local and cloud-metadata addresses are always blocked; other providers never get private URLs |
+| A provider key | Yes | Either paste it in the portal (needs `APEX_ENCRYPTION_KEY`), or set e.g. `OPENAI_API_KEY` and list it in `APEX_SHARED_KEY_ENV_VARS` |
 | `POSTGRES_PASSWORD` | Yes (bundled stack) | Password of the bundled Postgres; the compose default is the placeholder `postgres` |
 | `APEX_LICENSE_KEY` | No | Enterprise license key. Required for the enterprise routes listed in README "Enterprise (license required)" (`require_enterprise`) |
 
@@ -72,7 +75,7 @@ See `.env.example` for the full list with comments.
 
 ### Using OpenRouter
 
-Set `OPENROUTER_API_KEY` in `.env` (forwarded to `apex` and `apex-worker`). In the portal create a connection with provider **OpenRouter** (key env var `OPENROUTER_API_KEY`; base URL `https://openrouter.ai/api/v1` is prefilled), then a model ref whose model id is an OpenRouter id, e.g. `anthropic/claude-sonnet-4.5`.
+Paste the key in the portal, or set `OPENROUTER_API_KEY` in `.env` (forwarded to `apex` and `apex-worker`) and add it to `APEX_SHARED_KEY_ENV_VARS`. In the portal create a connection with provider **OpenRouter** (key env var `OPENROUTER_API_KEY`; base URL `https://openrouter.ai/api/v1` is prefilled), then a model ref whose model id is an OpenRouter id, e.g. `anthropic/claude-sonnet-4.5`.
 
 ## Tracing (OpenTelemetry, optional)
 
@@ -133,6 +136,7 @@ Langfuse's own product telemetry is disabled in the compose file (`TELEMETRY_ENA
 
 - [ ] `SECRET_KEY` is a randomly generated value (not the placeholder)
 - [ ] `POSTGRES_PASSWORD` is not the default `postgres`
+- [ ] `APEX_ENCRYPTION_KEY` is set (generated Fernet key, backed up) if users store provider keys in the portal
 - [ ] TLS termination is handled by a reverse proxy (nginx, Caddy, Traefik) in front of ports 8000 and 3000
 - [ ] `DEBUG=false` (default)
 - [ ] `RUN_MIGRATIONS_ON_STARTUP=false` — run `alembic upgrade head` in an init container or separately
@@ -229,6 +233,10 @@ two scripts with `BACKUP_DATABASE_URL` exported.
   before moving them anywhere; that is the operator's responsibility.
 
 ### Upgrade notes
+
+**Provider keys from the environment are opt-in.** Connections with `auth_type=env` only work if their variable is listed in `APEX_SHARED_KEY_ENV_VARS` (empty by default) and the connection uses the provider's default URL. After upgrading, existing env-var connections fail ("This environment variable is not available for connections") until the operator sets e.g. `APEX_SHARED_KEY_ENV_VARS=OPENAI_API_KEY` or the connection is switched to a pasted key. Compose no longer loads `.env` wholesale (`env_file` removed): only variables listed under `environment` reach the containers. Custom `ollama`/`openai_compatible` URLs on localhost or private hosts need `APEX_ALLOW_PRIVATE_MODEL_URLS=true`. Migration `d6a3c9e4f218` adds `connections:view` to every role with an `agents:*` permission.
+
+**Rotating `APEX_ENCRYPTION_KEY`.** Prepend the new key (`new,old`), restart, then run `python -m apex.cli.reencrypt_keys` to re-encrypt every stored key with the first key. Only then remove the old key: stored keys still encrypted with a retired key become unreadable.
 
 **Embedding model change (MiniLM -> bge-small).** The default model moved from
 `all-MiniLM-L6-v2` to `BAAI/bge-small-en-v1.5`. Both are 384-dimensional, so nothing errors, but

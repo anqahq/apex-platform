@@ -73,7 +73,7 @@ def model_spec(provider: str, model_id: str, api_key_env_var: str | None, base_u
     from apex.runtime import ModelSpec
     from apex.runtime.providers import resolve_api_key
 
-    api_key = resolve_api_key(provider, api_key_env_var=api_key_env_var)
+    api_key = resolve_api_key(provider, api_key_env_var=api_key_env_var, base_url=base_url)
     return ModelSpec(provider=provider, model_id=model_id, api_key=api_key, base_url=base_url)
 
 

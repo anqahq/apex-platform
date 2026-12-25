@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
+from apex.repositories.connection_repository import ConnectionRepository
+from apex.services.connection_keys import ConnectionKeyHealth, guard_model_url, is_auth_failure, resolve_connection_key
 from apex.ml.evaluation.judge import JudgeConfig, JudgeResult, TurnInput, create_judge_model, run_judge
 from apex.ml.evaluation.turn_resolver import messages_to_full_transcript, messages_to_turn_input
 from apex.models.evaluation import EvaluationRun
@@ -55,13 +57,27 @@ class EvaluationService:
         saved_conversation_repo: SavedConversationRepository | None = None,
         webhook_service=None,
         runtime: AgentRuntime | None = None,
+        connection_repo: ConnectionRepository | None = None,
+        key_health: ConnectionKeyHealth | None = None,
     ):
+        self.connection_repo = connection_repo
+        self.key_health = key_health
         self.runtime = runtime or build_runtime()
         self.run_repo = run_repo
         self.score_repo = score_repo
         self.conversation_state_store = conversation_state_store
         self.saved_conversation_repo = saved_conversation_repo
         self.webhook_service = webhook_service
+
+    async def _judge_connection(self, config: JudgeConfig, organization_id: UUID):
+        """The saved connection a judge config points at, if any (still existing)."""
+        if not (config.connection_id and self.connection_repo):
+            return None
+        try:
+            connection_id = UUID(config.connection_id)
+        except ValueError:
+            return None
+        return await self.connection_repo.get_for_org(connection_id, organization_id)
 
     async def create_run(
         self,
@@ -293,6 +309,12 @@ class EvaluationService:
             logger.info("Evaluation run %s was claimed by another worker, skipping", run_id)
             return
         config = JudgeConfig.from_snapshot(run.judge_config_snapshot)
+        judge_conn = await self._judge_connection(config, run.organization_id)
+        if judge_conn is not None:
+            config.api_key = resolve_connection_key(judge_conn)
+        guard_model_url(
+            config.provider, judge_conn.connection_type if judge_conn else None, config.base_url
+        )
         scope_items = await self.resolve_scope_items(
             run.scope_type, run.scope_payload, organization_id=run.organization_id
         )
@@ -317,6 +339,9 @@ class EvaluationService:
                         "Judge failed for run %s conversation %s turn %s",
                         run_id, item.conversation_id, item.turn_index,
                     )
+                    if judge_conn is not None and self.key_health and is_auth_failure(exc):
+                        rejected = await self.key_health.mark_rejected(judge_conn)
+                        return item, None, rejected.message
                     return item, None, safe_error_message(exc)
 
         async with self.runtime.client(judge_spec) as client:

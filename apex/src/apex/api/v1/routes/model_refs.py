@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from apex.api.dependencies import get_current_principal
+from apex.api.v1.schemas.connections import connection_response
 from apex.api.v1.schemas.model_refs import ModelRefCreate, ModelRefResponse, ModelRefUpdate
 from apex.core.database import get_db
 from apex.repositories.connection_repository import ConnectionRepository
@@ -30,23 +31,7 @@ def _to_response(mr) -> ModelRefResponse:
         runtime_id=mr.runtime_id,
         config=mr.config,
         connection_id=mr.connection_id,
-        connection=(  # type: ignore[arg-type]
-            {
-                "id": conn.id,
-                "name": conn.name,
-                "connection_type": conn.connection_type,
-                "provider": conn.provider,
-                "base_url": conn.base_url,
-                "auth_type": conn.auth_type,
-                "api_key_env_var": conn.api_key_env_var,
-                "config": conn.config,
-                "organization_id": conn.organization_id,
-                "created_at": conn.created_at.isoformat(),
-                "updated_at": conn.updated_at.isoformat(),
-            }
-            if conn
-            else None
-        ),
+        connection=connection_response(conn) if conn else None,
         organization_id=mr.organization_id,
         created_at=mr.created_at.isoformat(),
         updated_at=mr.updated_at.isoformat(),

@@ -13,6 +13,7 @@ _PATTERNS = (
     re.compile(r"\bsk-[A-Za-z0-9_-]{4,}"),
     re.compile(r"(?i)([?&](?:api[_-]?key|key|token|access[_-]?token|apikey)=)[^&\s'\"]+"),
     re.compile(r"(?i)\b((?:api[_-]?key|authorization|secret|token)\s*[:=]\s*)[^\s,;&'\"]+"),
+    re.compile(r"(?i)([\"']api[_-]?key[\"']\s*:\s*[\"'])[^\"']*"),
     re.compile(rf"\b(?!{_UUID}\b)[A-Za-z0-9_-]{{32,}}\b"),
 )
 
@@ -29,7 +30,8 @@ def redact_secrets(text: str) -> str:
     out = _PATTERNS[1].sub(_REDACTED, out)
     out = _PATTERNS[2].sub(rf"\1{_REDACTED}", out)
     out = _PATTERNS[3].sub(rf"\1{_REDACTED}", out)
-    return _PATTERNS[4].sub(_REDACTED, out)
+    out = _PATTERNS[4].sub(rf"\1{_REDACTED}", out)
+    return _PATTERNS[5].sub(_REDACTED, out)
 
 
 def safe_error_message(exc: BaseException) -> str:

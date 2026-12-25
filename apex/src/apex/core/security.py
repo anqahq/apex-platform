@@ -36,6 +36,8 @@ ROLE_PERMISSIONS: Dict[str, List[str]] = {
         "tools:*",
         "monitoring:*",
         "org:manage",
+        "connections:manage",
+        "connections:view",
         "org:billing",
         "org:members",
         "chat:*",
@@ -45,6 +47,7 @@ ROLE_PERMISSIONS: Dict[str, List[str]] = {
         "agents:edit",
         "agents:view",
         "agents:delete",  # Own agents only
+        "connections:view",
         "knowledge:create",
         "knowledge:edit",
         "knowledge:view",
@@ -63,11 +66,13 @@ ROLE_PERMISSIONS: Dict[str, List[str]] = {
         "knowledge:delete",
         "knowledge:view",
         "agents:view",  # To see which agents use their content
+        "connections:view",
         "chat:*",
     ],
     "analyst": [
         "monitoring:view",
         "agents:view",
+        "connections:view",
         "knowledge:view",
         "chat:view",
     ],
@@ -254,8 +259,8 @@ def generate_public_token(secret_key: str) -> tuple[str, str, str, str]:
 
 
 _SCOPE_TO_PERMISSIONS: dict[str, list[str]] = {
-    "agents:read":      ["agents:view"],
-    "agents:write":     ["agents:create", "agents:edit", "agents:delete"],
+    "agents:read":      ["agents:view", "connections:view"],
+    "agents:write":     ["agents:create", "agents:edit", "agents:delete", "connections:view"],
     "knowledge:read":   ["knowledge:view"],
     "knowledge:write":  ["knowledge:create", "knowledge:edit", "knowledge:delete"],
     "evaluation:read":  ["evaluation:view"],

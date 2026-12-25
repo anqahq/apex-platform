@@ -4,6 +4,7 @@ import os
 
 import pytest
 
+from apex.core.config import settings
 from apex.ml.evaluation.judge import (
     DEFAULT_JUDGE_PROMPT_TEMPLATE,
     JudgeConfig,
@@ -131,6 +132,7 @@ async def test_run_judge_with_groq():
 def test_create_judge_model_openrouter(monkeypatch):
     key = "-".join(["fake", "or", "key"])
     monkeypatch.setenv("OPENROUTER_API_KEY", key)
+    monkeypatch.setattr(settings, "apex_shared_key_env_vars", "OPENROUTER_API_KEY")
     spec = create_judge_model(
         JudgeConfig(
             model="anthropic/claude-sonnet-4.5",

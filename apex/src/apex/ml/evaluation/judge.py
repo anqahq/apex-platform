@@ -76,6 +76,8 @@ class JudgeConfig:
     api_key_env_var: str | None = None
     base_url: str | None = None
     api_version: str | None = None
+    api_key: str | None = None  # resolved at run time from a stored connection key; never snapshotted
+    connection_id: str | None = None
 
     @classmethod
     def from_snapshot(cls, snapshot: dict[str, Any]) -> "JudgeConfig":
@@ -94,6 +96,7 @@ class JudgeConfig:
             api_key_env_var=snapshot.get("api_key_env_var"),
             base_url=snapshot.get("base_url"),
             api_version=snapshot.get("api_version"),
+            connection_id=snapshot.get("connection_id"),
         )
 
     @classmethod
@@ -122,7 +125,10 @@ def create_judge_model(config: JudgeConfig) -> ModelSpec:
     return ModelSpec(
         provider=config.provider,
         model_id=config.model,
-        api_key=resolve_api_key(config.provider, api_key_env_var=config.api_key_env_var),
+        api_key=config.api_key
+        or resolve_api_key(
+            config.provider, api_key_env_var=config.api_key_env_var, base_url=config.base_url
+        ),
         base_url=config.base_url,
         api_version=config.api_version,
     )
