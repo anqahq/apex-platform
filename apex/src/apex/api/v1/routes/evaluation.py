@@ -2,22 +2,36 @@
 
 from __future__ import annotations
 
-import logging
 from datetime import datetime
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, Query, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from apex.api.dependencies import get_current_principal
-from apex.api.providers import get_embedding_service
-from apex.core.audit_actions import Action
-from apex.services.audit_logger import AuditLogger, get_audit_logger
+from apex.api.v1.evaluation_providers import (
+    CatalogDep,
+    EvaluationServiceDep,
+    OrgId,
+    OwnedRun,
+    RequiredStore,
+    WeakSpotServiceDep,
+)
+from apex.api.v1.mappers import (
+    judge_config_to_response,
+    run_to_detail,
+    run_to_list_item,
+    run_to_suite_item,
+    saved_conversation_to_detail,
+    saved_conversation_to_list_item,
+    saved_conversation_to_response,
+    score_to_response,
+    suite_to_response,
+)
 from apex.api.v1.schemas.evaluation import (
     CreateRunRequest,
     CreateRunResponse,
     HumanScoreRequest,
-    InlineJudgeConfig,
     JudgeConfigCreate,
     JudgeConfigResponse,
     JudgeConfigUpdate,
@@ -27,7 +41,6 @@ from apex.api.v1.schemas.evaluation import (
     ListScoresResponse,
     ListTestSuitesResponse,
     RunDetailResponse,
-    RunListItem,
     RunSuiteRequest,
     SaveConversationRequest,
     SavedConversationResponse,
@@ -44,34 +57,31 @@ from apex.api.v1.schemas.evaluation import (
     WeakSpotItem,
     WeakSpotResponse,
 )
+from apex.core.audit_actions import Action
 from apex.core.database import get_db
-from apex.ml.evaluation.judge import DEFAULT_JUDGE_PROMPT_TEMPLATE
 from apex.jobs.enqueue import enqueue_evaluation_run
-from apex.repositories.evaluation_repository import (
-    EvaluationJudgeConfigRepository,
-    EvaluationRunRepository,
-    EvaluationScoreRepository,
-    SavedConversationRepository,
-    TestSuiteRepository,
+from apex.services.audit_logger import AuditLogger, get_audit_logger
+from apex.services.evaluation_catalog_service import (
+    CompareRow,
+    overall_scores,
+    row_delta,
 )
-from apex.repositories.model_ref_repository import ModelRefRepository
-from apex.runtime import AgentRuntime
-from apex.runtime.factory import get_agent_runtime
-from apex.services.evaluation_service import EvaluationService
-from apex.services.weak_spot_service import WeakSpotService
-
-def get_weak_spot_service(
-    request: Request,
-    db: AsyncSession = Depends(get_db),
-) -> WeakSpotService:
-    return WeakSpotService(
-        score_repo=EvaluationScoreRepository(db),
-        embedding_service=get_embedding_service(request),
-    )
-
-logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/evaluation", tags=["evaluation"])
+
+
+def _rounded(value: float | None) -> float | None:
+    return round(value, 2) if value is not None else None
+
+
+def _compare_item(row: CompareRow) -> SuiteCompareItem:
+    return SuiteCompareItem(
+        saved_conversation_id=str(row.saved_conversation_id),
+        label=row.label,
+        baseline_avg_score=_rounded(row.baseline),
+        new_avg_score=_rounded(row.new),
+        delta=row_delta(row),
+    )
 
 
 # --- Judge configs (Plan A.1) ---
@@ -79,32 +89,15 @@ router = APIRouter(prefix="/evaluation", tags=["evaluation"])
 
 @router.get("/judge-configs", response_model=ListJudgeConfigsResponse)
 async def list_judge_configs(
+    org_id: OrgId,
+    catalog: CatalogDep,
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=500),
-    db: AsyncSession = Depends(get_db),
-    user_data: dict = Depends(get_current_principal),
 ):
     """List judge configs for the current organization (paginated)."""
-    organization_id = UUID(user_data["org_id"])
-    judge_repo = EvaluationJudgeConfigRepository(db)
-    configs = await judge_repo.get_by_organization(
-        organization_id=organization_id, skip=skip, limit=limit
-    )
-    total = await judge_repo.count_by_organization(organization_id)
+    configs, total = await catalog.list_judge_configs(org_id, skip, limit)
     return ListJudgeConfigsResponse(
-        items=[
-            JudgeConfigResponse(
-                id=c.id,
-                name=c.name,
-                prompt_template=c.prompt_template,
-                rubric=c.rubric,
-                model_ref_id=c.model_ref_id,
-                organization_id=c.organization_id,
-                created_at=c.created_at.isoformat(),
-                updated_at=c.updated_at.isoformat(),
-            )
-            for c in configs
-        ],
+        items=[judge_config_to_response(c) for c in configs],
         total=total,
         skip=skip,
         limit=limit,
@@ -112,30 +105,9 @@ async def list_judge_configs(
 
 
 @router.get("/judge-configs/{config_id}", response_model=JudgeConfigResponse)
-async def get_judge_config(
-    config_id: UUID,
-    db: AsyncSession = Depends(get_db),
-    user_data: dict = Depends(get_current_principal),
-):
+async def get_judge_config(config_id: UUID, org_id: OrgId, catalog: CatalogDep):
     """Get a judge config by ID (must belong to your organization)."""
-    organization_id = UUID(user_data["org_id"])
-    judge_repo = EvaluationJudgeConfigRepository(db)
-    config = await judge_repo.get_by_id_and_organization(config_id, organization_id)
-    if not config:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Judge config not found",
-        )
-    return JudgeConfigResponse(
-        id=config.id,
-        name=config.name,
-        prompt_template=config.prompt_template,
-        rubric=config.rubric,
-        model_ref_id=config.model_ref_id,
-        organization_id=config.organization_id,
-        created_at=config.created_at.isoformat(),
-        updated_at=config.updated_at.isoformat(),
-    )
+    return judge_config_to_response(await catalog.get_judge_config(config_id, org_id))
 
 
 @router.post(
@@ -143,169 +115,59 @@ async def get_judge_config(
     response_model=JudgeConfigResponse,
     status_code=status.HTTP_201_CREATED,
 )
-async def create_judge_config(
-    body: JudgeConfigCreate,
-    db: AsyncSession = Depends(get_db),
-    user_data: dict = Depends(get_current_principal),
-):
+async def create_judge_config(body: JudgeConfigCreate, org_id: OrgId, catalog: CatalogDep):
     """Create a judge config (model_ref_id must belong to your organization)."""
-    organization_id = UUID(user_data["org_id"])
-    model_ref_repo = ModelRefRepository(db)
-    model_ref = await model_ref_repo.get_for_org(body.model_ref_id, organization_id)
-    if not model_ref:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Model ref not found or does not belong to your organization",
-        )
-    judge_repo = EvaluationJudgeConfigRepository(db)
-    config = await judge_repo.create(
+    config = await catalog.create_judge_config(
+        org_id=org_id,
         name=body.name,
         prompt_template=body.prompt_template,
         rubric=body.rubric,
         model_ref_id=body.model_ref_id,
-        organization_id=organization_id,
     )
-    return JudgeConfigResponse(
-        id=config.id,
-        name=config.name,
-        prompt_template=config.prompt_template,
-        rubric=config.rubric,
-        model_ref_id=config.model_ref_id,
-        organization_id=config.organization_id,
-        created_at=config.created_at.isoformat(),
-        updated_at=config.updated_at.isoformat(),
-    )
+    return judge_config_to_response(config)
 
 
 @router.patch("/judge-configs/{config_id}", response_model=JudgeConfigResponse)
 async def update_judge_config(
-    config_id: UUID,
-    body: JudgeConfigUpdate,
-    db: AsyncSession = Depends(get_db),
-    user_data: dict = Depends(get_current_principal),
+    config_id: UUID, body: JudgeConfigUpdate, org_id: OrgId, catalog: CatalogDep
 ):
     """Update a judge config (partial; only provided fields are updated)."""
-    organization_id = UUID(user_data["org_id"])
-    judge_repo = EvaluationJudgeConfigRepository(db)
-    config = await judge_repo.get_by_id_and_organization(config_id, organization_id)
-    if not config:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Judge config not found",
-        )
-    if body.model_ref_id is not None:
-        model_ref_repo = ModelRefRepository(db)
-        model_ref = await model_ref_repo.get_for_org(body.model_ref_id, organization_id)
-        if not model_ref:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Model ref not found or does not belong to your organization",
-            )
-    update_data = body.model_dump(exclude_unset=True)
-    config = await judge_repo.update(config_id, **update_data)
-    if config is None:
-        raise HTTPException(status_code=404, detail="Judge config not found")
-    return JudgeConfigResponse(
-        id=config.id,
-        name=config.name,
-        prompt_template=config.prompt_template,
-        rubric=config.rubric,
-        model_ref_id=config.model_ref_id,
-        organization_id=config.organization_id,
-        created_at=config.created_at.isoformat(),
-        updated_at=config.updated_at.isoformat(),
+    config = await catalog.update_judge_config(
+        config_id, org_id, body.model_dump(exclude_unset=True)
     )
+    return judge_config_to_response(config)
 
 
 @router.delete("/judge-configs/{config_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_judge_config(
-    config_id: UUID,
-    db: AsyncSession = Depends(get_db),
-    user_data: dict = Depends(get_current_principal),
-):
+async def delete_judge_config(config_id: UUID, org_id: OrgId, catalog: CatalogDep):
     """Delete a judge config (must belong to your organization)."""
-    organization_id = UUID(user_data["org_id"])
-    judge_repo = EvaluationJudgeConfigRepository(db)
-    config = await judge_repo.get_by_id_and_organization(config_id, organization_id)
-    if not config:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Judge config not found",
-        )
-    await judge_repo.delete(config_id)
+    await catalog.delete_judge_config(config_id, org_id)
 
 
 # --- Saved conversations (Plan B.1) ---
 
 
-@router.get(
-    "/saved-conversations",
-    response_model=ListSavedConversationsResponse,
-)
+@router.get("/saved-conversations", response_model=ListSavedConversationsResponse)
 async def list_saved_conversations(
+    org_id: OrgId,
+    catalog: CatalogDep,
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=500),
-    db: AsyncSession = Depends(get_db),
-    user_data: dict = Depends(get_current_principal),
 ):
     """List saved conversations for the current organization (paginated)."""
-    organization_id = UUID(user_data["org_id"])
-    repo = SavedConversationRepository(db)
-    items = await repo.list_by_organization(
-        organization_id=organization_id, skip=skip, limit=limit
-    )
-    total = await repo.count_by_organization(organization_id)
+    items, total = await catalog.list_saved_conversations(org_id, skip, limit)
     return ListSavedConversationsResponse(
-        items=[
-            SavedConversationResponse(
-                id=s.id,
-                organization_id=s.organization_id,
-                conversation_id=s.conversation_id,
-                user_id=s.user_id,
-                label=s.label,
-                agent_id=s.agent_id,
-                message_count=len(s.messages) if s.messages else 0,
-                created_at=s.created_at.isoformat(),
-                updated_at=s.updated_at.isoformat(),
-            )
-            for s in items
-        ],
+        items=[saved_conversation_to_list_item(s) for s in items],
         total=total,
         skip=skip,
         limit=limit,
     )
 
 
-@router.get(
-    "/saved-conversations/{saved_id}",
-    response_model=SavedConversationResponse,
-)
-async def get_saved_conversation(
-    saved_id: UUID,
-    db: AsyncSession = Depends(get_db),
-    user_data: dict = Depends(get_current_principal),
-):
+@router.get("/saved-conversations/{saved_id}", response_model=SavedConversationResponse)
+async def get_saved_conversation(saved_id: UUID, org_id: OrgId, catalog: CatalogDep):
     """Get a saved conversation by ID (must belong to your organization)."""
-    organization_id = UUID(user_data["org_id"])
-    repo = SavedConversationRepository(db)
-    saved = await repo.get_by_id_and_organization(saved_id, organization_id)
-    if not saved:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Saved conversation not found",
-        )
-    return SavedConversationResponse(
-        id=saved.id,
-        organization_id=saved.organization_id,
-        conversation_id=saved.conversation_id,
-        user_id=saved.user_id,
-        label=saved.label,
-        agent_id=saved.agent_id,
-        messages=saved.messages,
-        message_count=len(saved.messages) if saved.messages else 0,
-        created_at=saved.created_at.isoformat(),
-        updated_at=saved.updated_at.isoformat(),
-    )
+    return saved_conversation_to_detail(await catalog.get_saved_conversation(saved_id, org_id))
 
 
 @router.post(
@@ -315,208 +177,72 @@ async def get_saved_conversation(
 )
 async def persist_conversation(
     body: SaveConversationRequest,
-    request: Request,
-    db: AsyncSession = Depends(get_db),
+    store: RequiredStore,
+    catalog: CatalogDep,
+    org_id: OrgId,
     user_data: dict = Depends(get_current_principal),
 ):
     """
     Save a conversation for evaluation. The conversation must exist in conversation state for the
     current user (e.g. from Test Agent). user_id and organization_id are taken from auth.
     """
-    organization_id = UUID(user_data["org_id"])
     user_id = UUID(user_data["sub"])
-    store = getattr(request.app.state, "conversation_state_store", None)
-    if store is None:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Conversation state unavailable; cannot verify conversation",
-        )
     state = await store.get(str(user_id), body.conversation_id)
-    if not state:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Conversation not found or no longer available; save from Test Agent while the conversation is active",
-        )
-    repo = SavedConversationRepository(db)
-    saved = await repo.create(
-        organization_id=organization_id,
-        conversation_id=body.conversation_id,
+    saved = await catalog.save_conversation(
+        org_id=org_id,
         user_id=user_id,
+        conversation_id=body.conversation_id,
         label=body.label,
         agent_id=body.agent_id,
-        messages=state.messages,
+        state=state,
     )
-    return SavedConversationResponse(
-        id=saved.id,
-        organization_id=saved.organization_id,
-        conversation_id=saved.conversation_id,
-        user_id=saved.user_id,
-        label=saved.label,
-        agent_id=saved.agent_id,
-        created_at=saved.created_at.isoformat(),
-        updated_at=saved.updated_at.isoformat(),
-    )
+    return saved_conversation_to_response(saved)
 
 
-@router.delete(
-    "/saved-conversations/{saved_id}",
-    status_code=status.HTTP_204_NO_CONTENT,
-)
-async def delete_saved_conversation(
-    saved_id: UUID,
-    db: AsyncSession = Depends(get_db),
-    user_data: dict = Depends(get_current_principal),
-):
+@router.delete("/saved-conversations/{saved_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_saved_conversation(saved_id: UUID, org_id: OrgId, catalog: CatalogDep):
     """Delete a saved conversation (must belong to your organization)."""
-    organization_id = UUID(user_data["org_id"])
-    repo = SavedConversationRepository(db)
-    saved = await repo.get_by_id_and_organization(saved_id, organization_id)
-    if not saved:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Saved conversation not found",
-        )
-    await repo.delete(saved_id)
+    await catalog.delete_saved_conversation(saved_id, org_id)
 
 
-def _build_judge_snapshot_from_model_ref(model_ref) -> dict:
-    """Build judge_config_snapshot dict from a ModelRef (with connection loaded)."""
-    conn = model_ref.connection
-    prov = (conn.provider or "openai").lower()
-    snap: dict = {
-        "model": model_ref.runtime_id,
-        "provider": prov,
-        "prompt_template": None,  # caller must set
-        "rubric": None,
-        "api_key_env_var": conn.api_key_env_var,
-        "base_url": conn.base_url,
-    }
-    if prov == "azure_openai":
-        cfg = conn.config or {}
-        if cfg.get("api_version"):
-            snap["api_version"] = cfg["api_version"]
-    return snap
-
-
-async def _resolve_judge_config_snapshot(
-    db: AsyncSession,
-    organization_id: UUID,
-    judge_config_id: UUID | None,
-    inline_judge_config: InlineJudgeConfig | None,
-) -> dict:
-    """
-    Resolve request to a judge_config_snapshot dict for storage on the run.
-    Requires exactly one of judge_config_id or inline_judge_config (with model_ref_id).
-    No defaults; fails if neither provided or inline is missing model_ref_id.
-    """
-    if judge_config_id is not None and inline_judge_config is not None:
-        raise ValueError("Provide either judge_config_id or inline_judge_config, not both")
-
-    if judge_config_id is None and inline_judge_config is None:
-        raise ValueError(
-            "Must provide judge_config_id or inline_judge_config; evaluation requires explicit judge configuration"
-        )
-
-    if judge_config_id is not None:
-        judge_repo = EvaluationJudgeConfigRepository(db)
-        model_ref_repo = ModelRefRepository(db)
-        config = await judge_repo.get_by_id_and_organization(judge_config_id, organization_id)
-        if not config:
-            raise ValueError(f"Judge config {judge_config_id} not found")
-        model_ref = await model_ref_repo.get_for_org(config.model_ref_id, organization_id)
-        if not model_ref or not model_ref.connection:
-            raise ValueError("Judge config model ref or connection not found")
-        snapshot = _build_judge_snapshot_from_model_ref(model_ref)
-        snapshot["prompt_template"] = config.prompt_template
-        snapshot["rubric"] = config.rubric
-        return snapshot
-
-    # Inline (required model_ref_id)
-    assert inline_judge_config is not None  # guaranteed by the checks above
-    if inline_judge_config.model_ref_id is None:
-        raise ValueError(
-            "inline_judge_config must include model_ref_id; evaluation requires explicit judge model"
-        )
-    model_ref_repo = ModelRefRepository(db)
-    model_ref = await model_ref_repo.get_for_org(
-        inline_judge_config.model_ref_id, organization_id
-    )
-    if not model_ref or not model_ref.connection:
-        raise ValueError("Inline model_ref_id not found")
-    snapshot = _build_judge_snapshot_from_model_ref(model_ref)
-    snapshot["prompt_template"] = (
-        inline_judge_config.prompt_template or DEFAULT_JUDGE_PROMPT_TEMPLATE
-    )
-    snapshot["rubric"] = inline_judge_config.rubric
-    return snapshot
+# --- Runs and scores ---
 
 
 @router.post("/runs", response_model=CreateRunResponse, status_code=status.HTTP_201_CREATED)
 async def create_evaluation_run(
     body: CreateRunRequest,
     request: Request,
+    org_id: OrgId,
+    catalog: CatalogDep,
+    svc: EvaluationServiceDep,
     db: AsyncSession = Depends(get_db),
     user_data: dict = Depends(get_current_principal),
     audit: AuditLogger = Depends(get_audit_logger),
-    runtime: AgentRuntime = Depends(get_agent_runtime),
 ):
     """
     Create an evaluation run, enqueue it for the worker, and return run_id.
     Body: scope_type, scope_payload, and either judge_config_id or inline_judge_config (with model_ref_id required).
     """
-    organization_id = UUID(user_data["org_id"])
-    if body.scope_type not in ("single", "batch", "conversation"):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="scope_type must be 'single', 'batch', or 'conversation'",
-        )
-    saved_conv_id = body.scope_payload.get("saved_conversation_id")
-    if saved_conv_id is not None:
-        try:
-            sid = UUID(saved_conv_id) if isinstance(saved_conv_id, str) else saved_conv_id
-        except (TypeError, ValueError):
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Invalid saved_conversation_id",
-            )
-        saved_repo = SavedConversationRepository(db)
-        saved = await saved_repo.get_by_id_and_organization(sid, organization_id)
-        if not saved:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Saved conversation not found or not in this organization",
-            )
-        if not saved.messages:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Saved conversation has no message snapshot; save it again from Test Agent",
-            )
-    try:
-        judge_snapshot = await _resolve_judge_config_snapshot(
-            db, organization_id, body.judge_config_id, body.inline_judge_config
-        )
-    except ValueError as e:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
-
-    run_repo = EvaluationRunRepository(db)
-    score_repo = EvaluationScoreRepository(db)
-    store = getattr(request.app.state, "conversation_state_store", None)
-    svc = EvaluationService(
-        run_repo=run_repo,
-        score_repo=score_repo,
-        conversation_state_store=store,
-        runtime=runtime,
+    await catalog.validate_run_scope(org_id, body.scope_type, body.scope_payload)
+    inline = body.inline_judge_config
+    judge_snapshot = await catalog.resolve_judge_snapshot(
+        org_id,
+        body.judge_config_id,
+        inline.model_ref_id if inline else None,
+        inline.prompt_template if inline else None,
+        inline.rubric if inline else None,
+        inline is not None,
     )
     run = await svc.create_run(
         name=body.name,
         scope_type=body.scope_type,
         scope_payload=body.scope_payload,
         judge_config_snapshot=judge_snapshot,
-        organization_id=organization_id,
+        organization_id=org_id,
         agent_id=body.agent_id,
         judge_config_id=body.judge_config_id,
     )
-    await enqueue_evaluation_run(db, run.id, organization_id)
+    await enqueue_evaluation_run(db, run.id, org_id)
     await audit.log(
         action=Action.EVAL_RUN_CREATED,
         resource_type="eval_run",
@@ -529,75 +255,20 @@ async def create_evaluation_run(
 
 
 @router.get("/runs/{run_id}", response_model=RunDetailResponse)
-async def get_evaluation_run(
-    run_id: UUID,
-    db: AsyncSession = Depends(get_db),
-    user_data: dict = Depends(get_current_principal),
-):
+async def get_evaluation_run(run: OwnedRun, catalog: CatalogDep):
     """Get run status and summary (e.g. score count)."""
-    organization_id = UUID(user_data["org_id"])
-    run_repo = EvaluationRunRepository(db)
-    score_repo = EvaluationScoreRepository(db)
-    run = await run_repo.get(run_id)
-    if not run or run.organization_id != organization_id:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Evaluation run not found",
-        )
-    score_count = await score_repo.count_by_run_id(run_id)
-    return RunDetailResponse(
-        id=run.id,
-        name=run.name,
-        scope_type=run.scope_type,
-        status=run.status,
-        score_count=score_count,
-        error_message=run.error_message,
-        organization_id=run.organization_id,
-        agent_id=run.agent_id,
-        judge_config_id=run.judge_config_id,
-        created_at=run.created_at.isoformat(),
-        updated_at=run.updated_at.isoformat(),
-    )
+    return run_to_detail(run, await catalog.score_count(run.id))
 
 
 @router.get("/runs/{run_id}/scores", response_model=ListScoresResponse)
 async def list_evaluation_scores(
-    run_id: UUID,
-    skip: int = 0,
-    limit: int = 100,
-    db: AsyncSession = Depends(get_db),
-    user_data: dict = Depends(get_current_principal),
+    run: OwnedRun, catalog: CatalogDep, skip: int = 0, limit: int = 100
 ):
     """List scores for a run (paginated)."""
-    organization_id = UUID(user_data["org_id"])
-    run_repo = EvaluationRunRepository(db)
-    score_repo = EvaluationScoreRepository(db)
-    run = await run_repo.get(run_id)
-    if not run or run.organization_id != organization_id:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Evaluation run not found",
-        )
-    total = await score_repo.count_by_run_id(run_id)
-    scores = await score_repo.list_by_run_id(run_id, skip=skip, limit=limit)
+    scores, total = await catalog.list_scores(run.id, skip, limit)
     return ListScoresResponse(
-        run_id=run_id,
-        items=[
-            ScoreResponse(
-                id=s.id,
-                run_id=s.run_id,
-                conversation_id=s.conversation_id,
-                turn_index=s.turn_index,
-                scores=s.scores,
-                raw_judge_output=s.raw_judge_output,
-                human_score=s.human_score,
-                human_comment=s.human_comment,
-                human_reviewed_at=s.human_reviewed_at.isoformat() if s.human_reviewed_at else None,
-                saved_conversation_id=s.saved_conversation_id,
-                created_at=s.created_at.isoformat(),
-            )
-            for s in scores
-        ],
+        run_id=run.id,
+        items=[score_to_response(s) for s in scores],
         total=total,
         skip=skip,
         limit=limit,
@@ -610,375 +281,158 @@ async def list_evaluation_scores(
     status_code=status.HTTP_200_OK,
 )
 async def submit_human_score(
-    run_id: UUID,
-    score_id: UUID,
-    body: HumanScoreRequest,
-    db: AsyncSession = Depends(get_db),
-    user_data: dict = Depends(get_current_principal),
+    run: OwnedRun, score_id: UUID, body: HumanScoreRequest, catalog: CatalogDep
 ):
     """
     Record a human score and optional comment for a given evaluation score.
     The score must belong to the specified run; the run must belong to your organization.
     """
-    organization_id = UUID(user_data["org_id"])
-    run_repo = EvaluationRunRepository(db)
-    score_repo = EvaluationScoreRepository(db)
-    run = await run_repo.get(run_id)
-    if not run or run.organization_id != organization_id:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Evaluation run not found",
-        )
-    score = await score_repo.set_human_review(
-        score_id=score_id,
-        run_id=run_id,
-        human_score=body.score,
-        human_comment=body.comment,
-    )
-    if not score:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Evaluation score not found for this run",
-        )
-    return ScoreResponse(
-        id=score.id,
-        run_id=score.run_id,
-        conversation_id=score.conversation_id,
-        turn_index=score.turn_index,
-        scores=score.scores,
-        raw_judge_output=score.raw_judge_output,
-        human_score=score.human_score,
-        human_comment=score.human_comment,
-        human_reviewed_at=score.human_reviewed_at.isoformat() if score.human_reviewed_at else None,
-        saved_conversation_id=score.saved_conversation_id,
-        created_at=score.created_at.isoformat(),
-    )
+    score = await catalog.submit_human_score(run.id, score_id, body.score, body.comment)
+    return score_to_response(score)
 
 
 @router.get("/runs", response_model=ListRunsResponse)
 async def list_evaluation_runs(
+    org_id: OrgId,
+    catalog: CatalogDep,
     run_status: str | None = Query(None, alias="status", description="Filter by run status"),
     created_after: datetime | None = None,
     created_before: datetime | None = None,
     skip: int = 0,
     limit: int = 100,
-    db: AsyncSession = Depends(get_db),
-    user_data: dict = Depends(get_current_principal),
 ):
     """List evaluation runs (filter by time, status)."""
-    organization_id = UUID(user_data["org_id"])
-    run_repo = EvaluationRunRepository(db)
-    score_repo = EvaluationScoreRepository(db)
-    runs = await run_repo.list_by_organization(
-        organization_id=organization_id,
-        status=run_status,
-        created_after=created_after,
-        created_before=created_before,
+    runs, total = await catalog.list_runs(
+        org_id, run_status, created_after, created_before, skip, limit
+    )
+    return ListRunsResponse(
+        items=[run_to_list_item(run, count) for run, count in runs],
+        total=total,
         skip=skip,
         limit=limit,
     )
-    total = await run_repo.count_by_organization(
-        organization_id=organization_id,
-        status=run_status,
-        created_after=created_after,
-        created_before=created_before,
-    )
-    items = []
-    for run in runs:
-        count = await score_repo.count_by_run_id(run.id)
-        items.append(
-            RunListItem(
-                id=run.id,
-                name=run.name,
-                scope_type=run.scope_type,
-                status=run.status,
-                score_count=count,
-                error_message=run.error_message,
-                created_at=run.created_at.isoformat(),
-                updated_at=run.updated_at.isoformat(),
-            )
-        )
-    return ListRunsResponse(items=items, total=total, skip=skip, limit=limit)
 
 
 @router.get("/trends", response_model=TrendsResponse)
 async def get_score_trends(
+    org_id: OrgId,
+    catalog: CatalogDep,
     days: int = Query(30, ge=1, le=365, description="Lookback window in days"),
-    db: AsyncSession = Depends(get_db),
-    user_data: dict = Depends(get_current_principal),
 ):
     """Daily average scores per agent for completed runs in the last N days."""
-    from collections import defaultdict
-
-    organization_id = UUID(user_data["org_id"])
-    score_repo = EvaluationScoreRepository(db)
-    raw = await score_repo.get_score_trends(organization_id, days=days)
-
-    groups: dict[tuple, dict] = defaultdict(lambda: {"score_means": [], "agent_name": None})
-    for row in raw:
-        key = (row["date"], row["agent_id"])
-        scores = row["scores"]
-        if scores:
-            mean = sum(float(v) for v in scores.values()) / len(scores)
-            groups[key]["score_means"].append(mean)
-        if groups[key]["agent_name"] is None:
-            groups[key]["agent_name"] = row["agent_name"]
-
-    data_points = []
-    for (date, agent_id), val in sorted(groups.items()):
-        means = val["score_means"]
-        if not means:
-            continue
-        data_points.append(
-            ScoreTrendPoint(
-                date=date,
-                agent_id=agent_id,
-                agent_name=val["agent_name"],
-                avg_score=round(sum(means) / len(means), 2),
-                score_count=len(means),
-            )
-        )
-
-    return TrendsResponse(data_points=data_points)
+    points = await catalog.score_trends(org_id, days)
+    return TrendsResponse(data_points=[ScoreTrendPoint(**p) for p in points])
 
 
 # --- Test suites ---
 
 
-def _suite_response(suite) -> TestSuiteResponse:
-    return TestSuiteResponse(
-        id=suite.id,
-        name=suite.name,
-        organization_id=suite.organization_id,
-        agent_id=suite.agent_id,
-        saved_conversation_ids=[UUID(s) if isinstance(s, str) else s for s in (suite.saved_conversation_ids or [])],
-        created_at=suite.created_at.isoformat(),
-        updated_at=suite.updated_at.isoformat(),
-    )
-
-
 @router.get("/test-suites", response_model=ListTestSuitesResponse)
 async def list_test_suites(
+    org_id: OrgId,
+    catalog: CatalogDep,
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=500),
-    db: AsyncSession = Depends(get_db),
-    user_data: dict = Depends(get_current_principal),
 ):
-    organization_id = UUID(user_data["org_id"])
-    repo = TestSuiteRepository(db)
-    items = await repo.list_by_organization(organization_id, skip=skip, limit=limit)
-    total = await repo.count_by_organization(organization_id)
+    items, total = await catalog.list_suites(org_id, skip, limit)
     return ListTestSuitesResponse(
-        items=[_suite_response(s) for s in items],
-        total=total, skip=skip, limit=limit,
+        items=[suite_to_response(s) for s in items],
+        total=total,
+        skip=skip,
+        limit=limit,
     )
 
 
 @router.post("/test-suites", response_model=TestSuiteResponse, status_code=status.HTTP_201_CREATED)
-async def create_test_suite(
-    body: TestSuiteCreate,
-    db: AsyncSession = Depends(get_db),
-    user_data: dict = Depends(get_current_principal),
-):
-    organization_id = UUID(user_data["org_id"])
-    repo = TestSuiteRepository(db)
-    suite = await repo.create(
-        name=body.name,
-        organization_id=organization_id,
-        agent_id=body.agent_id,
-        saved_conversation_ids=[str(s) for s in body.saved_conversation_ids],
+async def create_test_suite(body: TestSuiteCreate, org_id: OrgId, catalog: CatalogDep):
+    suite = await catalog.create_suite(
+        org_id, body.name, body.agent_id, body.saved_conversation_ids
     )
-    await db.commit()
-    return _suite_response(suite)
+    return suite_to_response(suite)
 
 
 @router.get("/test-suites/{suite_id}", response_model=TestSuiteResponse)
-async def get_test_suite(
-    suite_id: UUID,
-    db: AsyncSession = Depends(get_db),
-    user_data: dict = Depends(get_current_principal),
-):
-    organization_id = UUID(user_data["org_id"])
-    repo = TestSuiteRepository(db)
-    suite = await repo.get_by_id_and_organization(suite_id, organization_id)
-    if not suite:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Test suite not found")
-    return _suite_response(suite)
+async def get_test_suite(suite_id: UUID, org_id: OrgId, catalog: CatalogDep):
+    return suite_to_response(await catalog.get_suite(suite_id, org_id))
 
 
 @router.patch("/test-suites/{suite_id}", response_model=TestSuiteResponse)
 async def update_test_suite(
-    suite_id: UUID,
-    body: TestSuiteUpdate,
-    db: AsyncSession = Depends(get_db),
-    user_data: dict = Depends(get_current_principal),
+    suite_id: UUID, body: TestSuiteUpdate, org_id: OrgId, catalog: CatalogDep
 ):
-    organization_id = UUID(user_data["org_id"])
-    repo = TestSuiteRepository(db)
-    suite = await repo.get_by_id_and_organization(suite_id, organization_id)
-    if not suite:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Test suite not found")
-    update_data = body.model_dump(exclude_unset=True)
-    if "saved_conversation_ids" in update_data and update_data["saved_conversation_ids"] is not None:
-        update_data["saved_conversation_ids"] = [str(s) for s in update_data["saved_conversation_ids"]]
-    suite = await repo.update(suite_id, **update_data)
-    await db.commit()
-    return _suite_response(suite)
+    suite = await catalog.update_suite(suite_id, org_id, body.model_dump(exclude_unset=True))
+    return suite_to_response(suite)
 
 
 @router.delete("/test-suites/{suite_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_test_suite(
-    suite_id: UUID,
-    db: AsyncSession = Depends(get_db),
-    user_data: dict = Depends(get_current_principal),
-):
-    organization_id = UUID(user_data["org_id"])
-    repo = TestSuiteRepository(db)
-    suite = await repo.get_by_id_and_organization(suite_id, organization_id)
-    if not suite:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Test suite not found")
-    await repo.delete(suite_id)
-    await db.commit()
+async def delete_test_suite(suite_id: UUID, org_id: OrgId, catalog: CatalogDep):
+    await catalog.delete_suite(suite_id, org_id)
 
 
-@router.post("/test-suites/{suite_id}/run", response_model=CreateRunResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/test-suites/{suite_id}/run",
+    response_model=CreateRunResponse,
+    status_code=status.HTTP_201_CREATED,
+)
 async def run_test_suite(
     suite_id: UUID,
     body: RunSuiteRequest,
-    request: Request,
+    org_id: OrgId,
+    catalog: CatalogDep,
+    svc: EvaluationServiceDep,
     db: AsyncSession = Depends(get_db),
-    user_data: dict = Depends(get_current_principal),
-    runtime: AgentRuntime = Depends(get_agent_runtime),
 ):
     """Trigger a batch evaluation run for a test suite."""
-    organization_id = UUID(user_data["org_id"])
-    suite_repo = TestSuiteRepository(db)
-    suite = await suite_repo.get_by_id_and_organization(suite_id, organization_id)
-    if not suite:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Test suite not found")
-    if not suite.saved_conversation_ids:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Test suite has no conversations")
-
-    try:
-        judge_snapshot = await _resolve_judge_config_snapshot(
-            db, organization_id, body.judge_config_id, body.inline_judge_config
-        )
-    except ValueError as e:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
-
-    run_repo = EvaluationRunRepository(db)
-    score_repo = EvaluationScoreRepository(db)
-    store = getattr(request.app.state, "conversation_state_store", None)
-    svc = EvaluationService(
-        run_repo=run_repo,
-        score_repo=score_repo,
-        conversation_state_store=store,
-        runtime=runtime,
+    suite = await catalog.get_runnable_suite(suite_id, org_id)
+    inline = body.inline_judge_config
+    judge_snapshot = await catalog.resolve_judge_snapshot(
+        org_id,
+        body.judge_config_id,
+        inline.model_ref_id if inline else None,
+        inline.prompt_template if inline else None,
+        inline.rubric if inline else None,
+        inline is not None,
     )
-
-    scope_payload = {"items": [{"saved_conversation_id": str(s)} for s in suite.saved_conversation_ids]}
+    scope_payload = {
+        "items": [{"saved_conversation_id": str(s)} for s in suite.saved_conversation_ids]
+    }
     run = await svc.create_run(
         name=body.name or f"{suite.name} — run",
         scope_type="batch",
         scope_payload=scope_payload,
         judge_config_snapshot=judge_snapshot,
-        organization_id=organization_id,
+        organization_id=org_id,
         agent_id=suite.agent_id,
         judge_config_id=body.judge_config_id,
     )
-    # Link run to suite
-    await run_repo.update(run.id, test_suite_id=suite_id)
-    await enqueue_evaluation_run(db, run.id, organization_id)
-    await db.commit()
+    await catalog.link_run_to_suite(run.id, suite_id)
+    await enqueue_evaluation_run(db, run.id, org_id)
+    await catalog.commit()
     return CreateRunResponse(run_id=run.id)
 
 
 @router.get("/test-suites/{suite_id}/runs", response_model=list[SuiteRunListItem])
-async def list_suite_runs(
-    suite_id: UUID,
-    db: AsyncSession = Depends(get_db),
-    user_data: dict = Depends(get_current_principal),
-):
-    organization_id = UUID(user_data["org_id"])
-    suite_repo = TestSuiteRepository(db)
-    suite = await suite_repo.get_by_id_and_organization(suite_id, organization_id)
-    if not suite:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Test suite not found")
-    run_repo = EvaluationRunRepository(db)
-    score_repo = EvaluationScoreRepository(db)
-    runs = await run_repo.list_by_test_suite(suite_id, organization_id)
-    items = []
-    for run in runs:
-        count = await score_repo.count_by_run_id(run.id)
-        items.append(SuiteRunListItem(
-            id=run.id,
-            name=run.name,
-            status=run.status,
-            score_count=count,
-            error_message=run.error_message,
-            created_at=run.created_at.isoformat(),
-        ))
-    return items
+async def list_suite_runs(suite_id: UUID, org_id: OrgId, catalog: CatalogDep):
+    runs = await catalog.list_suite_runs(suite_id, org_id)
+    return [run_to_suite_item(run, count) for run, count in runs]
 
 
 @router.get("/test-suites/{suite_id}/compare", response_model=SuiteCompareResponse)
 async def compare_suite_runs(
     suite_id: UUID,
+    org_id: OrgId,
+    catalog: CatalogDep,
     new_run_id: UUID = Query(...),
     baseline_run_id: UUID = Query(...),
-    db: AsyncSession = Depends(get_db),
-    user_data: dict = Depends(get_current_principal),
 ):
     """Compare scores between two runs of the same test suite."""
-    organization_id = UUID(user_data["org_id"])
-    suite_repo = TestSuiteRepository(db)
-    suite = await suite_repo.get_by_id_and_organization(suite_id, organization_id)
-    if not suite:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Test suite not found")
-
-    saved_ids = [UUID(s) if isinstance(s, str) else s for s in (suite.saved_conversation_ids or [])]
-    score_repo = EvaluationScoreRepository(db)
-    saved_repo = SavedConversationRepository(db)
-
-    all_scores = await score_repo.list_by_run_ids_and_saved_conv(
-        [new_run_id, baseline_run_id], saved_ids
-    )
-
-    # Index scores by (run_id, saved_conversation_id) → avg of score dimensions
-    def _avg(scores_dict: dict) -> float:
-        vals = [float(v) for v in scores_dict.values() if isinstance(v, (int, float))]
-        return sum(vals) / len(vals) if vals else 0.0
-
-    by_run_conv: dict[tuple, float] = {}
-    for s in all_scores:
-        if s.saved_conversation_id:
-            by_run_conv[(str(s.run_id), str(s.saved_conversation_id))] = _avg(s.scores)
-
-    items = []
-    for saved_id in saved_ids:
-        saved = await saved_repo.get_by_id_and_organization(saved_id, organization_id)
-        label = saved.label if saved else str(saved_id)[:8]
-        baseline = by_run_conv.get((str(baseline_run_id), str(saved_id)))
-        new = by_run_conv.get((str(new_run_id), str(saved_id)))
-        delta = round(new - baseline, 2) if new is not None and baseline is not None else None
-        items.append(SuiteCompareItem(
-            saved_conversation_id=str(saved_id),
-            label=label,
-            baseline_avg_score=round(baseline, 2) if baseline is not None else None,
-            new_avg_score=round(new, 2) if new is not None else None,
-            delta=delta,
-        ))
-
-    scored_items = [i for i in items if i.baseline_avg_score is not None and i.new_avg_score is not None]
-    baseline_overall = round(sum(i.baseline_avg_score or 0.0 for i in scored_items) / len(scored_items), 2) if scored_items else None
-    new_overall = round(sum(i.new_avg_score or 0.0 for i in scored_items) / len(scored_items), 2) if scored_items else None
-    overall_delta = round(new_overall - baseline_overall, 2) if new_overall is not None and baseline_overall is not None else None
-
+    rows = await catalog.compare_suite_runs(suite_id, org_id, new_run_id, baseline_run_id)
+    baseline_overall, new_overall, overall_delta = overall_scores(rows)
     return SuiteCompareResponse(
         suite_id=str(suite_id),
         baseline_run_id=str(baseline_run_id),
         new_run_id=str(new_run_id),
-        items=items,
+        items=[_compare_item(r) for r in rows],
         baseline_overall=baseline_overall,
         new_overall=new_overall,
         overall_delta=overall_delta,
@@ -990,12 +444,12 @@ async def compare_suite_runs(
 
 @router.get("/weak-spots", response_model=WeakSpotResponse)
 async def get_weak_spots(
+    service: WeakSpotServiceDep,
     days: int = Query(default=30, ge=1, le=90, description="Look back window in days"),
     threshold: float = Query(default=3.0, ge=0.0, le=5.0, description="Max avg score to consider weak (inclusive)"),
     n_clusters: int = Query(default=None, ge=2, le=20, description="Number of clusters; auto if omitted"),
     agent_id: UUID = Query(default=None, description="Limit to a specific agent"),
     user_data: dict = Depends(get_current_principal),
-    service: WeakSpotService = Depends(get_weak_spot_service),
 ):
     org_id = UUID(user_data["organization_id"])
     result = await service.cluster(

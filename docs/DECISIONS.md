@@ -21,6 +21,11 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
+## 2026-12-25 — E6-T4: thin evaluation routes (whole module)
+**What:** `routes/evaluation.py` (1031 → 485 lines) no longer imports repositories or holds logic. New `services/evaluation_catalog_service.py` (`EvaluationCatalogService`: judge configs, saved conversations, test suites, run/score reads, judge-snapshot resolution, pure `aggregate_trends`/`overall_scores`), `api/v1/evaluation_providers.py` (`CatalogDep`, `EvaluationServiceDep`, `OwnedRun`, `OrgId`, `RequiredStore`, `WeakSpotServiceDep`), ORM→response functions in `api/v1/mappers.py`. Old 404/400 `HTTPException`s became `NotFoundError`/`ValidationError` with identical status and message; the 503 (no conversation store) stays an `HTTPException`. `enqueue_evaluation_run` calls and the `AgentRuntime` dependency are unchanged (the runtime now comes in via `get_evaluation_service`).
+**Why:** same E1 pattern; handlers become validate/delegate/map.
+**Alternatives rejected:** growing `EvaluationService` (the worker builds it with run execution deps only); moving enqueue into the service (E5-T3 replaces it).
+
 ## 2026-12-25 — E6-T3: no internal error text in API responses
 - **What**: `X-Request-ID` middleware (`api/middleware.py`; caller value accepted if `[A-Za-z0-9._-]{8,64}`, else UUID) stores `request.state.request_id`, echoes the header, and adds `request_id` to the global, DB and domain error bodies and to log records (`RequestIdFilter`). New `core/error_safety.py`: `redact_secrets` (Bearer, `sk-`, query-string keys, long tokens) for logs and `safe_error_message` (generic text per class: rate limit, unavailable, timeout, auth/config, other). `ChatService` now raises `ValueError(<generic>)` (still 400) and stores the generic text in `ChatEvent.error_message`; evaluation `error_message` (judge failures, worker) stores the generic text; `routes/chat.py` 500 and SAML metadata 500 return a generic detail with the request id; SAML assertion 401 returns a fixed message (library text is not client-safe). `LANGSMITH_TRACING=false` set in both compose files and `.env.example`.
 - **Why**: provider SDK text can carry URLs and key fragments; no request id existed to correlate.
