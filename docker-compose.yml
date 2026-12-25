@@ -88,6 +88,12 @@ services:
       SECRET_KEY: ${SECRET_KEY:-your-secret-key-change-in-production}
       # Tracing stays off unless an operator opts in (langsmith ships with LangChain)
       LANGSMITH_TRACING: "${LANGSMITH_TRACING:-false}"
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      OTEL_SERVICE_NAME: apex-api
+      OTEL_SAMPLE_RATIO: ${OTEL_SAMPLE_RATIO:-1.0}
+      LANGFUSE_HOST: ${LANGFUSE_HOST:-}
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
       JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
       ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-30}
       APP_NAME: ${APP_NAME:-Apex API}
@@ -121,6 +127,8 @@ services:
       # /api/v1/* (control plane) must stay behind a VPN or internal LB.
       # See docs/deployment/EXTERNAL_RUNTIME.md for nginx/Caddy reference config.
       - "${APEX_PORT:-8000}:8000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       postgres:
         condition: service_healthy
@@ -170,7 +178,15 @@ services:
       EMBEDDING_BATCH_SIZE: ${EMBEDDING_BATCH_SIZE:-32}
       SECRET_KEY: ${SECRET_KEY:-your-secret-key-change-in-production}
       LANGSMITH_TRACING: "${LANGSMITH_TRACING:-false}"
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      OTEL_SERVICE_NAME: apex-worker
+      OTEL_SAMPLE_RATIO: ${OTEL_SAMPLE_RATIO:-1.0}
+      LANGFUSE_HOST: ${LANGFUSE_HOST:-}
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
       HF_TOKEN: ${HF_TOKEN:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       apex:
         condition: service_healthy

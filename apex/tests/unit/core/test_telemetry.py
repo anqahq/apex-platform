@@ -2,6 +2,8 @@
 
 from types import SimpleNamespace
 
+import asyncio
+
 import httpx
 import pytest
 from fastapi import FastAPI
@@ -80,7 +82,7 @@ def test_enabled_traces_request_db_and_http_in_one_trace(sync_engine) -> None:
         assert TestClient(app).get("/work").status_code == 200
         assert TestClient(app).get("/health").status_code == 200
     finally:
-        shutdown_telemetry(app, engine)
+        asyncio.run(shutdown_telemetry(app, engine))
 
     spans = exporter.get_finished_spans()
     server = [s for s in spans if s.kind == SpanKind.SERVER]

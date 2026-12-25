@@ -17,7 +17,7 @@ PG_DB="${POSTGRES_DB:-apex_db}"
 die() { echo "backup: $*" >&2; exit 1; }
 
 [[ "$KEEP" =~ ^[1-9][0-9]*$ ]] || die "BACKUP_KEEP must be a positive integer"
-if [[ -n "${BACKUP_DATABASE_URL:-}" && "$BACKUP_DATABASE_URL" =~ ://[^/@]*:[^/@]*@ ]]; then
+if [[ -n "${BACKUP_DATABASE_URL:-}" && ( "$BACKUP_DATABASE_URL" =~ ://[^/@]*:[^/@]*@ || "$BACKUP_DATABASE_URL" =~ [?\&]password= ) ]]; then
   die "BACKUP_DATABASE_URL must not contain a password; use PGPASSWORD or ~/.pgpass"
 fi
 
@@ -29,6 +29,14 @@ dump() {
   fi
 }
 
+verify() {
+  if [[ -n "${BACKUP_DATABASE_URL:-}" ]]; then
+    pg_restore --list < "$1" > /dev/null
+  else
+    (cd "$ROOT" && docker compose exec -T postgres pg_restore --list < "$1" > /dev/null)
+  fi
+}
+
 prune() {
   local f
   while IFS= read -r f; do
@@ -37,8 +45,10 @@ prune() {
 }
 
 umask 077
-mkdir -p "$BACKUP_DIR"
-chmod 700 "$BACKUP_DIR"
+if [[ ! -d "$BACKUP_DIR" ]]; then
+  mkdir -p "$BACKUP_DIR"
+  chmod 700 "$BACKUP_DIR"
+fi
 
 target="$BACKUP_DIR/apex-$(date -u +%Y%m%dT%H%M%SZ).dump"
 tmp="$(mktemp "$BACKUP_DIR/.apex-backup.XXXXXX")"
@@ -46,6 +56,7 @@ trap 'rm -f -- "$tmp"' EXIT
 
 dump > "$tmp"
 [[ -s "$tmp" ]] || die "dump is empty"
+verify "$tmp" || die "dump failed verification (pg_restore --list)"
 chmod 600 "$tmp"
 mv -- "$tmp" "$target"
 prune

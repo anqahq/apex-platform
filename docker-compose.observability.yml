@@ -53,6 +53,7 @@ services:
       - "127.0.0.1:3100:3000"
     environment:
       <<: *langfuse-env
+      AUTH_DISABLE_SIGNUP: "${LANGFUSE_AUTH_DISABLE_SIGNUP:-false}"
       NEXTAUTH_SECRET: ${LANGFUSE_NEXTAUTH_SECRET:?set LANGFUSE_NEXTAUTH_SECRET (openssl rand -base64 32)}
       LANGFUSE_S3_MEDIA_UPLOAD_ENDPOINT: ${LANGFUSE_MEDIA_PUBLIC_ENDPOINT:-http://localhost:9190}
 
@@ -102,7 +103,10 @@ services:
   langfuse-redis:
     image: redis:7.4.2
     restart: unless-stopped
-    command: ["redis-server", "--requirepass", "${LANGFUSE_REDIS_PASSWORD:?set LANGFUSE_REDIS_PASSWORD}", "--maxmemory-policy", "noeviction"]
+    environment:
+      REDIS_PASSWORD: ${LANGFUSE_REDIS_PASSWORD:?set LANGFUSE_REDIS_PASSWORD}
+    # the password comes from the environment, so it is not part of the process arguments in the compose file
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\" --maxmemory-policy noeviction"]
     volumes:
       - langfuse_redis_data:/data
     healthcheck:

@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Restore an Apex backup: scripts/restore.sh --yes <file>
 #
-# Overwrites objects in the target database (pg_restore --clean --if-exists).
+# Overwrites objects in the target database (pg_restore --clean --if-exists) in one
+# transaction (--single-transaction --exit-on-error): a failure leaves it unchanged.
+# STOP the API and the worker first (docker compose stop apex apex-worker): they hold
+# connections and write to the tables being replaced.
 # Default: the bundled stack (docker compose service "postgres"). External DB:
 # set BACKUP_DATABASE_URL (libpq URL, no "+asyncpg", no password in it; use
 # PGPASSWORD or ~/.pgpass). The target database must already exist.
@@ -13,7 +16,7 @@ PG_USER="${POSTGRES_USER:-postgres}"
 PG_DB="${POSTGRES_DB:-apex_db}"
 
 die() { echo "restore: $*" >&2; exit 1; }
-usage() { echo "usage: $0 --yes <file.dump>" >&2; exit 2; }
+usage() { echo "usage: $0 --yes <file.dump>  (stop the API and worker first)" >&2; exit 2; }
 
 yes=0
 file=""
@@ -28,7 +31,7 @@ done
 [[ -n "$file" ]] || usage
 [[ "$yes" -eq 1 ]] || die "refusing to overwrite the database without --yes"
 [[ -f "$file" ]] || die "file not found: $file"
-if [[ -n "${BACKUP_DATABASE_URL:-}" && "$BACKUP_DATABASE_URL" =~ ://[^/@]*:[^/@]*@ ]]; then
+if [[ -n "${BACKUP_DATABASE_URL:-}" && ( "$BACKUP_DATABASE_URL" =~ ://[^/@]*:[^/@]*@ || "$BACKUP_DATABASE_URL" =~ [?\&]password= ) ]]; then
   die "BACKUP_DATABASE_URL must not contain a password; use PGPASSWORD or ~/.pgpass"
 fi
 
@@ -62,5 +65,5 @@ run_restore "$file" --list > /dev/null || die "pg_restore --list failed: not a v
 
 run_sql "CREATE EXTENSION IF NOT EXISTS vector"
 mapfile -t tgt < <(target_args)
-run_restore "$file" --clean --if-exists --no-owner "${tgt[@]}"
+run_restore "$file" --clean --if-exists --no-owner --single-transaction --exit-on-error "${tgt[@]}"
 echo "restore finished from: $file"
