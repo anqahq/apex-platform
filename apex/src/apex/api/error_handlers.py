@@ -16,7 +16,7 @@ STATUS_BY_ERROR: dict[type[DomainError], int] = {
     NotFoundError: status.HTTP_404_NOT_FOUND,
     ValidationError: status.HTTP_400_BAD_REQUEST,
     UnsupportedMediaError: status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
-    PayloadTooLargeError: status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+    PayloadTooLargeError: status.HTTP_413_CONTENT_TOO_LARGE,
     ProcessingError: status.HTTP_500_INTERNAL_SERVER_ERROR,
 }
 

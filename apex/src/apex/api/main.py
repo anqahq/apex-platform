@@ -296,7 +296,7 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
     print(f'\n{"="*80}\nVALIDATION ERROR: {request.method} {request.url.path}\nErrors: {errors_str}\nBody: {body_str}\n{"="*80}\n', flush=True)
     
     return JSONResponse(
-        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
         content={
             "detail": errors,
             "body": body_str if body_str != 'Empty body' else None
