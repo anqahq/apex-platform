@@ -21,6 +21,14 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
+## 2026-12-31 · LangGraph runtime adapter: graph, tool loop, usage, retry (E3-T4)
+
+**What:** `runtime/langgraph_adapter.py::LangGraphRuntime` implements `AgentRuntime` with a LangGraph `StateGraph` (model node -> tools node -> loop) over `langchain-core` chat models (`langgraph` 1.3.6 and `langchain-core` 1.9.6 added to `apex/pyproject.toml`). The cap is `max_iterations` model calls, then `MaxIterationsExceeded` (same as Conduit's loop). Usage is read from `AIMessage.usage_metadata` of every model call, including `input_token_details.cache_read/cache_creation`, and summed with `Usage.aggregate`. Tool failures are returned to the model as a tool message (`Error executing tool: ...`, `Error: Tool 'x' not found`), as the Conduit loop does. Retry (429, 5xx, timeouts; backoff, `Retry-After`, bounded by the remaining deadline) and the total deadline (`asyncio.timeout` -> `RuntimeTimeout`) match the Conduit adapter. `RetryPolicy`/`backoff_delay` moved to `runtime/retry.py` so both adapters share them. The chat model factory is injected; provider models and the runtime switch come in T4B.
+
+**Why:** Contract tests must pass on both runtimes before Conduit is deleted; sharing the retry code keeps semantics identical.
+
+**Alternatives rejected:** `langgraph.prebuilt.ToolNode`/`create_react_agent` (tool errors and the iteration cap have different semantics than the contract; custom nodes are ~30 lines); duplicating the retry policy in the new adapter.
+
 ## 2026-12-30 · Apex-owned RAG types, stores and tool specs (E3-T3B)
 
 **What:** New `apex/rag/` package: `Document` (dataclass, non-empty content + str metadata), `split_text`/`split_document` (port of Conduit's `RecursiveSplitter`, defaults 1000/200), `Embeddable` protocol + `EmbeddingModel`, `VectorStore` protocol + `MemoryVectorStore`, `RetrievalResult`/`Retriever`/`VectorRetriever`, `format_context`/`build_prompt` (the retrieve-then-format step; `AnswerChain` does the single runtime `complete`). `storage/{vector_store,pgvector_store}.py`, `ml/rag/*`, `KnowledgeService` and `RAGToolService` use them; `PgVectorStore` constructor and table layout are unchanged. Unused `ml/rag/pipeline.py` (`RAGPipeline`, built on Conduit's `RAGChain`) is deleted. RAG tools, the merged `search_knowledge_bases` tool and API tools are now runtime `ToolSpec`s built by `runtime/tools.py::make_tool_spec` (validates the arguments dict against a pydantic model, wraps failures in the new `runtime.ToolError`, same messages as before); `create_conduit_tool*` became `create_tool_spec*` and `tool_spec_from_conduit` is gone. Golden tests (`tests/unit/rag/test_splitter_golden.py`, fixture generated from Conduit's splitter before removal; 40 text/size cases) pin chunk output byte-for-byte.
