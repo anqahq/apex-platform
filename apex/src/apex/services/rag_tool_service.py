@@ -1,11 +1,12 @@
 """Service for creating and managing RAG tools."""
 
+import json
 import logging
 from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-from apex.rag import VectorRetriever
+from apex.rag import RetrievalResult, VectorRetriever
 from apex.runtime import ModelClient, ToolSpec
 from apex.runtime.tools import make_tool_spec
 from apex.ml.rag.retriever import KnowledgeBaseRetriever, MultiKnowledgeBaseRetriever
@@ -19,6 +20,30 @@ from apex.repositories.tool_repository import ToolRepository
 logger = logging.getLogger(__name__)
 
 MERGED_KB_TOOL_NAME = "search_knowledge_bases"
+RAG_MODES = ("generate", "retrieve")
+DEFAULT_RAG_MODE = "generate"
+
+
+def resolve_rag_mode(config: dict | None) -> str:
+    """Per-tool ``rag_mode`` (``generate`` default); unknown values are rejected."""
+    mode = (config or {}).get("rag_mode") or DEFAULT_RAG_MODE
+    if mode not in RAG_MODES:
+        raise ValueError(f"Unsupported rag_mode '{mode}'; expected one of {RAG_MODES}")
+    return str(mode)
+
+
+def passages_payload(results: list[RetrievalResult]) -> str:
+    """Structured tool output for ``retrieve`` mode: passages with source metadata and score."""
+    passages = [
+        {
+            "document": r.document.metadata.get("source", "unknown"),
+            "chunk_id": r.document.metadata.get("chunk_id", r.document.metadata.get("chunk_index")),
+            "score": r.score,
+            "content": r.document.content,
+        }
+        for r in results
+    ]
+    return json.dumps({"passages": passages})
 
 
 class KnowledgeBaseSearchParams(BaseModel):
@@ -97,8 +122,13 @@ class RAGToolService:
         rag_chain: AnswerChain,
         knowledge_base_name: str,
         query_parser: QueryParser | None = None,
+        rag_mode: str = DEFAULT_RAG_MODE,
     ):
-        """Create the async function for the RAG tool."""
+        """Create the async function for the RAG tool.
+
+        ``retrieve`` mode returns the passages as JSON and makes no generation call; the optional
+        ``QueryParser`` call is kept (it only builds metadata filters).
+        """
         async def search_knowledge_base(params: KnowledgeBaseSearchParams) -> str:
             try:
                 pre_filters: dict | None = None
@@ -108,6 +138,12 @@ class RAGToolService:
                     parsed = await query_parser.parse(params.query)
                     pre_filters = parsed.filters or None
                     search_query = parsed.query
+
+                if rag_mode == "retrieve":
+                    found = await rag_chain.retriever.retrieve(
+                        search_query, k=rag_chain.k, metadata_filters=pre_filters
+                    )
+                    return passages_payload(found)
 
                 result = await rag_chain(search_query, pre_filters=pre_filters)
 
@@ -162,7 +198,9 @@ class RAGToolService:
             kb_name = tool_model.knowledge_base.name
 
         query_parser = QueryParser(model) if self_querying_enabled else None
-        tool_function = await self.create_rag_tool_function(rag_chain, kb_name, query_parser)
+        tool_function = await self.create_rag_tool_function(
+            rag_chain, kb_name, query_parser, resolve_rag_mode(cfg)
+        )
 
         return make_tool_spec(
             name=tool_model.name,
@@ -226,7 +264,11 @@ class RAGToolService:
         kb_label = ", ".join(labels)
 
         query_parser = QueryParser(model) if self_querying_enabled else None
-        tool_function = await self.create_rag_tool_function(rag_chain, kb_label, query_parser)
+        modes = [(tm.config or {}).get("rag_mode") for tm in ordered]
+        rag_mode = resolve_rag_mode({"rag_mode": next((m for m in modes if m), None)})
+        tool_function = await self.create_rag_tool_function(
+            rag_chain, kb_label, query_parser, rag_mode
+        )
 
         return make_tool_spec(
             name=MERGED_KB_TOOL_NAME,

@@ -69,6 +69,35 @@ async def run(store_kind: str, embedding: str, search_mode: str = "vector", rera
             await close()
 
 
+def model_spec(provider: str, model_id: str, api_key_env_var: str | None, base_url: str | None) -> Any:
+    from apex.runtime import ModelSpec
+    from apex.runtime.providers import resolve_api_key
+
+    api_key = resolve_api_key(provider, api_key_env_var=api_key_env_var)
+    return ModelSpec(provider=provider, model_id=model_id, api_key=api_key, base_url=base_url)
+
+
+async def run_rag_modes(args: argparse.Namespace) -> dict[str, Any]:
+    from uuid import uuid4
+
+    from apex.core.config import settings
+    from apex.evals.retrieval.rag_modes import compare
+    from apex.ml.rag.embeddings import create_embedding_service_from_settings
+    from apex.rag import MemoryVectorStore
+    from apex.storage.vector_store import ApexVectorStore
+
+    agent = model_spec(args.agent_provider, args.agent_model, args.agent_key_env, args.agent_base_url)
+    judge = model_spec(
+        args.judge_provider or args.agent_provider,
+        args.judge_model or args.agent_model,
+        args.judge_key_env or args.agent_key_env,
+        args.judge_base_url or args.agent_base_url,
+    )
+    store = ApexVectorStore(MemoryVectorStore(), search_mode=args.search_mode)
+    report = await compare(store, create_embedding_service_from_settings(), agent, judge, uuid4())
+    return {"embedding_model": settings.embedding_model, "agent_model": args.agent_model, "modes": report}
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="apex.evals.retrieval")
     parser.add_argument("--store", choices=["memory", "pgvector"], default="memory")
@@ -76,7 +105,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--search-mode", choices=["vector", "hybrid"], default="vector")
     parser.add_argument("--rerank", action="store_true", help="rerank with the configured RERANKER_BASE_URL")
     parser.add_argument("--write-baseline", action="store_true")
+    parser.add_argument("--rag-modes", action="store_true", help="compare rag_mode generate vs retrieve (real model)")
+    for who in ("agent", "judge"):
+        parser.add_argument(f"--{who}-provider")
+        parser.add_argument(f"--{who}-model")
+        parser.add_argument(f"--{who}-key-env")
+        parser.add_argument(f"--{who}-base-url")
     args = parser.parse_args(argv)
+    if args.rag_modes:
+        if not (args.agent_provider and args.agent_model):
+            raise SystemExit("--rag-modes needs --agent-provider and --agent-model")
+        print(json.dumps(asyncio.run(run_rag_modes(args)), indent=2))
+        return 0
     check_args(args.embedding, args.write_baseline)
     report = asyncio.run(run(args.store, args.embedding, args.search_mode, args.rerank))
     print(json.dumps(report, indent=2))
