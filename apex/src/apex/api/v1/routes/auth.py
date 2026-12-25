@@ -35,7 +35,7 @@ from apex.core.security import (
     create_refresh_token,
     decode_access_token,
     get_password_hash,
-    verify_password,
+    verify_and_update_password,
 )
 from apex.repositories.role_repository import RoleRepository
 from apex.services.role_service import RoleService
@@ -234,9 +234,18 @@ async def login(
     result = await db.execute(select(User).where(User.email == body.email))
     user = result.scalar_one_or_none()
 
-    if not user or not verify_password(body.password, user.password_hash):
+    password_ok, upgraded_hash = (
+        verify_and_update_password(body.password, user.password_hash)
+        if user
+        else (False, None)
+    )
+    if not user or not password_ok:
         await _record_failed_attempt(redis, body.email)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Incorrect email or password")
+
+    if upgraded_hash:
+        user.password_hash = upgraded_hash
+        await db.commit()
 
     if not user.is_active:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="User account is inactive")
