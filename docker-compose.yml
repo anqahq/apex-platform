@@ -157,31 +157,6 @@ services:
     restart: unless-stopped
     command: sh -c "export PYTHONPATH=/app/src:$$PYTHONPATH && python -m apex.schedule_worker"
 
-  # Webhook delivery worker — consumes apex:webhook:delivery:queue, POSTs to operator URLs, retries
-  apex-webhook-worker:
-    build:
-      context: .
-      dockerfile: apex/Dockerfile
-    container_name: apex_webhook_worker
-    environment:
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-apex_db}
-      SECRET_KEY: ${SECRET_KEY:-your-secret-key-change-in-production}
-      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
-      LOG_LEVEL: ${LOG_LEVEL:-INFO}
-      DEBUG: ${DEBUG:-false}
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    volumes:
-      - ./apex:/app
-      - /app/__pycache__
-    networks:
-      - apex_network
-    restart: unless-stopped
-    command: sh -c "export PYTHONPATH=/app/src:$$PYTHONPATH && python -m apex.webhook_worker"
-
   # Portal Frontend
   portal:
     build:

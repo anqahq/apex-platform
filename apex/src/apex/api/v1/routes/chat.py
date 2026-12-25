@@ -31,6 +31,7 @@ from apex.repositories.connection_repository import ConnectionRepository
 from apex.repositories.org_quota_repository import OrgQuotaRepository
 from apex.repositories.webhook_repository import WebhookDeliveryRepository, WebhookRepository
 from apex.services.quota_service import QuotaService
+from apex.jobs.enqueue import webhook_delivery_enqueuer
 from apex.services.webhook_service import WebhookService
 from apex.core.exceptions import QuotaExceeded
 
@@ -73,7 +74,7 @@ def get_chat_service(
     webhook_service = WebhookService(
         webhook_repo=WebhookRepository(db),
         delivery_repo=WebhookDeliveryRepository(db),
-        redis=redis,
+        enqueue=webhook_delivery_enqueuer(db),
     )
 
     quota_service: QuotaService | None = None

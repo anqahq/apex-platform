@@ -1,0 +1,89 @@
+"""Job handlers: thin wrappers around the evaluation and webhook business logic."""
+
+from __future__ import annotations
+
+import logging
+from uuid import UUID
+
+from redis.asyncio import Redis
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from apex.jobs.context import Handler, JobContext
+from apex.jobs.enqueue import webhook_delivery_enqueuer
+from apex.jobs.registry import build_handlers
+from apex.repositories.evaluation_repository import EvaluationRunRepository
+from apex.repositories.webhook_repository import WebhookDeliveryRepository, WebhookRepository
+from apex.services.webhook_service import WebhookService
+
+logger = logging.getLogger(__name__)
+
+WEBHOOK_SWEEP_BATCH = 50
+
+
+def needs_reset(attempt: int, run_status: str | None) -> bool:
+    """A re-claimed job (attempt > 1) may find its run stuck in ``running`` after a crash."""
+    return attempt > 1 and run_status == "running"
+
+
+async def reset_reclaimed_run(
+    session_factory: async_sessionmaker[AsyncSession], run_id: UUID, attempt: int
+) -> bool:
+    """Put a crashed ``running`` run back to ``pending`` so ``execute_run`` accepts it."""
+    async with session_factory() as session:
+        repo = EvaluationRunRepository(session)
+        run = await repo.get(run_id)
+        if run is None or not needs_reset(attempt, run.status):
+            return False
+        await repo.update(run_id, status="pending")
+        await session.commit()
+        return True
+
+
+def make_evaluation_handler(redis: Redis) -> Handler:
+    """``evaluation_run`` handler; ``redis`` only feeds the conversation state store (until E5-T4)."""
+
+    async def handle(payload: dict, ctx: JobContext) -> None:
+        from apex.worker import process_evaluation_job
+
+        run_id = UUID(payload["run_id"])
+        if await reset_reclaimed_run(ctx.session_factory, run_id, ctx.attempt):
+            logger.warning("Evaluation run %s was running after a crash; re-running", run_id)
+        await process_evaluation_job(
+            run_id, redis, ctx.session_factory, runtime_factory=ctx.runtime_factory
+        )
+
+    return handle
+
+
+def _webhook_service(session: AsyncSession) -> WebhookService:
+    return WebhookService(
+        webhook_repo=WebhookRepository(session),
+        delivery_repo=WebhookDeliveryRepository(session),
+        enqueue=webhook_delivery_enqueuer(session),
+    )
+
+
+async def webhook_delivery_handler(payload: dict, ctx: JobContext) -> None:
+    async with ctx.session_factory() as session:
+        await _webhook_service(session).deliver(UUID(payload["delivery_id"]))
+        await session.commit()
+
+
+async def webhook_retry_sweep_handler(payload: dict, ctx: JobContext) -> None:
+    """Deliver failed webhooks whose retry window has elapsed (DB-driven retries)."""
+    async with ctx.session_factory() as session:
+        svc = _webhook_service(session)
+        due = await svc.delivery_repo.get_due_retries(limit=WEBHOOK_SWEEP_BATCH)
+        if due:
+            logger.info("Retrying %s webhook deliveries", len(due))
+        for delivery in due:
+            await svc.deliver(delivery.id)
+        await session.commit()
+
+
+def build_default_handlers(redis: Redis) -> dict[str, Handler]:
+    return build_handlers(
+        evaluation_run=make_evaluation_handler(redis),
+        webhook_delivery=webhook_delivery_handler,
+        webhook_retry_sweep=webhook_retry_sweep_handler,
+    )

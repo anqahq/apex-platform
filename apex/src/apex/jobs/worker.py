@@ -7,7 +7,7 @@ import logging
 import os
 import signal
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Sequence
 from uuid import UUID
@@ -15,6 +15,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from apex.jobs.context import HandlerRegistry, JobContext
+from apex.jobs.enqueue import WEBHOOK_RETRY_SWEEP
 from apex.jobs.registry import PeriodicJob, due_periodic_types, validate_periodic
 from apex.repositories.job_repository import JobRepository
 from apex.runtime.contract import AgentRuntime
@@ -26,7 +27,10 @@ LEASE_SECONDS = 300
 POLL_INTERVAL = 2.0
 
 # (job_type, interval): the one table of periodic jobs. Handlers are added with their tasks.
-PERIODIC_JOBS: tuple[PeriodicJob, ...] = ()
+# The sweep must run at least as often as the smallest webhook backoff (60 s).
+PERIODIC_JOBS: tuple[PeriodicJob, ...] = (
+    PeriodicJob(WEBHOOK_RETRY_SWEEP, timedelta(seconds=30)),
+)
 
 
 def beat(path: Path = HEARTBEAT_PATH) -> None:
