@@ -1,0 +1,59 @@
+name: Dependency audit
+
+# Known-vulnerability scan of the locked dependencies. Runs on push to main and weekly
+# (new advisories appear without code changes). Not run on pull requests and not a
+# required check, to keep CI cost down; Dependabot handles the updates (monthly).
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: dependency-audit-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  PYTHON_VERSION: "3.11"
+  POETRY_VERSION: "2.2.1"
+  POETRY_PLUGIN_EXPORT_VERSION: "1.10.2"
+  PIP_AUDIT_VERSION: "2.10.1"
+  OSV_SCANNER_VERSION: "2.8.1"
+
+jobs:
+  pip-audit:
+    name: pip-audit
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apex
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: pip install "poetry==${POETRY_VERSION}" "poetry-plugin-export==${POETRY_PLUGIN_EXPORT_VERSION}" "pip-audit==${PIP_AUDIT_VERSION}"
+      # What the API image and CI install: main + dev groups, no optional extras.
+      - run: poetry export --format requirements.txt --without-hashes --with dev --output "$RUNNER_TEMP/requirements.txt"
+      - run: pip-audit --requirement "$RUNNER_TEMP/requirements.txt" --no-deps --disable-pip --progress-spinner off
+
+  osv-scanner:
+    name: osv-scanner
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install osv-scanner
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/osv-scanner" \
+            "https://github.com/google/osv-scanner/releases/download/v${OSV_SCANNER_VERSION}/osv-scanner_linux_amd64"
+          chmod +x "$RUNNER_TEMP/osv-scanner"
+      # Whole lock files, including optional extras (local-embeddings) and portal dev tools.
+      - run: |
+          "$RUNNER_TEMP/osv-scanner" scan source \
+            --lockfile apex/poetry.lock \
+            --lockfile portal/package-lock.json \
+            --format table
