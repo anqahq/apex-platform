@@ -21,6 +21,11 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
+## 2026-12-25 — E6-T7G: zod 3 → 4.6, @hookform/resolvers 3 → 5.9 (portal)
+**What:** `zod` `^3.22.4` → `^4.6.7`, `@hookform/resolvers` `^3.3.4` → `^5.9.2`. `z.ZodIssueCode.custom` (deprecated) → `"custom"` in connections page. Zod 4 changed default messages for `.min()/.max()` on numbers, so the displayed ones (max_iterations, temperature, max_tokens in agent new/edit) now pass the old zod 3 wording explicitly.
+**Why:** close Dependabot alerts; keep user-visible validation text unchanged.
+**Alternatives rejected:** accepting the new default wording (silent UI text change).
+
 ## 2026-12-25 — E6-T7C: pypdf 4.3.1 → 7.4.2
 **What:** `pypdf` `^4.0.0` → `^7.0.0` (locked 7.4.2). `file_parser.py` needed no change (`PdfReader`, `pages`, `extract_text` unchanged; all failures already map to `ValueError`). Added `tests/unit/utils/test_file_parser_pdf.py` (plain, multi-page, encrypted, garbled, truncated PDFs built in-memory).
 **Why:** close Dependabot alerts on the user-upload PDF parser.
