@@ -21,6 +21,16 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
+## 2026-12-25 — Encrypted provider keys on connections (PK-T1)
+
+**What:** Connections can store a provider API key (`auth_type="stored"`, write-only `api_key`). The key is Fernet-encrypted with `APEX_ENCRYPTION_KEY` (comma-separated list = rotation: first encrypts, all decrypt; `core/secret_box.py`). Without that setting, saving a key is refused with 400 ("Set APEX_ENCRYPTION_KEY on the server to store API keys"); env-var connections keep working. New columns `api_key_encrypted`, `api_key_last4`, `key_updated_at`, `key_updated_by`, `last_used_at`, `key_status` (ok|rejected|unknown); responses carry everything except the key and ciphertext. New endpoints `POST /connections/test`, `POST /connections/{id}/test`, `GET /connections/{id}/models` (10 s timeout, in-memory 10 min cache per connection, 502 on failure); model ids stay free text. New permissions `connections:manage` (org_admin; super_admin via `*`) and `connections:view` (agent_builder, content_manager, analyst); a data migration adds `connections:view` to the stored built-in roles. One resolver (`services/connection_keys.resolve_connection_key`) serves chat and the evaluation judge (snapshots now carry `connection_id`, never the key). A 401/403 from the provider sets `key_status=rejected` (own transaction) and raises `ProviderAuthError` (502, "The API key for connection X was rejected by the provider"); `last_used_at` is written at most once a minute. Audit: create/update/delete, `connection.key_replaced`, `connection.test_failed` (actor + last4 only); `api_key` is redacted in `redact_secrets` and dropped from OTel attributes. `DELETE` of a connection used by agents returns 409 listing agent names unless `?force=true` (agents' `model_ref` FK is RESTRICT, so force still fails with 409 while agents reference its model refs). Compose: `env_file: .env` (`required: false`) on `apex` and `apex-worker`.
+
+**Why:** Operators paste keys in the portal instead of editing server env; only admins may manage them.
+
+**Alternatives rejected:** reusing `SECRET_KEY` for the Fernet key (rotating the JWT secret would orphan all stored keys); a Redis model-list cache (in-process is enough, 10 min TTL); per-call `last_used_at` writes.
+
+**Follow-up:** webhook secrets still use the `SECRET_KEY`-derived Fernet (`core/security.encrypt_secret`); moving them to `APEX_ENCRYPTION_KEY` is out of scope here. Azure model listing returns base models (`/openai/models`), not deployment names.
+
 ## 2026-12-25 — OpenRouter as an LLM provider
 
 **What:** Provider `openrouter` is served by the existing OpenAI-compatible path (`ChatOpenAI`) with default base URL `https://openrouter.ai/api/v1` and a required key (`DEFAULT_KEY_ENV_VARS["openrouter"] = OPENROUTER_API_KEY`). `OPENROUTER_API_KEY` is forwarded to `apex` and `apex-worker` in both compose files. The judge works through the same `ModelSpec`. Portal connection form gets an "OpenRouter" kind (stored as `vendor_api`/`openrouter`). No `HTTP-Referer`/`X-Title` headers.

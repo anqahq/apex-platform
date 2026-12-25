@@ -3,7 +3,9 @@
 from typing import TYPE_CHECKING, Optional
 from uuid import UUID
 
-from sqlalchemy import ForeignKey, JSON, String
+from datetime import datetime
+
+from sqlalchemy import DateTime, ForeignKey, JSON, String, Text
 from sqlalchemy.dialects.postgresql import UUID as PostgresUUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -29,9 +31,20 @@ class Connection(BaseModel):
     # Only relevant for self-hosted or custom endpoints (and some vendors via proxies)
     base_url: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
 
-    # env | bearer | none
+    # env | stored | bearer | none
     auth_type: Mapped[str] = mapped_column(String(50), nullable=False)
     api_key_env_var: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+
+    # Fernet ciphertext of the pasted provider key (auth_type == "stored"); never serialised
+    api_key_encrypted: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    api_key_last4: Mapped[Optional[str]] = mapped_column(String(8), nullable=True)
+    key_updated_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    key_updated_by: Mapped[Optional[UUID]] = mapped_column(PostgresUUID(as_uuid=True), nullable=True)
+    last_used_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    # ok | rejected | unknown
+    key_status: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="unknown", server_default="unknown"
+    )
 
     config: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True, default=dict)
 

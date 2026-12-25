@@ -29,6 +29,8 @@ class Action(StrEnum):
     CONNECTION_CREATED = "connection.created"
     CONNECTION_UPDATED = "connection.updated"
     CONNECTION_DELETED = "connection.deleted"
+    CONNECTION_KEY_REPLACED = "connection.key_replaced"
+    CONNECTION_TEST_FAILED = "connection.test_failed"
 
     # User / Member
     MEMBER_INVITED = "member.invited"

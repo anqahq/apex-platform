@@ -47,6 +47,7 @@ SHUTDOWN_TIMEOUT_SECONDS = 5.0
 _SQL_KEYS = frozenset({"db.statement", "db.query.text"})
 _URL_KEYS = frozenset({"http.url", "url.full", "http.target", "http.request.url"})
 _DROPPED_KEYS = frozenset({"url.query"})
+_SECRET_KEY_PARTS = ("api_key", "api-key", "apikey")
 _EXCEPTION_KEEP = frozenset({"exception.type", "exception.escaped"})
 _SQL_TABLE = re.compile(
     r"\b(?:from|into|update|join)\s+(?:only\s+)?([\w.\"]+)", re.IGNORECASE
@@ -122,7 +123,7 @@ def scrub_url(url: str) -> str:
 def scrub_attributes(attributes: Any) -> dict[str, Any]:
     out: dict[str, Any] = {}
     for key, value in (attributes or {}).items():
-        if key in _DROPPED_KEYS:
+        if key in _DROPPED_KEYS or any(part in key.lower() for part in _SECRET_KEY_PARTS):
             continue
         if key in _SQL_KEYS and isinstance(value, str):
             value = scrub_sql(value)

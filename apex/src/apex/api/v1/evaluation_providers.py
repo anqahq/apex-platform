@@ -8,7 +8,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from apex.api.dependencies import get_current_principal
 from apex.api.providers import get_embedding_service
-from apex.core.database import get_db
+from apex.core.database import AsyncSessionLocal, get_db
+from apex.repositories.connection_repository import ConnectionRepository
+from apex.services.connection_keys import ConnectionKeyHealth
 from apex.models.evaluation import EvaluationRun
 from apex.repositories.evaluation_repository import (
     EvaluationJudgeConfigRepository,
@@ -68,6 +70,8 @@ def get_evaluation_service(
         score_repo=EvaluationScoreRepository(db),
         conversation_state_store=store,
         runtime=runtime,
+        connection_repo=ConnectionRepository(db),
+        key_health=ConnectionKeyHealth(AsyncSessionLocal),
     )
 
 

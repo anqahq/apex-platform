@@ -49,6 +49,7 @@ def build_judge_snapshot(model_ref: ModelRef) -> dict[str, Any]:
         "prompt_template": None,
         "rubric": None,
         "api_key_env_var": conn.api_key_env_var,
+        "connection_id": str(conn.id),
         "base_url": conn.base_url,
     }
     if prov == "azure_openai":

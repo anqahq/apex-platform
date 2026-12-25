@@ -80,12 +80,34 @@ curl -X POST http://localhost:8000/api/v1/connections \
   -H "Content-Type: application/json" \
   -d '{"name":"OpenAI","provider":"openai","api_key_env_var":"OPENAI_API_KEY"}'
 
+# Create a connection with a stored key (needs APEX_ENCRYPTION_KEY on the server, permission connections:manage)
+curl -X POST http://localhost:8000/api/v1/connections \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"OpenAI","connection_type":"vendor_api","provider":"openai","auth_type":"stored","api_key":"<provider key>"}'
+
+# Check settings before saving / a saved connection; list the provider's models
+curl -X POST http://localhost:8000/api/v1/connections/test -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" -d '{"provider":"openai","api_key":"<provider key>"}'
+curl -X POST http://localhost:8000/api/v1/connections/<id>/test -H "Authorization: Bearer $TOKEN"
+curl http://localhost:8000/api/v1/connections/<id>/models -H "Authorization: Bearer $TOKEN"
+
 # Create a model ref (links a connection to a specific model)
 curl -X POST http://localhost:8000/api/v1/model-refs \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"name":"GPT-4o","connection_id":"<uuid>","model_name":"gpt-4o"}'
 ```
+
+Stored keys:
+
+- `api_key` is write-only on `POST`/`PUT /connections` (use with `auth_type: "stored"`; sending it on `PUT` replaces the key). Responses never contain the key or ciphertext, only `auth_type`, `api_key_last4`, `key_updated_at`, `key_updated_by`, `last_used_at`, `key_status` (`ok` | `rejected` | `unknown`). The same shape appears in `model-refs[].connection`.
+- Without `APEX_ENCRYPTION_KEY` on the server, saving a key returns 400 ("Set APEX_ENCRYPTION_KEY on the server to store API keys").
+- `POST /connections/test` (body: `provider`, `connection_type?`, `base_url?`, `api_key?` or `api_key_env_var?`, `api_version?`) and `POST /connections/{id}/test` return `{ok, model_count, error}`; `error` is plain language (invalid key / cannot reach URL / other) and never includes the key or the provider response.
+- `GET /connections/{id}/models` returns `[{id, name?}]` (cached 10 minutes per connection); 502 with a plain message when the provider fails. Model ids remain free text.
+- Permissions: `connections:manage` (create, update, delete, test) — org_admin/owner/super_admin; `connections:view` (list, get, models) — also agent_builder, content_manager, analyst.
+- `DELETE /connections/{id}` returns 409 naming the agents that use it unless `?force=true`.
+- A provider 401/403 during chat or evaluation sets `key_status=rejected` and returns 502 "The API key for connection X was rejected by the provider".
 
 ---
 

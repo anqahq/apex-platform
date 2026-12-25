@@ -64,6 +64,7 @@ The optional cross-encoder `reranker` service (`BAAI/bge-reranker-base`) is off 
 | `DATABASE_URL` | Yes | asyncpg connection string |
 | `SECRET_KEY` | Yes | JWT signing secret — generate with `openssl rand -hex 32` |
 | `REDIS_URL` | Yes | Redis connection string |
+| `APEX_ENCRYPTION_KEY` | To store provider keys in the portal | Fernet key encrypting stored API keys — generate with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. Comma-separated list rotates keys (first encrypts, all decrypt). Back it up: without it stored keys cannot be read |
 | At least one of `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY` | Yes | LLM provider key |
 | `POSTGRES_PASSWORD` | Yes (bundled stack) | Password of the bundled Postgres; the compose default is the placeholder `postgres` |
 | `APEX_LICENSE_KEY` | No | Enterprise license key. Required for the enterprise routes listed in README "Enterprise (license required)" (`require_enterprise`) |
@@ -133,6 +134,7 @@ Langfuse's own product telemetry is disabled in the compose file (`TELEMETRY_ENA
 
 - [ ] `SECRET_KEY` is a randomly generated value (not the placeholder)
 - [ ] `POSTGRES_PASSWORD` is not the default `postgres`
+- [ ] `APEX_ENCRYPTION_KEY` is set (generated Fernet key, backed up) if users store provider keys in the portal
 - [ ] TLS termination is handled by a reverse proxy (nginx, Caddy, Traefik) in front of ports 8000 and 3000
 - [ ] `DEBUG=false` (default)
 - [ ] `RUN_MIGRATIONS_ON_STARTUP=false` — run `alembic upgrade head` in an init container or separately

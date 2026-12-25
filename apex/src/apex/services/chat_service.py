@@ -25,7 +25,8 @@ from apex.storage.conversation_state import (
 from apex.core.config import settings
 from apex.core.error_safety import log_exc_info, redact_secrets, safe_error_message
 from apex.core.exceptions import ValidationError
-from apex.runtime.providers import is_keyless_provider, resolve_api_key
+from apex.runtime.providers import is_keyless_provider
+from apex.services.connection_keys import ConnectionKeyHealth, is_auth_failure, resolve_connection_key
 from apex.storage.conversation_state_store import ConversationStateStore
 from apex.runtime import (
     AgentRuntime,
@@ -70,6 +71,7 @@ class ChatService:
         quota_service=None,
         runtime: AgentRuntime | None = None,
         tracer: Tracer | None = None,
+        key_health: ConnectionKeyHealth | None = None,
     ):
         """Initialize chat service.
 
@@ -93,6 +95,7 @@ class ChatService:
         self.guardrail_service = guardrail_service
         self.pii_detector = pii_detector
         self.audit_log_repo = audit_log_repo
+        self.key_health = key_health
         self.webhook_service = webhook_service
         self.quota_service = quota_service
         self.tracer: Tracer = tracer or noop_tracer()
@@ -104,13 +107,7 @@ class ChatService:
         """Build a ModelSpec from Connection + ModelRef runtime id."""
         provider = (connection.provider or "").lower()
         conn_type = (connection.connection_type or "").lower()
-        api_key = resolve_api_key(
-            provider,
-            connection_type=conn_type,
-            api_key_env_var=connection.api_key_env_var,
-            auth_type=connection.auth_type,
-            label=connection.name,
-        )
+        api_key = resolve_connection_key(connection)
         config = connection.config or {}
         return ModelSpec(
             provider=conn_type if is_keyless_provider(conn_type) else provider,
@@ -387,7 +384,12 @@ class ChatService:
                     )
                 except Exception:
                     pass
+            if self.key_health and agent.model_ref and is_auth_failure(e):
+                raise await self.key_health.mark_rejected(agent.model_ref.connection) from e
             raise ValidationError(safe_error_message(e)) from e
+
+        if self.key_health:
+            await self.key_health.mark_used(agent.model_ref.connection)
 
         # Extract response content
         response_content = result.text

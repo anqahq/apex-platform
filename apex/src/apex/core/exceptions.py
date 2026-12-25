@@ -51,3 +51,19 @@ class TooManyRequestsError(DomainError):
 
 class ServiceUnavailableError(DomainError):
     """A required backing service is not available."""
+
+
+class ProviderAuthError(DomainError):
+    """The model provider rejected the connection's API key."""
+
+    def __init__(self, connection_name: str) -> None:
+        super().__init__(f"The API key for connection {connection_name} was rejected by the provider")
+        self.connection_name = connection_name
+
+
+class ConflictError(DomainError):
+    """The request conflicts with the current state of a resource."""
+
+
+class BadGatewayError(DomainError):
+    """An upstream service (the model provider) failed or is unreachable."""
