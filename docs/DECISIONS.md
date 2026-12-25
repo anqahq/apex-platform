@@ -21,6 +21,12 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
+## 2026-12-25 · LLM tracing spans in the runtime (E8-T2)
+**Commit:** pending
+**What:** `apex.chat` (ChatService; org/agent/conversation ids, request usage = response usage), `apex.run` (RunResult usage, iterations), `gen_ai.chat` per model call in `_Caller` (model, provider, tokens, latency, attempts, error type), `apex.tool` per tool call (name, success). Pure attribute builders in `runtime/tracing.py`; attribute names from OTel GenAI plus Langfuse (`langfuse.session.id`, `langfuse.trace.tags`, `langfuse.observation.type`, ...). The tracer is injected into `build_runtime`/`LangGraphRuntime`/`ChatService` (default no-op); the chat route takes it from `app.state.tracer_provider`.
+**Why:** latency/token/tool visibility with no Langfuse SDK and no global state; nothing is emitted unless E8-T1 tracing is on. No prompts, completions, tool args/results or URLs go into spans; errors record the exception type only (messages can echo user text).
+**Alternatives rejected:** langchain callback/OpenInference auto-instrumentation (captures content by default, extra dependency); global `trace.get_tracer` at module level (hidden state).
+
 ## 2026-12-25 · OpenTelemetry tracing for API, DB and httpx, off by default (E8-T1)
 **Commit:** pending
 **What:** `apex/core/telemetry.py` (`build_tracer_provider`, `setup_telemetry`, `shutdown_telemetry`), settings `OTEL_EXPORTER_OTLP_ENDPOINT` / `OTEL_SERVICE_NAME` / `OTEL_SAMPLE_RATIO`, FastAPI + SQLAlchemy + httpx instrumentation; `/health*` and `/ready` excluded; SQL statements but no bound parameters, bodies or headers.
