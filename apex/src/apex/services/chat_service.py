@@ -22,6 +22,7 @@ from apex.storage.conversation_state import (
     ConversationState,
     ConversationStateMetadata,
 )
+from apex.core.config import settings
 from apex.services.model_factory import ensure_provider_allowed, is_keyless_provider
 from apex.storage.conversation_state_store import ConversationStateStore
 from apex.runtime import (
@@ -364,6 +365,7 @@ class ChatService:
                 temperature=agent.temperature,
                 max_tokens=agent.max_tokens,
                 max_iterations=agent.max_iterations,
+                deadline=settings.agent_deadline_seconds,
             )
             result = await self.runtime.run(request)
         except Exception as e:

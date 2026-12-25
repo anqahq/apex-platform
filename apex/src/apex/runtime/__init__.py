@@ -19,6 +19,7 @@ from apex.runtime.contract import (
     Usage,
     user_content,
 )
+from apex.runtime.guard import validate_model_spec
 from apex.runtime.errors import (
     MaxIterationsExceeded,
     ProviderError,
@@ -31,5 +32,5 @@ __all__ = [
     "AgentRuntime", "ChatMessage", "CompletionResult", "ContentBlock", "ImageBlock",
     "ImageSource", "MaxIterationsExceeded", "MessageContent", "ModelClient", "ModelSpec",
     "ProviderError", "RunRequest", "RunResult", "RuntimeError_", "RuntimeTimeout",
-    "TextBlock", "ToolCallRecord", "ToolError", "ToolCallRequest", "ToolSpec", "Usage", "user_content",
+    "TextBlock", "ToolCallRecord", "ToolError", "ToolCallRequest", "ToolSpec", "Usage", "user_content", "validate_model_spec",
 ]
