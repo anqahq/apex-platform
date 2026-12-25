@@ -5,6 +5,7 @@ import hmac
 from typing import Literal
 
 from pydantic import SecretStr
+from apex.core.features import DEFAULT_FEATURES, parse_features
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _LICENSE_HMAC_KEY = b"apex-license-v1"
@@ -125,6 +126,14 @@ class Settings(BaseSettings):
     # Provide as PEM content (not file paths). Leave blank if not needed.
     saml_sp_cert: str = ""
     saml_sp_key: str = ""
+
+    # Feature switches: comma-separated names (schedules, webhooks, sso, custom_roles,
+    # agent_versioning, retention). Setting it replaces the default; empty = all off.
+    apex_features: str = DEFAULT_FEATURES
+
+    @property
+    def features(self) -> frozenset[str]:
+        return parse_features(self.apex_features)
 
     # Retention: minimum days to keep audit logs (compliance floor — PUT /retention rejects below this)
     retention_audit_floor_days: int = 30

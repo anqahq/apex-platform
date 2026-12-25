@@ -21,6 +21,14 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
+## 2026-12-25 — Feature switches (`APEX_FEATURES`): schedules, webhooks, SSO, custom roles, agent versioning off by default; retention on
+
+**What:** `Settings.features` (frozenset) is parsed from `APEX_FEATURES` by the pure `parse_features` (`core/features.py`): comma-separated, trimmed, lower-case; unknown names are logged and ignored. Known: `schedules, webhooks, sso, custom_roles, agent_versioning, retention`. Default `retention`; setting the variable replaces the default (`APEX_FEATURES=` = all off). `require_feature(name)` (`api/dependencies.py`) answers the plain `404 {"detail":"Not Found"}`; it gates the schedules, webhooks and roles routers, the SSO routes (`/auth/saml/*`, `/auth/sso`), the agent `/versions` routes and the two retention routes. Routers stay mounted; the 404 is the gate. `GET /api/v1/meta/features` is public and returns the sorted enabled set. The worker builds its periodic table with `periodic_jobs_for(settings.features)` (webhook sweep needs `webhooks`, schedule tick `schedules`, retention purge `retention`); `WebhookService(enabled=False)` makes `fire_event` a no-op, so no delivery rows or jobs are created while webhooks are off (handlers stay registered to drain jobs queued earlier). The portal reads `/meta/features` once (React Query, cached forever) and hides the sidebar entry, schedules card and version drawer, and renders not-found for the webhooks, roles and retention pages. Tests set `APEX_FEATURES` to everything in `tests/conftest.py`; `test_feature_switches.py` checks the defaults.
+
+**Deliberately unchanged:** agent version snapshots are still written on every agent update while `agent_versioning` is off, so the history is complete if the switch is turned on later. Built-in owner/admin/member permissions come from membership and never go through the `/roles` router, so they work with `custom_roles` off. Nothing was removed (that is E7-T2). There is no SSO settings page in the portal today, so only the API is gated there.
+
+**Alternative rejected:** including routers only when on (needs a restart and makes the OpenAPI schema depend on the environment); per-route flags in the portal (one cached query and two small components are enough).
+
 ## 2026-12-25 — CI installs the PostgreSQL client matching the service, so the restore drill runs
 
 **What:** `backend-integration` installs `postgresql-client-16` from the PGDG apt repository (only that list is refreshed) and puts `/usr/lib/postgresql/16/bin` first on `PATH`; pytest runs with `-rsp` so skipped and passed tests are listed.

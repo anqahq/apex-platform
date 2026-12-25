@@ -19,6 +19,8 @@ import {
   ScrollText,
 } from "lucide-react"
 import { AgentSelector } from "@/components/agents/AgentSelector"
+import type { FeatureName } from "@/lib/api/meta"
+import { useFeatures } from "@/lib/hooks/useFeatures"
 import { usePermissions } from "@/lib/hooks/usePermissions"
 import { cn } from "@/lib/utils/cn"
 
@@ -26,6 +28,7 @@ const navigationBase: {
   name: string
   href: string
   icon: typeof LayoutDashboard
+  feature?: FeatureName
 }[] = [
   {
     name: "Home",
@@ -81,6 +84,7 @@ const navigationBase: {
     name: "Webhooks",
     href: "/settings/webhooks",
     icon: Webhook,
+    feature: "webhooks",
   },
   {
     name: "API Keys",
@@ -97,6 +101,7 @@ const navigationBase: {
 export function Sidebar() {
   const pathname = usePathname()
   const { hasPermission } = usePermissions()
+  const { isEnabled } = useFeatures()
 
   const navigation = [
     ...navigationBase.slice(0, 2),
@@ -104,7 +109,7 @@ export function Sidebar() {
       ? [{ name: "Team", href: "/team", icon: Users } as const]
       : []),
     ...navigationBase.slice(2),
-  ]
+  ].filter((item) => !("feature" in item && item.feature) || isEnabled(item.feature))
 
   return (
     <div className="flex h-full w-64 flex-col border-r bg-background">

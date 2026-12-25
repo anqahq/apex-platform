@@ -5,7 +5,7 @@ import os
 from contextlib import asynccontextmanager
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, Request, status
+from fastapi import Depends, FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -22,8 +22,10 @@ if os.getenv("GROQ_API_KEY"):
 else:
     print("⚠ GROQ_API_KEY not found in environment", flush=True)
 
+from apex.api.dependencies import require_feature
 from apex.api.error_handlers import register_error_handlers
 from apex.api.v1.routes import agents, auth, chat, connections, evaluation, fine_tuning, knowledge, model_refs, monitoring, schedules, tools, webhooks
+from apex.api.v1.routes.meta import router as meta_router
 from apex.api.v1.routes.api_keys import router as api_keys_router
 from apex.api.v1.routes.audit_logs import router as audit_logs_router
 from apex.api.v1.routes.roles import router as roles_router
@@ -391,12 +393,17 @@ app.include_router(evaluation.router, prefix="/api/v1")
 app.include_router(fine_tuning.router, prefix="/api/v1")
 app.include_router(monitoring.router, prefix="/api/v1")
 app.include_router(chat.router, prefix="/api/v1/agents")  # Chat routes are under /agents
-app.include_router(schedules.router, prefix="/api/v1/agents")
-app.include_router(webhooks.router, prefix="/api/v1")
+app.include_router(
+    schedules.router, prefix="/api/v1/agents", dependencies=[Depends(require_feature("schedules"))]
+)
+app.include_router(
+    webhooks.router, prefix="/api/v1", dependencies=[Depends(require_feature("webhooks"))]
+)
 app.include_router(api_keys_router, prefix="/api/v1")
 app.include_router(audit_logs_router, prefix="/api/v1")
 app.include_router(roles_router, prefix="/api/v1")
 app.include_router(orgs_router, prefix="/api/v1")
+app.include_router(meta_router, prefix="/api/v1")
 
 # Public runtime plane — safe to expose to the internet. No control-plane routes.
 app.include_router(health_router)

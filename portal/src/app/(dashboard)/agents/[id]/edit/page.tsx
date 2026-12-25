@@ -24,6 +24,7 @@ import type { AgentUpdate, GuardrailConfig, PiiConfig } from "@/lib/types/agent"
 import { useEffect } from "react"
 import type { Connection, ModelRef } from "@/lib/types/model"
 import type { KnowledgeBase } from "@/lib/types/knowledge"
+import { FeatureGate } from "@/components/features/FeatureGate"
 import { SchedulesCard } from "@/components/agents/SchedulesCard"
 import { EmbedTokensCard } from "@/components/agents/EmbedTokensCard"
 import { VersionHistoryDrawer } from "@/components/agents/VersionHistoryDrawer"
@@ -502,7 +503,9 @@ export default function EditAgentPage() {
             Update your AI agent configuration
           </p>
         </div>
-        <VersionHistoryDrawer agentId={agentId} />
+        <FeatureGate feature="agent_versioning">
+          <VersionHistoryDrawer agentId={agentId} />
+        </FeatureGate>
       </div>
 
       <Card className="max-w-2xl">
@@ -1053,7 +1056,9 @@ export default function EditAgentPage() {
         </CardContent>
       </Card>
 
-      <SchedulesCard agentId={agentId} />
+      <FeatureGate feature="schedules">
+        <SchedulesCard agentId={agentId} />
+      </FeatureGate>
 
       <EmbedTokensCard agentId={agentId} />
 

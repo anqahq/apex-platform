@@ -1,6 +1,7 @@
 """Dependency injection for FastAPI."""
 
 import secrets
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from uuid import UUID
@@ -46,6 +47,16 @@ def require_enterprise() -> None:
             status_code=status.HTTP_403_FORBIDDEN,
             detail="This feature requires an Apex Enterprise license.",
         )
+
+
+def require_feature(name: str) -> Callable[[], None]:
+    """Dependency factory: 404 (same shape as an unknown route) when the feature is off."""
+
+    def dependency() -> None:
+        if name not in settings.features:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
+
+    return dependency
 
 
 async def get_current_user_token(

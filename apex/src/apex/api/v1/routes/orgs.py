@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from apex.api.dependencies import get_current_principal, require_enterprise
+from apex.api.dependencies import get_current_principal, require_enterprise, require_feature
 from apex.core.config import settings
 from apex.core.database import get_db
 from apex.repositories.org_quota_repository import OrgQuotaRepository
@@ -91,7 +91,11 @@ class RetentionUpdate(BaseModel):
     enabled: bool = False
 
 
-@router.get("/retention", response_model=RetentionResponse)
+@router.get(
+    "/retention",
+    response_model=RetentionResponse,
+    dependencies=[Depends(require_feature("retention"))],
+)
 async def get_org_retention(
     user_data: dict = Depends(get_current_principal),
     db: AsyncSession = Depends(get_db),
@@ -113,7 +117,11 @@ async def get_org_retention(
     )
 
 
-@router.put("/{org_id}/retention", response_model=RetentionResponse)
+@router.put(
+    "/{org_id}/retention",
+    response_model=RetentionResponse,
+    dependencies=[Depends(require_feature("retention"))],
+)
 async def set_org_retention(
     org_id: UUID,
     body: RetentionUpdate,

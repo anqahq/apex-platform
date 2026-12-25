@@ -6,7 +6,7 @@ from typing import Annotated
 from fastapi import APIRouter, Body, Depends, Request, Response, status
 from fastapi.responses import RedirectResponse
 
-from apex.api.dependencies import require_enterprise, require_permission
+from apex.api.dependencies import require_enterprise, require_feature, require_permission
 from apex.api.middleware import get_request_id
 from apex.api.providers import AuthServiceDep, CurrentUser
 from apex.api.rate_limit import ip_rate_limit
@@ -144,7 +144,7 @@ def _sso_handler():
     return handler
 
 
-@router.get("/saml/{org_slug}/login")
+@router.get("/saml/{org_slug}/login", dependencies=[Depends(require_feature("sso"))])
 async def saml_login(org_slug: str, request: Request, service: AuthServiceDep):
     """Initiate SAML SSO — redirects the browser to the IdP."""
     handler = _sso_handler()
@@ -154,7 +154,7 @@ async def saml_login(org_slug: str, request: Request, service: AuthServiceDep):
     return RedirectResponse(redirect_url, status_code=status.HTTP_302_FOUND)
 
 
-@router.post("/saml/{org_slug}/acs")
+@router.post("/saml/{org_slug}/acs", dependencies=[Depends(require_feature("sso"))])
 async def saml_acs(org_slug: str, request: Request, service: AuthServiceDep):
     """SAML Assertion Consumer Service — validates the IdP response, provisions the user,
     and redirects to the portal with JWT tokens in the URL fragment."""
@@ -190,7 +190,7 @@ async def saml_acs(org_slug: str, request: Request, service: AuthServiceDep):
     )
 
 
-@router.get("/saml/{org_slug}/metadata")
+@router.get("/saml/{org_slug}/metadata", dependencies=[Depends(require_feature("sso"))])
 async def saml_metadata(org_slug: str, request: Request, service: AuthServiceDep):
     """Return SP metadata XML for pasting into the IdP."""
     handler = _sso_handler()
@@ -210,7 +210,9 @@ async def saml_metadata(org_slug: str, request: Request, service: AuthServiceDep
 # SSO config CRUD (org-admin + enterprise-gated)
 # ---------------------------------------------------------------------------
 
-@router.get("/sso", response_model=SsoConfigResponse)
+@router.get(
+    "/sso", response_model=SsoConfigResponse, dependencies=[Depends(require_feature("sso"))]
+)
 async def get_sso_config(
     current_user: CurrentUser,
     service: AuthServiceDep,
@@ -221,7 +223,9 @@ async def get_sso_config(
     return sso_config_response(await service.get_sso_config(current_user))
 
 
-@router.put("/sso", response_model=SsoConfigResponse)
+@router.put(
+    "/sso", response_model=SsoConfigResponse, dependencies=[Depends(require_feature("sso"))]
+)
 async def upsert_sso_config(
     request: Request,
     body: SsoConfigRequest,
