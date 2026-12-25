@@ -11,6 +11,7 @@ export function useFeatures() {
   const features = data?.features
   return {
     isLoading,
+    signupOpen: data?.signup_open ?? false,
     isEnabled: (name: FeatureName): boolean => features?.includes(name) ?? false,
   }
 }

@@ -3,6 +3,7 @@
 import { useState } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
+import { useFeatures } from "@/lib/hooks/useFeatures"
 import { useAuth } from "@/lib/hooks/useAuth"
 import { useAuthStore } from "@/lib/store/authStore"
 import { postAuthPathForRole } from "@/lib/auth/roles"
@@ -12,6 +13,7 @@ import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle }
 export default function RegisterPage() {
   const router = useRouter()
   const { register } = useAuth()
+  const { signupOpen, isLoading: featuresLoading } = useFeatures()
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
   const [name, setName] = useState("")
@@ -33,6 +35,30 @@ export default function RegisterPage() {
     } finally {
       setIsLoading(false)
     }
+  }
+
+  if (featuresLoading) {
+    return <div className="flex min-h-screen items-center justify-center p-4" />
+  }
+
+  if (!signupOpen) {
+    return (
+      <div className="flex min-h-screen items-center justify-center p-4">
+        <Card className="w-full max-w-md">
+          <CardHeader>
+            <CardTitle>Sign-up is closed</CardTitle>
+            <CardDescription>
+              Sign-up is closed on this server. Ask an administrator for an invitation.
+            </CardDescription>
+          </CardHeader>
+          <CardFooter>
+            <Link href="/login" className="text-sm text-primary hover:underline">
+              Back to login
+            </Link>
+          </CardFooter>
+        </Card>
+      </div>
+    )
   }
 
   return (

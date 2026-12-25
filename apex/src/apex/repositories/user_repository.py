@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from apex.models.user import Organization, OrganizationMember, User
@@ -25,6 +25,14 @@ class UserRepository:
     async def get_by_invite_token(self, token: str) -> User | None:
         result = await self.session.execute(select(User).where(User.invite_token == token))
         return result.scalar_one_or_none()
+
+    async def lock_signup(self) -> None:
+        """Serialise first-user checks: transaction-scoped advisory lock, released on commit/rollback."""
+        await self.session.execute(text("SELECT pg_advisory_xact_lock(hashtext('apex_signup'))"))
+
+    async def any_exists(self) -> bool:
+        result = await self.session.execute(select(User.id).limit(1))
+        return result.first() is not None
 
     async def add(self, user: User) -> User:
         self.session.add(user)

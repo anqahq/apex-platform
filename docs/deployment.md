@@ -138,6 +138,7 @@ Langfuse's own product telemetry is disabled in the compose file (`TELEMETRY_ENA
 - [ ] `POSTGRES_PASSWORD` is not the default `postgres`
 - [ ] `APEX_ENCRYPTION_KEY` is set (generated Fernet key, backed up) if users store provider keys in the portal
 - [ ] TLS termination is handled by a reverse proxy (nginx, Caddy, Traefik) in front of ports 8000 and 3000
+- [ ] Sign-up stays closed (`APEX_ALLOW_SIGNUP=false`, the compose default) unless you run a public multi-tenant service; the first account on an empty install can still register, then invite others
 - [ ] `DEBUG=false` (default)
 - [ ] `RUN_MIGRATIONS_ON_STARTUP=false` — run `alembic upgrade head` in an init container or separately
 - [ ] API keys are injected as secrets, not baked into images

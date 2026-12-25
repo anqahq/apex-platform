@@ -7,6 +7,7 @@ from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from apex.api.dependencies import get_current_principal, get_current_user_token
+from apex.core.config import settings
 from apex.core.database import get_db
 from apex.core.exceptions import AuthenticationError, NotFoundError
 from apex.core.security import decode_access_token
@@ -21,6 +22,7 @@ from apex.repositories.role_repository import RoleRepository
 from apex.repositories.sso_repository import SsoConfigRepository
 from apex.repositories.tool_repository import ToolRepository
 from apex.repositories.user_repository import MembershipRepository, UserRepository
+from apex.core.signup import effective_allow_signup
 from apex.services.auth_service import AuthService
 from apex.services.auth_tokens import LoginThrottle, RefreshTokenStore
 from apex.services.role_service import RoleService
@@ -102,6 +104,7 @@ def get_auth_service(
         role_service=RoleService(db),
         refresh_tokens=RefreshTokenStore(redis),
         throttle=LoginThrottle(redis),
+        allow_signup=effective_allow_signup(settings.allow_signup, settings.environment),
     )
 
 
