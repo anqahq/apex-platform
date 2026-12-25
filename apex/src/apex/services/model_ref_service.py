@@ -6,6 +6,7 @@ from uuid import UUID
 
 from apex.models.model_ref import ModelRef
 from apex.repositories.connection_repository import ConnectionRepository
+from apex.services.connection_service import ensure_connection_provider_allowed
 from apex.repositories.model_ref_repository import ModelRefRepository
 
 logger = logging.getLogger(__name__)
@@ -28,6 +29,7 @@ class ModelRefService:
         conn = await self.connection_repo.get_for_org(connection_id, organization_id)
         if not conn:
             raise ValueError(f"Connection {connection_id} not found")
+        ensure_connection_provider_allowed(conn.provider, conn.connection_type)
 
         model_ref = await self.repo.create(
             organization_id=organization_id,
@@ -56,6 +58,7 @@ class ModelRefService:
             conn = await self.connection_repo.get_for_org(kwargs["connection_id"], organization_id)
             if not conn:
                 raise ValueError(f"Connection {kwargs['connection_id']} not found")
+            ensure_connection_provider_allowed(conn.provider, conn.connection_type)
 
         if "config" in kwargs and kwargs["config"] is not None:
             kwargs["config"] = {**(existing.config or {}), **kwargs["config"]}

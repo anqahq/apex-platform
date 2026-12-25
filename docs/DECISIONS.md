@@ -27,6 +27,24 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 **Also:** `ChatService` now awaits `webhook_service.fire_event` instead of `asyncio.create_task`; the task shared the request DB session, and newer FastAPI runs the `get_db` commit right after the response, so both hit asyncpg at once ("another operation is in progress"). `fire_event` only enqueues and swallows errors.
 **Rejected:** staying on the newest FastAPI that supports starlette 0.x (leaves starlette alerts open).
 
+## 2026-12-25 — Reject the test-only `mock` provider when a Connection/ModelRef is saved (E6-T8)
+
+**What:** `ConnectionService.create/update_connection` and `ModelRefService.create/update_model_ref`
+call `ensure_provider_allowed` (via `ensure_connection_provider_allowed`) on the connection's
+`provider` and `connection_type` and raise `ValidationError` (HTTP 400) outside `environment == "test"`.
+Chat routes already map
+the resulting `ValueError` to 400; pinned by a unit test.
+
+**Why:** `mock` could be saved in production and only failed at chat time.
+
+**Alternative rejected:** a schema-level validator on `ConnectionCreate` (would not cover ModelRef
+or legacy rows, and would couple schemas to runtime settings).
+
+## 2026-12-25 — E6-T7F: portal axios / form-data / follow-redirects
+- **What**: `portal/package.json` axios range `^1.6.7` -> `^1.22.0` (lock resolves axios 1.23.0, form-data 4.0.7, follow-redirects 1.16.3); lint, type-check, build pass.
+- **Why**: the range allowed vulnerable axios; the floor now guarantees patched axios and its transitive form-data (>=4.0.6) and follow-redirects.
+- **Rejected**: overrides for the transitive deps — unnecessary once the axios floor is raised.
+
 ## 2026-12-25 — E6-T7E: portal lockfile refresh (dev/build tools)
 - **What**: `npm audit fix` (no --force) in `portal/`; added override `@typescript-eslint/typescript-estree > minimatch ^10.2.4` (lint, type-check, build pass).
 - **Why**: clear cross-spawn, js-yaml, glob, brace-expansion, flatted, picomatch, browserslist, nanoid, source-map-js, lodash, postcss (top-level) alerts; minimatch 9.x has no patched release.
