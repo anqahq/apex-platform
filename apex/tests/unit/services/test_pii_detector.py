@@ -285,3 +285,38 @@ async def test_scan_off_skips_pii():
     result = await det.scan("test@example.com", ["email"])
     assert result.found
     # No model needed
+
+
+_ALL = ["phone", "ssn", "credit_card"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Build 20241225 shipped",
+        "version 2024.12.25 released",
+        "Order 1234567890 confirmed",
+        "ORD-12345678 is late",
+    ],
+)
+def test_build_and_order_numbers_not_phone(text):
+    assert PiiDetector().scan_regex(text, ["phone"]) == []
+
+
+def test_ssn_labelled_only_as_ssn():
+    spans = PiiDetector().scan_regex("SSN 123-45-6789", _ALL)
+    assert [s.category for s in spans] == ["ssn"]
+
+
+def test_card_labelled_only_as_card():
+    spans = PiiDetector().scan_regex("Card 4111111111111111", _ALL)
+    assert [s.category for s in spans] == ["credit_card"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["+14155552671", "+44 20 1234 5678", "415-555-2671", "415 555 2671", "(415) 555-2671"],
+)
+def test_real_phone_formats_match(text):
+    spans = PiiDetector().scan_regex(f"Call {text} now", ["phone"])
+    assert [s.text for s in spans] == [text]

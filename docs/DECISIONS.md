@@ -21,6 +21,14 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
+## 2026-12-25 · Tighter PII phone regex (E6-T9)
+
+**What:** `_PHONE_RE` now needs a leading `+`, a parenthesised area code, or separators between digit groups; bare digit runs (build/order numbers, `20241225`) no longer match. `scan_regex` drops phone spans overlapping a card or SSN span, so those are labelled only as card/SSN.
+
+**Why:** The old pattern flagged SSNs, card numbers and 8-digit numbers as phones.
+
+**Alternatives rejected:** Presidio (E6-T6 decision: keep regex); a phone library (new dependency for a guardrail heuristic).
+
 ## 2026-12-25 · Alembic runs on asyncpg; psycopg2-binary removed (E6-T2)
 
 **What:** `migrations/env.py` uses Alembic's async pattern (`async_engine_from_config`, `connection.run_sync(do_run_migrations)`, `asyncio.run`) with the app's `postgresql+asyncpg://` URL; offline mode is unchanged. The connection retry now catches SQLAlchemy `OperationalError`/`OSError` instead of psycopg2 classes. `psycopg2-binary` is removed from `pyproject.toml` and `poetry.lock`.
