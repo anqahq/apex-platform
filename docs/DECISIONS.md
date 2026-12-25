@@ -21,6 +21,12 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
+## 2026-12-25 — E4-T5: optional reranker (off by default)
+
+**What:** `apex.rag.rerank` (`TEIReranker` → TEI `POST /rerank`, pure `rerank_results`). `ApexVectorStore` takes an optional `reranker`: when set and a `query_text` is given it fetches `max(k, RERANK_TOP_N)` fused candidates, reranks the top N by cross-encoder score and returns `k` (tail keeps fused order). Any reranker error (HTTP, timeout, malformed response) logs a warning and returns the fused order; search never fails. Settings `RERANKER_ENABLED=false`, `RERANKER_BASE_URL`, `RERANKER_MODEL=BAAI/bge-reranker-base`, `RERANK_TOP_N=20`. Compose service `reranker` is under profile `reranker` (not started by default; `apex` does not depend on it), so docker-smoke is unaffected. Harness: `--rerank` flag.
+**Why:** cross-encoders can improve top-k precision at no API cost. **Default stays off** because rerank-vs-no-rerank harness numbers (BASELINE.md "Reranker vs no reranker") are TBD: they need the real embedding model and a running reranker, which could not be run here; per the operator decision no default flips on numbers we cannot produce. An operator-run comparison should justify enabling it.
+**Alternatives rejected:** Reranking inside `PgVectorStore` (would not cover the memory store or the multi-KB merge); in-process cross-encoder (re-adds torch/sentence-transformers to the image); failing the search on reranker errors (an optional step must not reduce availability).
+
 ## 2026-12-25 — E4-T4: hybrid search (full-text + vector, RRF)
 
 **What:** Migration `a7c1e4f2b9d3` adds `vector_embeddings.content_tsv`

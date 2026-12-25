@@ -19,7 +19,7 @@ async def test_search_with_score_for_knowledge_bases_merges_top_k() -> None:
 
     mock_backend = object()
     store = ApexVectorStore(mock_backend)
-    store.search_with_score = AsyncMock(
+    store._search_with_score = AsyncMock(
         side_effect=[
             [(d_mid, 0.7), (d_low, 0.5)],
             [(d_high, 0.95)],
@@ -33,7 +33,7 @@ async def test_search_with_score_for_knowledge_bases_merges_top_k() -> None:
     assert len(out) == 2
     assert out[0][0].content == "best"
     assert out[1][0].content == "mid"
-    assert store.search_with_score.await_count == 2
+    assert store._search_with_score.await_count == 2
 
 
 @pytest.mark.asyncio
@@ -42,7 +42,7 @@ async def test_search_with_score_for_knowledge_bases_single_delegates() -> None:
     d1 = Document(content="only", metadata={})
     mock_backend = object()
     store = ApexVectorStore(mock_backend)
-    store.search_with_score = AsyncMock(return_value=[(d1, 0.9)])
+    store._search_with_score = AsyncMock(return_value=[(d1, 0.9)])
 
     qe = [0.2] * 8
     out = await store.search_with_score_for_knowledge_bases(
@@ -50,6 +50,6 @@ async def test_search_with_score_for_knowledge_bases_single_delegates() -> None:
     )
     assert len(out) == 1
     assert out[0][0].content == "only"
-    store.search_with_score.assert_awaited_once_with(
+    store._search_with_score.assert_awaited_once_with(
         qe, k=5, knowledge_base_id=kb, metadata_filters=None, query_text=None
     )
