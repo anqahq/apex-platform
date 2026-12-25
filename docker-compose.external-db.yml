@@ -59,6 +59,11 @@ services:
       context: .
       dockerfile: apex/Dockerfile
     container_name: apex_backend_external_db
+    # Everything in .env reaches the container; entries under `environment` win and set defaults.
+    # `required: false` needs Compose >= 2.24 (older: create an empty .env).
+    env_file:
+      - path: .env
+        required: false
     environment:
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env to your PostgreSQL connection string}
       SECRET_KEY: ${SECRET_KEY:-your-secret-key-change-in-production}
@@ -149,6 +154,11 @@ services:
       context: .
       dockerfile: apex/Dockerfile
     container_name: apex_worker_external_db
+    # Everything in .env reaches the container; entries under `environment` win and set defaults.
+    # `required: false` needs Compose >= 2.24 (older: create an empty .env).
+    env_file:
+      - path: .env
+        required: false
     environment:
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}

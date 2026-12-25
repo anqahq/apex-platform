@@ -7,6 +7,7 @@ from typing import Any
 from opentelemetry.trace import Tracer
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from apex.core.database import AsyncSessionLocal
 from apex.repositories.agent_repository import AgentRepository
 from apex.repositories.audit_log_repository import AuditLogRepository
 from apex.repositories.chat_event_repository import ChatEventRepository
@@ -14,6 +15,7 @@ from apex.repositories.org_quota_repository import OrgQuotaRepository
 from apex.repositories.tool_repository import AgentToolRepository, ToolRepository
 from apex.runtime import AgentRuntime
 from apex.services.chat_service import ChatService
+from apex.services.connection_keys import ConnectionKeyHealth
 from apex.services.guardrail_service import GuardrailService
 from apex.services.pii_detector import PiiDetector
 from apex.services.quota_service import QuotaService
@@ -60,4 +62,5 @@ def build_chat_service(
         quota_service=quota_service,
         runtime=runtime,
         tracer=tracer,
+        key_health=ConnectionKeyHealth(AsyncSessionLocal),
     )

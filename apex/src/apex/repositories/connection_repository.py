@@ -6,7 +6,9 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from apex.models.agent import Agent
 from apex.models.connection import Connection
+from apex.models.model_ref import ModelRef
 from apex.repositories.base import BaseRepository
 
 
@@ -49,3 +51,13 @@ class ConnectionRepository(BaseRepository[Connection]):
         )
         return result.scalar_one_or_none()
 
+
+    async def agent_names_using(self, connection_id: UUID) -> list[str]:
+        """Names of agents whose model ref points at this connection."""
+        result = await self.session.execute(
+            select(Agent.name)
+            .join(ModelRef, Agent.model_ref_id == ModelRef.id)
+            .where(ModelRef.connection_id == connection_id)
+            .order_by(Agent.name)
+        )
+        return list(result.scalars().all())

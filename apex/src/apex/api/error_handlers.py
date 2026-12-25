@@ -6,11 +6,14 @@ from fastapi.responses import JSONResponse
 from apex.api.middleware import get_request_id
 from apex.core.exceptions import (
     AuthenticationError,
+    BadGatewayError,
+    ConflictError,
     DomainError,
     ForbiddenError,
     NotFoundError,
     PayloadTooLargeError,
     ProcessingError,
+    ProviderAuthError,
     ServiceUnavailableError,
     TooManyRequestsError,
     UnsupportedMediaError,
@@ -27,6 +30,9 @@ STATUS_BY_ERROR: dict[type[DomainError], int] = {
     ForbiddenError: status.HTTP_403_FORBIDDEN,
     TooManyRequestsError: status.HTTP_429_TOO_MANY_REQUESTS,
     ServiceUnavailableError: status.HTTP_503_SERVICE_UNAVAILABLE,
+    ConflictError: status.HTTP_409_CONFLICT,
+    BadGatewayError: status.HTTP_502_BAD_GATEWAY,
+    ProviderAuthError: status.HTTP_502_BAD_GATEWAY,
 }
 
 

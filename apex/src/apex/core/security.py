@@ -36,6 +36,8 @@ ROLE_PERMISSIONS: Dict[str, List[str]] = {
         "tools:*",
         "monitoring:*",
         "org:manage",
+        "connections:manage",
+        "connections:view",
         "org:billing",
         "org:members",
         "chat:*",
@@ -45,6 +47,7 @@ ROLE_PERMISSIONS: Dict[str, List[str]] = {
         "agents:edit",
         "agents:view",
         "agents:delete",  # Own agents only
+        "connections:view",
         "knowledge:create",
         "knowledge:edit",
         "knowledge:view",
@@ -63,11 +66,13 @@ ROLE_PERMISSIONS: Dict[str, List[str]] = {
         "knowledge:delete",
         "knowledge:view",
         "agents:view",  # To see which agents use their content
+        "connections:view",
         "chat:*",
     ],
     "analyst": [
         "monitoring:view",
         "agents:view",
+        "connections:view",
         "knowledge:view",
         "chat:view",
     ],
