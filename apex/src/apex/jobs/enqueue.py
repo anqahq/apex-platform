@@ -16,9 +16,13 @@ SCHEDULE_TICK = "schedule_tick"
 RETENTION_PURGE = "retention_purge"
 CONVERSATION_STATE_CLEANUP = "conversation_state_cleanup"
 JOBS_PURGE = "jobs_purge"
+EMBED_DOCUMENTS = "embed_documents"
 
 # Crash recovery only: failed runs are marked failed by the handler, not retried.
 EVALUATION_MAX_ATTEMPTS = 3
+# Transient embedding errors (TEI cold start, outage) are retried by the queue; the handler marks
+# the documents failed on the last attempt.
+EMBED_DOCUMENTS_MAX_ATTEMPTS = 3
 
 
 async def enqueue_evaluation_run(
@@ -29,6 +33,23 @@ async def enqueue_evaluation_run(
         {"run_id": str(run_id)},
         organization_id=organization_id,
         max_attempts=EVALUATION_MAX_ATTEMPTS,
+    )
+
+
+async def enqueue_embed_documents(
+    session: AsyncSession,
+    knowledge_base_id: UUID,
+    document_ids: list[UUID],
+    organization_id: UUID | None = None,
+) -> None:
+    await JobRepository(session).enqueue(
+        EMBED_DOCUMENTS,
+        {
+            "knowledge_base_id": str(knowledge_base_id),
+            "document_ids": [str(i) for i in document_ids],
+        },
+        organization_id=organization_id,
+        max_attempts=EMBED_DOCUMENTS_MAX_ATTEMPTS,
     )
 
 

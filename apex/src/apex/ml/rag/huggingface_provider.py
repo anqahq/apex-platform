@@ -4,8 +4,6 @@ import asyncio
 import logging
 from typing import Any, List, Optional
 
-from sentence_transformers import SentenceTransformer
-
 logger = logging.getLogger(__name__)
 
 
@@ -19,6 +17,14 @@ class HuggingFaceProvider:
             model: Model name to load (e.g., 'all-MiniLM-L6-v2')
             batch_size: Default batch size for embedding operations (default: 32)
         """
+        try:
+            from sentence_transformers import SentenceTransformer
+        except ImportError as e:
+            raise RuntimeError(
+                "EMBEDDING_PROVIDER=local needs the 'local-embeddings' extra "
+                "(poetry install -E local-embeddings); the default image embeds in the worker "
+                "via EMBEDDING_PROVIDER=openai_compatible"
+            ) from e
         logger.info(f"Loading HuggingFace model: {model}")
         try:
             self.transformer = SentenceTransformer(model)
