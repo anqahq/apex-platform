@@ -25,6 +25,21 @@ def _warn_hybrid_unsupported(store_name: str) -> None:
     )
 
 
+RESERVED_FILTER_KEYS = frozenset({"knowledge_base_id", "organization_id", "document_id"})
+
+
+def _llm_filters(metadata_filters: Optional[dict]) -> dict:
+    """Metadata filters without any key the store uses for scoping."""
+    return {k: v for k, v in (metadata_filters or {}).items() if k not in RESERVED_FILTER_KEYS}
+
+
+def _scoped_filter(knowledge_base_id: Optional[UUID], metadata_filters: Optional[dict]) -> dict:
+    """Filter with the knowledge-base scope applied last; an empty scope is rejected."""
+    if not knowledge_base_id:
+        raise ValueError("knowledge_base_id is required: refusing an unscoped search")
+    return {**_llm_filters(metadata_filters), "knowledge_base_id": str(knowledge_base_id)}
+
+
 def create_vector_store() -> "ApexVectorStore":
     """Create the vector store based on config (pgvector or memory).
 
@@ -116,9 +131,7 @@ class ApexVectorStore:
         Returns:
             List of similar documents
         """
-        filter_dict = None
-        if knowledge_base_id:
-            filter_dict = {"knowledge_base_id": str(knowledge_base_id)}
+        filter_dict = _scoped_filter(knowledge_base_id, None)
 
         return await self.store.similarity_search(
             query_embedding, k=k, filter=filter_dict
@@ -144,18 +157,14 @@ class ApexVectorStore:
         Returns:
             List of (document, score) tuples
         """
-        filter_dict: dict = {}
-        if knowledge_base_id:
-            filter_dict["knowledge_base_id"] = str(knowledge_base_id)
-        if metadata_filters:
-            filter_dict.update(metadata_filters)
+        filter_dict = _scoped_filter(knowledge_base_id, metadata_filters)
 
         if query_text and self._use_hybrid():
             return await self.store.hybrid_search_with_score(  # type: ignore[attr-defined]
                 query_embedding, query_text, k=k, filters=[filter_dict]
             )
         return await self.store.similarity_search_with_score(
-            query_embedding, k=k, filter=filter_dict or None
+            query_embedding, k=k, filter=filter_dict
         )
 
     def _candidates(self, k: int, query_text: Optional[str]) -> int:
@@ -206,13 +215,7 @@ class ApexVectorStore:
         Fetches candidates per base, merges by score, returns the top ``k`` overall.
         """
         if not knowledge_base_ids:
-            return await self._search_with_score(
-                query_embedding,
-                k=k,
-                knowledge_base_id=None,
-                metadata_filters=metadata_filters,
-                query_text=query_text,
-            )
+            raise ValueError("knowledge_base_ids is required: refusing an unscoped search")
         unique_ids = list(dict.fromkeys(knowledge_base_ids))
         if len(unique_ids) == 1:
             return await self._search_with_score(
@@ -228,7 +231,7 @@ class ApexVectorStore:
                 query_text,
                 k=k,
                 filters=[
-                    {"knowledge_base_id": str(kb_id), **(metadata_filters or {})}
+                    _scoped_filter(kb_id, metadata_filters)
                     for kb_id in unique_ids
                 ],
             )
