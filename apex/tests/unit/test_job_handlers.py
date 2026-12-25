@@ -1,6 +1,6 @@
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -238,7 +238,9 @@ async def test_embed_documents_handler_finalizes_and_commits():
     handler = handlers.make_embed_documents_handler(lambda s: service)
     payload = {"knowledge_base_id": str(kb_id), "document_ids": [str(i) for i in doc_ids]}
     await handler(payload, _ctx(_factory(session)))
-    service.finalize_embeddings_for_documents.assert_awaited_once_with(kb_id, doc_ids)
+    service.finalize_embeddings_for_documents.assert_awaited_once_with(
+        kb_id, doc_ids, final_attempt=False
+    )
     session.commit.assert_awaited_once()
 
 
@@ -254,3 +256,53 @@ async def test_embed_documents_handler_rolls_back_and_raises_on_error():
         await handler(payload, _ctx(_factory(session)))
     session.rollback.assert_awaited_once()
     session.commit.assert_not_awaited()
+
+
+def _embed_payload():
+    return {"knowledge_base_id": str(uuid4()), "document_ids": [str(uuid4())]}
+
+
+@pytest.mark.asyncio
+async def test_embed_handler_setup_error_on_last_attempt_marks_documents_failed():
+    from apex.jobs.enqueue import EMBED_DOCUMENTS_MAX_ATTEMPTS
+
+    session = _session()
+    session.rollback = AsyncMock()
+    payload = _embed_payload()
+    doc = SimpleNamespace(
+        id=UUID(payload["document_ids"][0]),
+        knowledge_base_id=UUID(payload["knowledge_base_id"]),
+        status="processing",
+    )
+    repo = MagicMock()
+    repo.get_by_ids = AsyncMock(return_value=[doc])
+    repo.update = AsyncMock()
+
+    def build(_session):
+        raise RuntimeError("cannot build embedding service at http://internal:8080")
+
+    handler = handlers.make_embed_documents_handler(build)
+    ctx = _ctx(_factory(session), attempt=EMBED_DOCUMENTS_MAX_ATTEMPTS)
+    with patch.object(handlers, "DocumentRepository", return_value=repo):
+        with pytest.raises(RuntimeError):
+            await handler(payload, ctx)
+    kwargs = repo.update.await_args.kwargs
+    assert kwargs["status"] == "failed"
+    assert "internal" not in kwargs["status_message"]
+
+
+@pytest.mark.asyncio
+async def test_embed_handler_setup_error_before_last_attempt_leaves_documents_for_retry():
+    session = _session()
+    session.rollback = AsyncMock()
+    repo = MagicMock()
+    repo.update = AsyncMock()
+
+    def build(_session):
+        raise RuntimeError("boom")
+
+    handler = handlers.make_embed_documents_handler(build)
+    with patch.object(handlers, "DocumentRepository", return_value=repo):
+        with pytest.raises(RuntimeError):
+            await handler(_embed_payload(), _ctx(_factory(session), attempt=1))
+    repo.update.assert_not_awaited()

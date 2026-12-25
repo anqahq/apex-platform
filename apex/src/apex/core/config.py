@@ -71,12 +71,13 @@ class Settings(BaseSettings):
     provider_request_timeout_seconds: float = 60.0
 
     # Embedding configuration
-    # "local" (alias "huggingface") | "openai_compatible"; "fake" is only honoured when environment == "test"
-    embedding_provider: str = "local"
-    embedding_model: str = "all-MiniLM-L6-v2"
+    # "openai_compatible" (default, e.g. the TEI `embeddings` compose service) | "local" (alias "huggingface",
+    # needs the `local-embeddings` extra); "fake" is only honoured when environment == "test"
+    embedding_provider: str = "openai_compatible"
+    embedding_model: str = "BAAI/bge-small-en-v1.5"
     embedding_batch_size: int = 32
     # openai_compatible backend: POST {embedding_base_url}/embeddings (EMBEDDING_BASE_URL, EMBEDDING_API_KEY)
-    embedding_base_url: str = ""
+    embedding_base_url: str = "http://localhost:8080/v1"
     embedding_api_key: str = ""
     # Prepended to search queries (used by retrieval)
     embedding_query_prefix: str = ""

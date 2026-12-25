@@ -19,7 +19,7 @@ class HybridBackend:
 async def test_vector_mode_never_uses_hybrid():
     backend = HybridBackend()
     out = await ApexVectorStore(backend, search_mode="vector").search_with_score(
-        [0.1], query_text="q"
+        [0.1], query_text="q", knowledge_base_id=uuid4()
     )
     assert out[0][0].content == "v"
     backend.hybrid_search_with_score.assert_not_awaited()
@@ -53,9 +53,12 @@ async def test_hybrid_multi_kb_ors_filters():
 async def test_memory_store_falls_back_to_vector_and_logs_once(caplog):
     vs._warn_hybrid_unsupported.cache_clear()
     store = ApexVectorStore(MemoryVectorStore(), search_mode="hybrid")
-    await store.add_documents([Document(content="x")], [[1.0, 0.0]])
+    kb = uuid4()
+    await store.add_documents([Document(content="x")], [[1.0, 0.0]], knowledge_base_id=kb)
     with caplog.at_level(logging.WARNING):
         for _ in range(3):
-            out = await store.search_with_score([1.0, 0.0], query_text="x")
+            out = await store.search_with_score(
+                [1.0, 0.0], query_text="x", knowledge_base_id=kb
+            )
     assert out[0][0].content == "x"
     assert sum("hybrid" in r.message for r in caplog.records) == 1

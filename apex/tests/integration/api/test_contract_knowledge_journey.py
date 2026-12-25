@@ -198,7 +198,9 @@ async def _journey(client: AsyncClient, pgvector_store, created: list) -> None:
         fake_embedding(TEXT_PHRASE), k=1000, knowledge_base_id=uuid.UUID(kb_id)
     )
     assert leftovers == []
-    unfiltered = await pgvector_store.search_with_score(fake_embedding(TEXT_PHRASE), k=1000)
+    unfiltered = await pgvector_store.store.similarity_search_with_score(
+        fake_embedding(TEXT_PHRASE), k=1000
+    )
     assert all(d.metadata.get("knowledge_base_id") != kb_id for d, _ in unfiltered)
 
     # KB B is untouched by KB A's deletion: its chunk is still returned by a search in KB B.

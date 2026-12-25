@@ -10,5 +10,6 @@ def test_single_alembic_head_and_fulltext_revision_chained():
     cfg = Config()
     cfg.set_main_option("script_location", str(ROOT / "migrations"))
     script = ScriptDirectory.from_config(cfg)
-    assert script.get_heads() == ["a7c1e4f2b9d3"]
+    assert script.get_heads() == ["b4e9a1c7d205"]
     assert script.get_revision("a7c1e4f2b9d3").down_revision == "c3d8e5f1a002"
+    assert script.get_revision("b4e9a1c7d205").down_revision == "a7c1e4f2b9d3"
