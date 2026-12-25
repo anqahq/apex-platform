@@ -123,6 +123,11 @@ class Settings(BaseSettings):
     vector_embeddings_table: str = "vector_embeddings"
     # Retrieval: "vector" (cosine only) or "hybrid" (full-text + vector, RRF; pgvector only)
     search_mode: str = "vector"
+    # Optional cross-encoder rerank (TEI /rerank) of the top fused results; off by default
+    reranker_enabled: bool = False
+    reranker_base_url: str = "http://reranker:8080"
+    reranker_model: str = "BAAI/bge-reranker-base"
+    rerank_top_n: int = 20
 
     model_config = SettingsConfigDict(
         env_file=".env",

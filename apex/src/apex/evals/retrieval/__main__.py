@@ -25,7 +25,7 @@ def baseline_text(report: dict[str, Any]) -> str:
     )
 
 
-async def run(store_kind: str, embedding: str, search_mode: str = "vector") -> dict[str, Any]:
+async def run(store_kind: str, embedding: str, search_mode: str = "vector", rerank: bool = False) -> dict[str, Any]:
     from apex.core.config import settings
     from apex.storage.vector_store import ApexVectorStore
 
@@ -52,11 +52,16 @@ async def run(store_kind: str, embedding: str, search_mode: str = "vector") -> d
         from apex.rag import MemoryVectorStore
 
         backend = MemoryVectorStore()
+    reranker = None
+    if rerank:
+        from apex.rag.rerank import TEIReranker
+
+        reranker = TEIReranker(base_url=settings.reranker_base_url, model=settings.reranker_model)
     try:
         return await evaluate(
-            ApexVectorStore(backend, search_mode=search_mode),
+            ApexVectorStore(backend, search_mode=search_mode, reranker=reranker, rerank_top_n=settings.rerank_top_n),
             embedder,
-            describe={"embedding_model": model, "embedding_provider": provider, "store": store_kind},
+            describe={"embedding_model": model, "embedding_provider": provider, "store": store_kind, "reranker": settings.reranker_model if rerank else None},
         )
     finally:
         close = getattr(backend, "close", None)
@@ -98,6 +103,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--store", choices=["memory", "pgvector"], default="memory")
     parser.add_argument("--embedding", choices=["configured", "fake"], default="configured")
     parser.add_argument("--search-mode", choices=["vector", "hybrid"], default="vector")
+    parser.add_argument("--rerank", action="store_true", help="rerank with the configured RERANKER_BASE_URL")
     parser.add_argument("--write-baseline", action="store_true")
     parser.add_argument("--rag-modes", action="store_true", help="compare rag_mode generate vs retrieve (real model)")
     for who in ("agent", "judge"):
@@ -112,7 +118,7 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(asyncio.run(run_rag_modes(args)), indent=2))
         return 0
     check_args(args.embedding, args.write_baseline)
-    report = asyncio.run(run(args.store, args.embedding, args.search_mode))
+    report = asyncio.run(run(args.store, args.embedding, args.search_mode, args.rerank))
     print(json.dumps(report, indent=2))
     if args.write_baseline:
         BASELINE.write_text(baseline_text(report))

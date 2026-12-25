@@ -7,11 +7,12 @@ and switching VECTOR_STORE_TYPE.
 
 import logging
 from functools import lru_cache
-from typing import Optional
+from typing import Any, Optional
 from uuid import UUID
 
 from apex.core.config import settings
 from apex.rag import Document, MemoryVectorStore, VectorStore
+from apex.rag.rerank import Reranker, TEIReranker, rerank_results
 
 logger = logging.getLogger(__name__)
 
@@ -45,19 +46,32 @@ def create_vector_store() -> "ApexVectorStore":
             embedding_dimension=settings.embedding_dimension,
         )
         logger.info("Using pgvector vector store (persistent)")
-    return ApexVectorStore(backend)
+    reranker = (
+        TEIReranker(base_url=settings.reranker_base_url, model=settings.reranker_model)
+        if settings.reranker_enabled
+        else None
+    )
+    return ApexVectorStore(backend, reranker=reranker, rerank_top_n=settings.rerank_top_n)
 
 
 class ApexVectorStore:
     """Wrapper around vector store with knowledge base filtering."""
 
-    def __init__(self, vector_store: VectorStore, search_mode: Optional[str] = None):
+    def __init__(
+        self,
+        vector_store: VectorStore,
+        search_mode: Optional[str] = None,
+        reranker: Optional[Reranker] = None,
+        rerank_top_n: int = 20,
+    ):
         """Initialize vector store wrapper.
 
         Args:
             vector_store: Underlying vector store implementation
         """
         self.store = vector_store
+        self.reranker = reranker
+        self.rerank_top_n = rerank_top_n
         self.search_mode = (search_mode or settings.search_mode or "vector").strip().lower()
         logger.info("Initialized Apex vector store")
 
@@ -110,7 +124,7 @@ class ApexVectorStore:
             query_embedding, k=k, filter=filter_dict
         )
 
-    async def search_with_score(
+    async def _search_with_score(
         self,
         query_embedding: list[float],
         k: int = 5,
@@ -144,6 +158,32 @@ class ApexVectorStore:
             query_embedding, k=k, filter=filter_dict or None
         )
 
+    def _candidates(self, k: int, query_text: Optional[str]) -> int:
+        return max(k, self.rerank_top_n) if self.reranker and query_text else k
+
+    async def search_with_score(
+        self, query_embedding: list[float], k: int = 5, *args: Any, **kwargs: Any
+    ) -> list[tuple[Document, float]]:
+        """Scoped search; reranks the top fused results when a reranker is configured."""
+        query_text = kwargs.get("query_text")
+        results = await self._search_with_score(
+            query_embedding, self._candidates(k, query_text), *args, **kwargs
+        )
+        return await rerank_results(
+            self.reranker, query_text, results, k=k, top_n=self.rerank_top_n
+        )
+
+    async def search_with_score_for_knowledge_bases(
+        self, query_embedding: list[float], *, k: int, **kwargs: Any
+    ) -> list[tuple[Document, float]]:
+        query_text = kwargs.get("query_text")
+        results = await self._search_with_score_for_knowledge_bases(
+            query_embedding, k=self._candidates(k, query_text), **kwargs
+        )
+        return await rerank_results(
+            self.reranker, query_text, results, k=k, top_n=self.rerank_top_n
+        )
+
     def _use_hybrid(self) -> bool:
         if self.search_mode != "hybrid":
             return False
@@ -152,7 +192,7 @@ class ApexVectorStore:
         _warn_hybrid_unsupported(type(self.store).__name__)
         return False
 
-    async def search_with_score_for_knowledge_bases(
+    async def _search_with_score_for_knowledge_bases(
         self,
         query_embedding: list[float],
         *,
@@ -166,7 +206,7 @@ class ApexVectorStore:
         Fetches candidates per base, merges by score, returns the top ``k`` overall.
         """
         if not knowledge_base_ids:
-            return await self.search_with_score(
+            return await self._search_with_score(
                 query_embedding,
                 k=k,
                 knowledge_base_id=None,
@@ -175,7 +215,7 @@ class ApexVectorStore:
             )
         unique_ids = list(dict.fromkeys(knowledge_base_ids))
         if len(unique_ids) == 1:
-            return await self.search_with_score(
+            return await self._search_with_score(
                 query_embedding,
                 k=k,
                 knowledge_base_id=unique_ids[0],
@@ -195,7 +235,7 @@ class ApexVectorStore:
         per_base = max(k // len(unique_ids) + 3, 5)
         merged: list[tuple[Document, float]] = []
         for kb_id in unique_ids:
-            chunk = await self.search_with_score(
+            chunk = await self._search_with_score(
                 query_embedding,
                 k=per_base,
                 knowledge_base_id=kb_id,
