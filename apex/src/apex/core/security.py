@@ -4,7 +4,7 @@ import base64
 import hashlib
 import hmac as _hmac
 import secrets
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 from uuid import UUID
 
@@ -111,6 +111,10 @@ def get_password_hash(password: str) -> str:
     return _password_hash.hash(password)
 
 
+DUMMY_PASSWORD_HASH = get_password_hash(secrets.token_urlsafe(32))
+"""Verified against when the email is unknown, so both login paths cost the same."""
+
+
 def hash_token(token: str) -> str:
     """Bcrypt-hash an API key or public token (these are not rehashed)."""
     return _bcrypt.hashpw(token.encode(), _bcrypt.gensalt()).decode()
@@ -199,10 +203,8 @@ def create_access_token(
     expires_delta: Optional[timedelta] = None,
 ) -> str:
     """Create a JWT access token."""
-    if expires_delta:
-        expire = datetime.utcnow() + expires_delta
-    else:
-        expire = datetime.utcnow() + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
+    now = datetime.now(timezone.utc)
+    expire = now + (expires_delta or timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES))
 
     to_encode = {
         "sub": str(user_id),
@@ -214,7 +216,7 @@ def create_access_token(
         "permissions": permissions,
         "orgs": orgs,
         "exp": expire,
-        "iat": datetime.utcnow(),
+        "iat": now,
     }
 
     encoded_jwt = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
@@ -355,10 +357,19 @@ def create_refresh_token() -> tuple[str, str]:
     return token, token_hash
 
 
+JWT_LEEWAY_SECONDS = 30
+
+
 def decode_access_token(token: str) -> Optional[TokenData]:
     """Decode and validate a JWT access token."""
     try:
-        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        payload = jwt.decode(
+            token,
+            SECRET_KEY,
+            algorithms=[ALGORITHM],
+            options={"require": ["exp", "iat", "sub"]},
+            leeway=JWT_LEEWAY_SECONDS,
+        )
         return TokenData(**payload)
     except jwt.PyJWTError:
         return None

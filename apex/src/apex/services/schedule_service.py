@@ -8,6 +8,7 @@ from uuid import UUID
 from croniter import croniter
 
 from apex.api.v1.schemas.schedules import ScheduleCreate, ScheduleUpdate
+from apex.core.exceptions import ValidationError
 from apex.models.schedule import AgentSchedule
 from apex.repositories.schedule_repository import ScheduleRepository
 
@@ -20,7 +21,7 @@ def _next_run(cron_expr: str, after: datetime) -> datetime:
 
 def _validate_cron(cron_expr: str) -> None:
     if not croniter.is_valid(cron_expr):
-        raise ValueError(f"Invalid cron expression: {cron_expr!r}")
+        raise ValidationError(f"Invalid cron expression: {cron_expr!r}")
 
 
 @dataclass(frozen=True)

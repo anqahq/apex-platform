@@ -2,6 +2,7 @@
 
 import hashlib
 import hmac
+import time
 from datetime import datetime, timedelta
 from uuid import uuid4
 
@@ -128,3 +129,28 @@ def test_access_token_roundtrip_and_expiry():
     expired = create_access_token(*args, expires_delta=timedelta(minutes=-1))
     assert decode_access_token(expired) is None
     assert decode_access_token("garbage") is None
+
+
+def _claims(**overrides):
+    claims = {
+        "sub": str(uuid4()),
+        "email": "a@example.com",
+        "org_id": str(uuid4()),
+        "org_role": "org_admin",
+        "permissions": [],
+        "orgs": [],
+    }
+    return {**claims, **overrides}
+
+
+def _sign(claims):
+    return pyjwt.encode(claims, security.SECRET_KEY, algorithm=security.ALGORITHM)
+
+
+def test_token_without_exp_is_rejected():
+    assert decode_access_token(_sign(_claims(iat=int(time.time())))) is None
+
+
+def test_token_with_small_clock_skew_is_accepted():
+    now = int(time.time())
+    assert decode_access_token(_sign(_claims(iat=now + 10, exp=now + 600))) is not None

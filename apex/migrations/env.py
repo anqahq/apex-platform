@@ -28,6 +28,7 @@ from apex.models.evaluation import (  # noqa: F401
 from apex.models.model_ref import ModelRef  # noqa: F401
 from apex.models.job import Job  # noqa: F401
 from apex.core.config import settings
+from apex.core.db_url import to_asyncpg_url
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
@@ -40,7 +41,7 @@ if config.config_file_name is not None:
 
 # Set the SQLAlchemy URL from settings
 # Migrations run on the same asyncpg driver as the app
-config.set_main_option("sqlalchemy.url", settings.database_url)
+config.set_main_option("sqlalchemy.url", to_asyncpg_url(settings.database_url))
 
 # add your model's MetaData object here
 # for 'autogenerate' support

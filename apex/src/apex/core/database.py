@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.exc import OperationalError, DisconnectionError, DatabaseError
 
 from apex.core.config import settings
+from apex.core.error_safety import redact_secrets
 from apex.models.base import Base
 
 # Get logger for database operations
@@ -48,7 +49,7 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
                 logger.debug("Database session committed successfully")
             except (OperationalError, DisconnectionError, DatabaseError) as e:
                 await session.rollback()
-                error_msg = str(e.orig) if hasattr(e, 'orig') else str(e)
+                error_msg = redact_secrets(str(e.orig) if hasattr(e, 'orig') else str(e))
                 logger.error(
                     f"Database error in session: {error_msg}",
                     exc_info=True,
@@ -61,11 +62,11 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
             except Exception as e:
                 await session.rollback()
                 logger.error(
-                    f"Unexpected error in database session: {str(e)}",
+                    f"Unexpected error in database session: {redact_secrets(str(e))}",
                     exc_info=True,
                     extra={
                         "error_type": type(e).__name__,
-                        "error_message": str(e),
+                        "error_message": redact_secrets(str(e)),
                     }
                 )
                 raise
@@ -73,7 +74,7 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
                 await session.close()
     except (OperationalError, DisconnectionError) as e:
         # Log connection errors at session creation time
-        error_msg = str(e.orig) if hasattr(e, 'orig') else str(e)
+        error_msg = redact_secrets(str(e.orig) if hasattr(e, 'orig') else str(e))
         logger.error(
             f"Failed to create database session: {error_msg}",
             exc_info=True,

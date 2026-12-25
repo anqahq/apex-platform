@@ -28,3 +28,8 @@ def test_overall_scores_only_counts_rows_with_both_scores():
     assert overall_scores(rows) == (2.0, 4.0, 2.0)
     assert row_delta(rows[1]) is None
     assert overall_scores([rows[1]]) == (None, None, None)
+
+
+def test_overall_scores_average_the_rounded_per_item_values():
+    rows = [CompareRow(uuid4(), "a", 0.0051, 1.0), CompareRow(uuid4(), "b", 0.0, 1.0)]
+    assert overall_scores(rows) == (0.01, 1.0, 0.99)

@@ -1,13 +1,23 @@
 """File parsing utilities for document uploads."""
 
+import asyncio
 import logging
 import io
 from typing import Optional
 
+from apex.core.error_safety import redact_secrets
+
 logger = logging.getLogger(__name__)
 
+DEFAULT_MAX_PDF_PAGES = 500
 
-async def parse_file(file_content: bytes, filename: str, content_type: Optional[str] = None) -> str:
+
+async def parse_file(
+    file_content: bytes,
+    filename: str,
+    content_type: Optional[str] = None,
+    max_pdf_pages: int = DEFAULT_MAX_PDF_PAGES,
+) -> str:
     """Parse file content and extract text.
     
     Args:
@@ -27,7 +37,7 @@ async def parse_file(file_content: bytes, filename: str, content_type: Optional[
     if file_ext == 'txt' or content_type == 'text/plain':
         return parse_text_file(file_content)
     elif file_ext == 'pdf' or content_type == 'application/pdf':
-        return await parse_pdf_file(file_content)
+        return await parse_pdf_file(file_content, max_pdf_pages)
     elif file_ext in ['docx', 'doc'] or content_type in ['application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/msword']:
         return await parse_docx_file(file_content)
     else:
@@ -55,7 +65,7 @@ def parse_text_file(file_content: bytes) -> str:
             return file_content.decode('utf-8', errors='replace')
 
 
-async def parse_pdf_file(file_content: bytes) -> str:
+async def parse_pdf_file(file_content: bytes, max_pages: int = DEFAULT_MAX_PDF_PAGES) -> str:
     """Parse PDF file and extract text.
     
     Args:
@@ -73,20 +83,22 @@ async def parse_pdf_file(file_content: bytes) -> str:
         logger.error("pypdf is not installed. Install it with: pip install pypdf")
         raise ValueError("PDF parsing requires pypdf library. Please install it: pip install pypdf")
     
-    try:
-        pdf_file = io.BytesIO(file_content)
-        pdf_reader = pypdf.PdfReader(pdf_file)
-        
+    def _extract() -> str:
+        pdf_reader = pypdf.PdfReader(io.BytesIO(file_content))
+        if len(pdf_reader.pages) > max_pages:
+            logger.warning("PDF has %d pages; parsing only the first %d", len(pdf_reader.pages), max_pages)
         text_parts = []
-        for page in pdf_reader.pages:
+        for page in pdf_reader.pages[:max_pages]:
             text = page.extract_text()
             if text:
                 text_parts.append(text)
-        
         return '\n\n'.join(text_parts)
+
+    try:
+        return await asyncio.to_thread(_extract)
     except Exception as e:
-        logger.error(f"Failed to parse PDF: {e}")
-        raise ValueError(f"Failed to parse PDF file: {str(e)}")
+        logger.error("Failed to parse PDF: %s", redact_secrets(str(e)))
+        raise ValueError("Failed to parse PDF file.") from e
 
 
 async def parse_docx_file(file_content: bytes) -> str:

@@ -4,6 +4,7 @@ import logging
 from typing import Optional
 from uuid import UUID
 
+from apex.core.exceptions import ValidationError
 from apex.models.model_ref import ModelRef
 from apex.repositories.connection_repository import ConnectionRepository
 from apex.services.connection_service import ensure_connection_provider_allowed
@@ -28,7 +29,7 @@ class ModelRefService:
     ) -> ModelRef:
         conn = await self.connection_repo.get_for_org(connection_id, organization_id)
         if not conn:
-            raise ValueError(f"Connection {connection_id} not found")
+            raise ValidationError(f"Connection {connection_id} not found")
         ensure_connection_provider_allowed(conn.provider, conn.connection_type)
 
         model_ref = await self.repo.create(
@@ -57,7 +58,7 @@ class ModelRefService:
         if "connection_id" in kwargs and kwargs["connection_id"] is not None:
             conn = await self.connection_repo.get_for_org(kwargs["connection_id"], organization_id)
             if not conn:
-                raise ValueError(f"Connection {kwargs['connection_id']} not found")
+                raise ValidationError(f"Connection {kwargs['connection_id']} not found")
             ensure_connection_provider_allowed(conn.provider, conn.connection_type)
 
         if "config" in kwargs and kwargs["config"] is not None:

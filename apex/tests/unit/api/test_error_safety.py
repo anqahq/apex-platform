@@ -67,3 +67,23 @@ def test_redact_secrets() -> None:
     out = redact_secrets(text)
     assert "abc.def" not in out and SECRET not in out and "zzz" not in out
     assert "x=1" in out
+
+
+def test_uuid_is_not_redacted_but_long_tokens_are() -> None:
+    uid = "123e4567-e89b-12d3-a456-426614174000"
+    assert redact_secrets(f"agent {uid} not found") == f"agent {uid} not found"
+    assert "[REDACTED]" in redact_secrets("tok " + "A" * 40)
+
+
+def test_dsn_credentials_are_masked() -> None:
+    dsn = "postgresql+asyncpg://app:" + "pw" + "word@db:5432/x"
+    out = redact_secrets(f"connect {dsn} failed")
+    assert "pword" not in out and "postgresql+asyncpg://***@db:5432/x" in out
+
+
+def test_log_exc_info_skips_provider_errors() -> None:
+    from apex.core.error_safety import log_exc_info
+
+    assert log_exc_info(ProviderError("x")) is False
+    assert log_exc_info(RuntimeTimeout("x")) is False
+    assert log_exc_info(ValueError("x")) is True

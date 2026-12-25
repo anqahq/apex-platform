@@ -21,7 +21,8 @@ from apex.storage.conversation_state import (
     ConversationStateMetadata,
 )
 from apex.core.config import settings
-from apex.core.error_safety import redact_secrets, safe_error_message
+from apex.core.error_safety import log_exc_info, redact_secrets, safe_error_message
+from apex.core.exceptions import ValidationError
 from apex.runtime.providers import is_keyless_provider, resolve_api_key
 from apex.storage.conversation_state_store import ConversationStateStore
 from apex.runtime import (
@@ -174,9 +175,9 @@ class ChatService:
         # Get agent with tools
         agent = await self.agent_repo.get_with_tools(agent_id)
         if not agent:
-            raise ValueError(f"Agent {agent_id} not found")
+            raise ValidationError(f"Agent {agent_id} not found")
         if agent.organization_id != organization_id:
-            raise ValueError(f"Agent {agent_id} does not belong to organization {organization_id}")
+            raise ValidationError(f"Agent {agent_id} does not belong to organization {organization_id}")
 
         if self.quota_service:
             await self.quota_service.check(organization_id)
@@ -184,10 +185,10 @@ class ChatService:
         if attachments:
             allowed = agent.accepted_mime_types or []
             if not allowed:
-                raise ValueError("This agent does not accept file attachments")
+                raise ValidationError("This agent does not accept file attachments")
             for att in attachments:
                 if att.get("media_type") not in allowed:
-                    raise ValueError(
+                    raise ValidationError(
                         f"Attachment type '{att.get('media_type')}' is not accepted by this agent"
                     )
 
@@ -196,15 +197,15 @@ class ChatService:
         # Open the scoped model client (shared by guardrails, PII scan and RAG tools)
         try:
             if not agent.model_ref or not agent.model_ref.connection:
-                raise ValueError("Agent has no model_ref/connection configured")
+                raise ValidationError("Agent has no model_ref/connection configured")
             model_spec = self._model_spec(
                 connection=agent.model_ref.connection,
                 runtime_id=agent.model_ref.runtime_id,
                 model_config=agent.model_ref.config,
             )
             client = await stack.enter_async_context(self.runtime.client(model_spec))
-        except ValueError as e:
-            logger.error(f"Failed to create model: {e}")
+        except (ValueError, ValidationError) as e:
+            logger.error("Failed to create model: %s", redact_secrets(str(e)))
             raise
 
         # Input guardrails — all checks (pattern-based + optional LLM off-topic) in one pass
@@ -213,7 +214,7 @@ class ChatService:
                 user_message, agent, organization_id, client=client
             )
             if not input_result.passed:
-                raise ValueError(input_result.reason or "Message blocked by guardrail.")
+                raise ValidationError(input_result.reason or "Message blocked by guardrail.")
 
         # PII input scan (enterprise) — runs before message is sent to the model
         pii_cfg = getattr(agent, "pii_config", None) or {}
@@ -233,7 +234,7 @@ class ChatService:
             )
             if pii_input_action == "block":
                 if input_pii.found or input_pii.llm_scan_failed:
-                    raise ValueError(
+                    raise ValidationError(
                         "Message blocked: contains personal information that cannot be processed."
                     )
             elif pii_input_action == "redact" and input_pii.found:
@@ -345,7 +346,7 @@ class ChatService:
             result = await self.runtime.run(request)
         except Exception as e:
             _invoke_error = e
-            logger.error("Agent invocation failed: %s", redact_secrets(str(e)), exc_info=True)
+            logger.error("Agent invocation failed: %s", redact_secrets(str(e)), exc_info=log_exc_info(e))
             if self.chat_event_repo:
                 try:
                     await self.chat_event_repo.record(
@@ -364,7 +365,7 @@ class ChatService:
                     )
                 except Exception:
                     pass
-            raise ValueError(safe_error_message(e)) from e
+            raise ValidationError(safe_error_message(e)) from e
 
         # Extract response content
         response_content = result.text

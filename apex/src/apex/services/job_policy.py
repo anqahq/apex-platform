@@ -5,6 +5,8 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Optional
 
+from apex.core.error_safety import redact_url_credentials
+
 QUEUED = "queued"
 RUNNING = "running"
 SUCCEEDED = "succeeded"
@@ -15,7 +17,6 @@ ACTIVE_STATUSES = (QUEUED, RUNNING)
 
 LAST_ERROR_MAX_CHARS = 2000
 
-_URL_CREDENTIALS = re.compile(r"(?P<scheme>[a-zA-Z][a-zA-Z0-9+.-]*://)[^/\s:@]+(?::[^/\s@]*)?@")
 _SECRET_ASSIGNMENT = re.compile(
     r"(?i)\b(?P<name>api[_-]?key|token|secret|password|passwd|authorization)(?P<sep>[\"']?\s*[=:]\s*)"
     r"(?:Bearer\s+)?[^\s,;\"'&]+"
@@ -57,7 +58,7 @@ def lease_expired(status: str, locked_until: Optional[datetime], now: datetime) 
 
 def sanitize_error(message: str, limit: int = LAST_ERROR_MAX_CHARS) -> str:
     """Redact URL credentials and key-like tokens, then truncate to ``limit`` characters."""
-    redacted = _URL_CREDENTIALS.sub(r"\g<scheme>***@", message)
+    redacted = redact_url_credentials(message)
     redacted = _SECRET_ASSIGNMENT.sub(r"\g<name>\g<sep>***", redacted)
     redacted = _KEY_LIKE.sub("***", redacted)
     return redacted if len(redacted) <= limit else redacted[: limit - 3] + "..."

@@ -1,13 +1,11 @@
 """FastAPI application entry point."""
 
-import json
 import logging
 import os
 from contextlib import asynccontextmanager
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, Request, status
-from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -38,7 +36,7 @@ from apex.api.middleware import (
     get_request_id,
     request_id_middleware,
 )
-from apex.core.error_safety import redact_secrets
+from apex.core.error_safety import log_exc_info, redact_secrets, safe_validation_errors
 from apex.utils.logging import setup_logging
 from redis.asyncio import Redis
 
@@ -168,6 +166,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["X-Request-ID"],
 )
 
 # Add request logging middleware
@@ -186,7 +185,7 @@ async def log_requests(request: Request, call_next):
         # Log the exception before re-raising so it can be handled by exception handlers
         logger.error(
             f"Unhandled exception in middleware for {request.method} {request.url.path}: {redact_secrets(str(e))}",
-            exc_info=True,
+            exc_info=log_exc_info(e),
             extra={
                 "method": request.method,
                 "path": request.url.path,
@@ -202,7 +201,7 @@ app.middleware("http")(request_id_middleware)
 @app.exception_handler(OperationalError)
 async def database_operational_error_handler(request: Request, exc: OperationalError):
     """Handle database operational errors (connection failures, etc.)."""
-    error_msg = str(exc.orig) if hasattr(exc, 'orig') else str(exc)
+    error_msg = redact_secrets(str(exc.orig) if hasattr(exc, 'orig') else str(exc))
     logger.error(
         f"Database operational error: {error_msg}",
         exc_info=True,
@@ -228,7 +227,7 @@ async def database_operational_error_handler(request: Request, exc: OperationalE
 @app.exception_handler(DisconnectionError)
 async def database_disconnection_error_handler(request: Request, exc: DisconnectionError):
     """Handle database disconnection errors."""
-    error_msg = str(exc.orig) if hasattr(exc, 'orig') else str(exc)
+    error_msg = redact_secrets(str(exc.orig) if hasattr(exc, 'orig') else str(exc))
     logger.error(
         f"Database disconnection error: {error_msg}",
         exc_info=True,
@@ -254,7 +253,7 @@ async def database_disconnection_error_handler(request: Request, exc: Disconnect
 @app.exception_handler(DatabaseError)
 async def database_error_handler(request: Request, exc: DatabaseError):
     """Handle general database errors."""
-    error_msg = str(exc.orig) if hasattr(exc, 'orig') else str(exc)
+    error_msg = redact_secrets(str(exc.orig) if hasattr(exc, 'orig') else str(exc))
     logger.error(
         f"Database error: {error_msg}",
         exc_info=True,
@@ -282,39 +281,24 @@ async def database_error_handler(request: Request, exc: DatabaseError):
 # during request body validation (before your endpoint function is called)
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request: Request, exc: RequestValidationError):
-    """Log validation errors for debugging.
-    
+    """Log validation error locations and types (never input values) and return them.
+
     This handler is automatically invoked by FastAPI when:
     - Request body doesn't match the expected Pydantic model
     - Required fields are missing
     - Field validation fails (e.g., min_length, max_length, type mismatches)
     """
-    try:
-        body = await request.body()
-        body_str = body.decode('utf-8') if body else 'Empty body'
-    except Exception as e:
-        body_str = f"Error reading body: {e}"
-    
-    # Format errors for readability
-    # Validators that raise ValueError put the exception in ctx; jsonable_encoder can't
-    # serialise it, so stringify any non-JSON value.
-    errors = jsonable_encoder(exc.errors(), custom_encoder={Exception: str})
-    errors_str = json.dumps(errors, indent=2, default=str)
-    
-    # Log using uvicorn access logger format (matches existing log format)
-    access_logger.error(f'VALIDATION_ERROR: {request.method} {request.url.path}')
-    access_logger.error(f'Errors: {errors_str}')
-    access_logger.error(f'Body: {body_str}')
-    
-    # Also print directly (guaranteed to show)
-    print(f'\n{"="*80}\nVALIDATION ERROR: {request.method} {request.url.path}\nErrors: {errors_str}\nBody: {body_str}\n{"="*80}\n', flush=True)
-    
+    errors = safe_validation_errors(exc.errors())
+    rid = get_request_id(request)
+    summary = ", ".join(f"{'.'.join(map(str, e['loc']))}:{e['type']}" for e in errors)
+    access_logger.error(
+        f"VALIDATION_ERROR: {request.method} {request.url.path} [{summary}]",
+        extra={"request_id": rid},
+    )
+
     return JSONResponse(
         status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-        content={
-            "detail": errors,
-            "body": body_str if body_str != 'Empty body' else None
-        },
+        content={"detail": errors, "request_id": rid},
     )
 
 
@@ -330,7 +314,7 @@ async def global_exception_handler(request: Request, exc: Exception):
     
     logger.error(
         f"Unhandled exception: {error_type}: {error_msg}",
-        exc_info=True,
+        exc_info=log_exc_info(exc),
         extra={
             "method": request.method,
             "path": request.url.path,

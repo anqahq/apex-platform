@@ -11,7 +11,9 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from apex.api.dependencies import get_current_principal
+from apex.api.middleware import get_request_id
 from apex.core.audit_actions import Action
+from apex.core.error_safety import redact_secrets
 from apex.services.audit_logger import AuditLogger, get_audit_logger
 from apex.api.v1.schemas.webhooks import (
     WebhookCreate,
@@ -205,6 +207,7 @@ async def list_deliveries(
 
 @router.post("/{webhook_id}/test", response_model=WebhookTestResponse)
 async def test_webhook(
+    request: Request,
     webhook_id: UUID,
     user_data: dict = Depends(get_current_principal),
     svc: WebhookService = Depends(_get_webhook_service),
@@ -250,8 +253,11 @@ async def test_webhook(
             detail=f"Webhook URL did not respond within 10s (latency: {round(latency_ms, 2)}ms)",
         )
     except Exception as exc:
-        latency_ms = (time.monotonic() - start) * 1000
+        rid = get_request_id(request)
+        logger.warning(
+            "Webhook test delivery failed: %s", redact_secrets(str(exc)), extra={"request_id": rid}
+        )
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"Webhook delivery failed: {exc}",
+            detail=f"Webhook delivery failed. Request ID: {rid}",
         )
