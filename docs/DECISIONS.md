@@ -21,6 +21,12 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
+## 2026-12-25 — E6-T7B: FastAPI 0.168 / Starlette 1.11 / python-multipart 0.0.37
+**What:** `fastapi` `^0.115` → `>=0.168.4,<1.0` (locked 0.168.4, starlette 0.46.2 → 1.11.2, satisfies >=1.3.1), `python-multipart` `^0.0.9` → `>=0.0.31` (locked 0.0.37). `cryptography` was already a direct dep (`^51.0.1`, from E6-T1). Replaced deprecated Starlette status names `HTTP_413_REQUEST_ENTITY_TOO_LARGE`→`HTTP_413_CONTENT_TOO_LARGE` and `HTTP_422_UNPROCESSABLE_ENTITY`→`HTTP_422_UNPROCESSABLE_CONTENT` (same numeric codes).
+**Why:** close Dependabot alerts; FastAPI 0.115 capped starlette <0.47.
+**Also:** `ChatService` now awaits `webhook_service.fire_event` instead of `asyncio.create_task`; the task shared the request DB session, and newer FastAPI runs the `get_db` commit right after the response, so both hit asyncpg at once ("another operation is in progress"). `fire_event` only enqueues and swallows errors.
+**Rejected:** staying on the newest FastAPI that supports starlette 0.x (leaves starlette alerts open).
+
 ## 2026-12-25 — Reject the test-only `mock` provider when a Connection/ModelRef is saved (E6-T8)
 
 **What:** `ConnectionService.create/update_connection` and `ModelRefService.create/update_model_ref`
@@ -44,7 +50,6 @@ or legacy rows, and would couple schemas to runtime settings).
 - **Why**: clear cross-spawn, js-yaml, glob, brace-expansion, flatted, picomatch, browserslist, nanoid, source-map-js, lodash, postcss (top-level) alerts; minimatch 9.x has no patched release.
 - **Remaining**: vite 5.4.21 (latest 5.x; fixes need >=6.4.6, separate task) and its esbuild 0.21.5; next's nested postcss 8.4.31 (needs next 16); zod 3 (fix needs zod 4, breaking).
 - **Rejected**: `--force` (vite 8, next 16, zod 4 majors).
-
 ## 2026-12-25 — E6-T7A: Python lock-only security bumps
 **What:** `poetry update` of anyio 4.12.1→4.16.0, urllib3 2.6.3→2.8.1, lxml 6.0.2→6.2.1, dnspython 2.8.0→2.9.2, mako 1.3.10→1.4.3, idna 3.11→3.22, requests 2.32.5→2.34.2, python-dotenv 1.2.1→1.2.4, pydantic-settings 2.12.0→2.16.4, pygments 2.19.2→2.21.1 (transitive: typing-extensions 4.15.0→4.16.0). certifi (2026.11.20) and pytest (8.4.2) unchanged: certifi is already the latest on PyPI, so the triage "fix" version was just lower than installed; pytest 9 would need widening `^8.0.0`, out of scope. No `pyproject.toml` change; anthropic/langsmith/langgraph-sdk/httpx2/httpcore2/meteorjson untouched.
 **Why:** close Dependabot alerts with minimal, lock-only risk.
