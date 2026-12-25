@@ -336,16 +336,6 @@ def to_conduit_tool(spec: ToolSpec) -> ConduitTool:
     )
 
 
-def tool_spec_from_conduit(tool: ConduitTool) -> ToolSpec:
-    """Conduit tool -> runtime tool spec (bridge until tool services stop building Conduit tools)."""
-    return ToolSpec(
-        name=tool.name,
-        description=tool.description,
-        input_schema=tool.parameters.model_json_schema(),
-        fn=tool.execute,
-    )
-
-
 def is_retryable(error: BaseException) -> bool:
     """Retryable provider failures: 429, 5xx and timeouts."""
     if isinstance(error, RateLimitError | ConduitTimeoutError | asyncio.TimeoutError):

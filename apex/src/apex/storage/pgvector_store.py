@@ -1,6 +1,6 @@
 """pgvector-backed VectorStore implementation.
 
-Implements conduit's VectorStore protocol so apex can use persistent
+Implements the apex.rag.VectorStore protocol so apex can use persistent
 vector storage. Swapping to another backend (e.g. Qdrant) only requires
 a new class implementing the same interface and a config change.
 """
@@ -11,8 +11,7 @@ import uuid
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-from conduit.rag.splitters import Document
-from conduit.rag.stores.base import VectorStore
+from apex.rag import Document
 
 logger = logging.getLogger(__name__)
 
@@ -22,10 +21,10 @@ def _embedding_to_pg(embedding: list[float]) -> str:
     return "[" + ",".join(str(x) for x in embedding) + "]"
 
 
-class PgVectorStore(VectorStore):
+class PgVectorStore:
     """Persistent vector store using PostgreSQL + pgvector.
 
-    Implements conduit.rag.stores.base.VectorStore. Uses the same database
+    Implements apex.rag.VectorStore. Uses the same database
     as apex; table and dimension are configurable for easy migration.
     """
 

@@ -24,11 +24,12 @@ from apex.runtime.errors import (
     ProviderError,
     RuntimeError_,
     RuntimeTimeout,
+    ToolError,
 )
 
 __all__ = [
     "AgentRuntime", "ChatMessage", "CompletionResult", "ContentBlock", "ImageBlock",
     "ImageSource", "MaxIterationsExceeded", "MessageContent", "ModelClient", "ModelSpec",
     "ProviderError", "RunRequest", "RunResult", "RuntimeError_", "RuntimeTimeout",
-    "TextBlock", "ToolCallRecord", "ToolCallRequest", "ToolSpec", "Usage", "user_content",
+    "TextBlock", "ToolCallRecord", "ToolError", "ToolCallRequest", "ToolSpec", "Usage", "user_content",
 ]

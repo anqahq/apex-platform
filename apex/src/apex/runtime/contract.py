@@ -191,7 +191,7 @@ class ToolSpec:
 
 @dataclass(frozen=True)
 class ModelSpec:
-    """Everything needed to reach a model; mirrors ``create_conduit_model`` parameters.
+    """Everything needed to reach a model; the parameters a provider client needs.
 
     ``provider`` is one of openai, anthropic, groq, azure_openai, openai_compatible,
     ollama, or the test-only ``mock`` (environment ``test``), where

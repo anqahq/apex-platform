@@ -5,23 +5,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from conduit.rag.retriever import RetrievalResult, Retriever
-
+from apex.rag import DEFAULT_TEMPLATE, RetrievalResult, Retriever, format_context
 from apex.runtime import ChatMessage, ModelClient
-
-DEFAULT_TEMPLATE = (
-    "Use the following context to answer the question. "
-    "If you cannot answer based on the context, say so.\n\n"
-    "Context:\n{context}\n\nQuestion: {question}\n\nAnswer:"
-)
-
-
-def format_context(results: list[RetrievalResult]) -> str:
-    """Numbered passages separated by rules; a placeholder when nothing was retrieved."""
-    if not results:
-        return "No relevant context found."
-    return "\n\n---\n\n".join(f"[{i}] {r.document.content}" for i, r in enumerate(results, 1))
-
 
 class AnswerChain:
     """Callable chain: retrieve ``k`` passages, fill the template, one ``client.complete`` call."""
