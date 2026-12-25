@@ -9,6 +9,7 @@ from uuid import uuid4
 
 import pytest
 
+from apex.core.exceptions import ValidationError
 from apex.runtime import CompletionResult, RunRequest, RunResult, Usage
 from apex.services.pii_detector import PiiDetector
 
@@ -180,9 +181,9 @@ async def test_input_redact_strips_email_before_llm(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_input_block_raises_on_pii():
-    """With input_action=block, a message containing PII raises ValueError."""
+    """With input_action=block, a message containing PII raises ValidationError."""
     agent = _make_agent(pii_input_action="block", pii_categories=["email"])
-    with pytest.raises(ValueError, match="blocked"):
+    with pytest.raises(ValidationError, match="blocked"):
         await _run_chat(
             agent,
             user_message="Send to boss@secret.com",
