@@ -29,7 +29,9 @@ class WebhookService:
         webhook_repo: WebhookRepository,
         delivery_repo: WebhookDeliveryRepository,
         enqueue: Callable[[UUID], Awaitable[None]] | None = None,
+        enabled: bool = True,
     ) -> None:
+        self.enabled = enabled
         self.webhook_repo = webhook_repo
         self.delivery_repo = delivery_repo
         self.enqueue = enqueue
@@ -46,6 +48,8 @@ class WebhookService:
 
         Failures are logged and swallowed — callers must never be blocked by webhook state.
         """
+        if not self.enabled:
+            return
         try:
             await self._fire_event(org_id, event, data)
         except Exception:

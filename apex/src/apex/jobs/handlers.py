@@ -154,6 +154,7 @@ def _webhook_service(session: AsyncSession) -> WebhookService:
         webhook_repo=WebhookRepository(session),
         delivery_repo=WebhookDeliveryRepository(session),
         enqueue=webhook_delivery_enqueuer(session),
+        enabled="webhooks" in settings.features,
     )
 
 

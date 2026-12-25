@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from apex.api.dependencies import get_current_principal
 from apex.api.v1.evaluation_providers import get_org_id
+from apex.core.config import settings
 from apex.core.database import get_db
 from apex.jobs.enqueue import webhook_delivery_enqueuer
 from apex.repositories.agent_public_token_repository import AgentPublicTokenRepository
@@ -36,6 +37,7 @@ def get_webhook_service(db: AsyncSession = Depends(get_db)) -> WebhookService:
         webhook_repo=WebhookRepository(db),
         delivery_repo=WebhookDeliveryRepository(db),
         enqueue=webhook_delivery_enqueuer(db),
+        enabled="webhooks" in settings.features,
     )
 
 
