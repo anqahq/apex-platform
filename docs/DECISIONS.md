@@ -57,6 +57,14 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 **Why:** no backup tooling existed; one Postgres dump now covers all durable state (Redis only holds counters/short-lived tokens). URLs with embedded passwords are rejected so secrets never appear on a command line.
 **Alternatives rejected:** off-host upload/encryption built into the script (data leaves the host, key management is the operator's); `pg_dumpall` (needs superuser, restores more than Apex).
 
+## 2026-12-25 · Dependency audit findings cleared (pip-audit + osv-scanner)
+
+**What:** `poetry.lock`: `httpx2`/`httpcore2` 2.18.2, `filelock` 4.7.0, `setuptools` 84.2.1, `fsspec` 2026.9.0 (via `poetry update`, no pin needed). `local-embeddings` extra: `torch` 2.16.0 (cpu index on linux/win), `sentence-transformers >=5.6.0`, and `transformers >=5.10.0,<6` as an optional dep in the extra, so it resolves to a stable release (5.27.1) instead of 5.0.0rc3. Portal: `postcss ^8.5.23` with an `overrides` entry (`$postcss`) that also replaces the 8.4.31 copy bundled by next; `minimatch` override `^11.0.8`; `vite` 5 -> 6.4.6 (also brings esbuild 0.25).
+
+**Why:** the new dependency-audit workflow reported 76 (apex) + 16 (portal) osv findings and 3 pip-audit hits. vite is only used for the widget bundle (`build:widget`); lint, type-check, build and build:widget pass on vite 6, so the major was low risk.
+
+**Alternatives rejected:** leaving vite 5 as an accepted dev-only risk (the upgrade was small); pinning `httpx2` directly (a plain update of the lock was enough).
+
 ## 2026-12-25 — Dependency audit workflow (pip-audit + osv-scanner)
 
 **What:** `.github/workflows/dependency-audit.yml` runs on push to `main`, weekly and on demand: `pip-audit` on the Poetry export (main + dev groups, what images and CI install) and `osv-scanner` on `apex/poetry.lock` and `portal/package-lock.json` (whole locks, including optional extras and dev tools). Not on pull requests and not a required check.
