@@ -8,7 +8,7 @@ from apex.ml.rag.embeddings import create_embedding_service
 from apex.ml.rag.fake_embeddings import FAKE_EMBEDDING_DIM, fake_embedding
 from apex.runtime import ModelSpec
 from apex.runtime.langchain_models import build_chat_model
-from apex.services.model_factory import ensure_provider_allowed, is_keyless_provider
+from apex.runtime.providers import ensure_provider_allowed, is_keyless_provider
 
 
 @pytest.mark.parametrize("env", ["development", "production", "staging", ""])

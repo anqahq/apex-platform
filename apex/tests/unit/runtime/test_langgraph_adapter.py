@@ -263,3 +263,27 @@ async def test_mock_script_shared_across_nested_calls() -> None:
     first = await rt.complete(spec, USER)
     second = await rt.complete(spec, USER)
     assert (first.text, second.text) == ("one", "two")
+
+
+async def test_client_usage_sums_its_complete_calls() -> None:
+    rt, _ = runtime(fake([text("a", 3, 1), text("b", 5, 2)]))
+    async with rt.client(SPEC) as client:
+        assert client.usage().total_tokens == 0
+        await client.complete(USER)
+        await client.complete(USER)
+        assert (client.usage().input_tokens, client.usage().output_tokens) == (8, 3)
+
+
+async def test_model_calls_logged_at_debug(caplog: pytest.LogCaptureFixture) -> None:
+    rt, _ = runtime(fake([text("pong", 3, 1)]))
+    with caplog.at_level("DEBUG", logger="apex.services.chat_service.llm"):
+        await rt.complete(SPEC, [ChatMessage(role="user", content="ping-secret-free")])
+    assert "ping-secret-free" in caplog.text
+    assert "LLM response: pong" in caplog.text
+
+
+async def test_model_calls_not_logged_above_debug(caplog: pytest.LogCaptureFixture) -> None:
+    rt, _ = runtime(fake([text("pong", 3, 1)]))
+    with caplog.at_level("INFO", logger="apex.services.chat_service.llm"):
+        await rt.complete(SPEC, USER)
+    assert "LLM request" not in caplog.text

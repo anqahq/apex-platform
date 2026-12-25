@@ -1,6 +1,6 @@
 import pytest
 
-from apex.services.model_factory import resolve_api_key
+from apex.runtime.providers import resolve_api_key
 
 
 def test_default_env_var_per_provider(monkeypatch):

@@ -21,10 +21,18 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
-## 2026-12-24 — E3-T9: remove stale Conduit guidance from docs
+## 2026-12-25 · Usage over all model calls, provider timeout, runtime LLM logging, one provider policy module (E3-T10)
+
+**What:** (1) `ModelClient` has `usage()`: the sum of its `complete` calls. `ChatService` folds it into `RunResult.usage`, so the response `usage`, the `ChatEvent` and `quota_service.record` cover the agent loop plus the RAG generation, guardrail and PII calls (all use the request's one client; no global state). (2) New setting `PROVIDER_REQUEST_TIMEOUT_SECONDS` (default 60) is passed as `timeout=` to every provider model, so a hung connection fails fast and the runtime retry can act. (3) `_Caller` in `langgraph_adapter.py` calls `interceptors/llm_logging` (request/response previews, errors) on every model call; active when the logger `apex.services.chat_service.llm` is enabled for DEBUG (`LOG_LEVEL=DEBUG`), never logs keys. (4) `services/model_factory.py` moved to `runtime/providers.py` (allowed/keyless/test-only providers, `resolve_api_key`); services and `runtime/guard.py` import from it. (5) Docs: fixed T5/T9 dates and format, marked T4B superseded; `AGENT_RUNTIME=conduit` upgrade note in README and `.env.example`.
+
+**Why:** Quota and usage must equal the sum over all model calls of a request (operator decision 2026-12-25); the SDK default timeout (~600 s) exceeded the 300 s run deadline; runtime-level logging was lost when the adapter moved; the runtime must not import upward from services.
+
+**Alternatives rejected:** A usage accumulator argument threaded through every service (more signatures, the client already is request-scoped); a `usage` global/contextvar (hidden state); a re-export shim at `services/model_factory.py` (keeps the wrong dependency direction alive); a separate logging switch setting (the log level already is one).
+
+## 2026-12-25 · E3-T9: remove stale Conduit guidance from docs
 **What:** phase-3 README conventions now point at `AgentRuntime` and the `apex/`+`portal/` hook scope; older plan docs keep their content with a "Historical:" line; the E3-T5 entry says the CI `conduit-tests` cleanup is done (01bad06); `test_runtime_contract_both.py` renamed `test_runtime_contract.py` without the one-value parametrize. **Why:** agents follow those conventions; stale ones mislead. **Rejected:** rewriting historical plans (loses history).
 
-## 2026-12-26 · Default to LangGraph, delete Conduit (E3-T5)
+## 2026-12-25 · Default to LangGraph, delete Conduit (E3-T5)
 
 **What:** `AGENT_RUNTIME` now accepts only `langgraph` (default). Removed `runtime/conduit_adapter.py` (and with it `ScriptedModel`/`MockModel`/`create_conduit_model`; the `mock` provider is `ScriptedChatModel` in `runtime/langchain_models.py`), the `conduit-py` path dependency (`apex/pyproject.toml`, `poetry.lock` regenerated: also drops `structlog`, only needed by Conduit), `COPY conduit /conduit` in `apex/Dockerfile` (the image builds from the repo root without that directory), `PYTHONPATH=/conduit/src` and the `./conduit:/conduit` volumes in both compose files, the `conduit/` directory, and the Conduit mentions in CLAUDE.md, README, CONTRIBUTING, apex/README, docs/{README,architecture,PROJECT_STATE}.md, ROADMAP and `hooks/commit-msg`. Unit tests that parametrised over both runtimes now cover LangGraph only. Dependabot's `black` alerts in `conduit/pyproject.toml` disappear with the directory. The CI `conduit-tests` job and the `conduit/pyproject.toml` cache-key input were removed in commit 01bad06, and `conduit-tests` is out of branch protection and the Factory pipeline.
 
@@ -48,7 +56,9 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 
 **Rejected:** Per-adapter guards (drift); a per-call timeout only (does not bound retries plus tool loop).
 
-## 2026-12-25 · LangGraph provider models, AGENT_RUNTIME selector, scripted fake (E3-T4B)
+## 2026-12-25 · LangGraph provider models, AGENT_RUNTIME selector, scripted fake (E3-T4B) — superseded by E3-T5
+
+> **Superseded by E3-T5:** `AGENT_RUNTIME=conduit|langgraph` (default `conduit`) and the two-runtime suite no longer exist; only `langgraph` remains and the suite covers it alone. Kept for history.
 
 **What:** `runtime/langchain_models.py::build_chat_model(ModelSpec)` builds `langchain-openai` (openai, openai_compatible/ollama with keyless placeholder key and default `http://localhost:11434/v1`, Azure with `api_version` default `2024-02-01`), `langchain-anthropic` and `langchain-groq` chat models (SDK retries off: the runtime owns retry/deadline). Test-only `mock` provider = `ScriptedChatModel`, replaying `config["replies"]` one per call, cycling, text or `{"tool_call": ...}`, `Usage(10, 5, 15)` per call; `LangGraphRuntime` shares one scripted model per script per runtime, as the Conduit adapter does, so the KB tool's nested call consumes the same script. `AGENT_RUNTIME=conduit|langgraph` (default `conduit`) is read by `runtime.factory.build_runtime`; `get_agent_runtime` is the FastAPI dependency injected into `get_chat_service` and the evaluation routes, and workers call `build_runtime()`. Guardrail/PII/RAG tools get their model client from the injected runtime via `ChatService`. A two-runtime unit contract suite (plain, tool call, usage sum, max iterations) checks the swap without Postgres.
 

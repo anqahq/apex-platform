@@ -108,3 +108,20 @@ def test_selector_reads_setting(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_setting_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("AGENT_RUNTIME", "langgraph")
     assert Settings().agent_runtime == "langgraph"
+
+
+@pytest.mark.parametrize("provider", ["openai", "anthropic", "groq", "azure_openai", "ollama"])
+def test_provider_models_carry_request_timeout(
+    provider: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from apex.core.config import settings
+
+    monkeypatch.setattr(settings, "provider_request_timeout_seconds", 42.0)
+    m = build_chat_model(spec(provider, api_key="k", base_url="https://x.example/v1"))
+    timeout = getattr(m, "request_timeout", None) or getattr(m, "default_request_timeout", None)
+    assert timeout == 42.0
+    assert m.max_retries == 0
+
+
+def test_timeout_setting_default() -> None:
+    assert Settings().provider_request_timeout_seconds == 60.0

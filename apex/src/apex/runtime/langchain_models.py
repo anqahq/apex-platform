@@ -13,14 +13,18 @@ from langchain_core.outputs import ChatGeneration, ChatResult
 from pydantic import Field, SecretStr
 
 from apex.runtime.contract import ModelSpec
+from apex.core.config import settings
 from apex.runtime.guard import validate_model_spec
 
 DEFAULT_OLLAMA_URL = "http://localhost:11434/v1"
 DEFAULT_AZURE_API_VERSION = "2024-02-01"
 KEYLESS_PLACEHOLDER = "not-needed"
 
-# Our runtime owns retry and deadlines, so the SDK clients must not retry on their own.
-_NO_SDK_RETRY = {"max_retries": 0}
+
+def _sdk_options() -> dict[str, Any]:
+    """Our runtime owns retry and deadlines: no SDK retry, and a bounded request timeout."""
+    return {"max_retries": 0, "timeout": settings.provider_request_timeout_seconds}
+
 
 
 def scripted_reply(index: int, reply: str | dict[str, Any]) -> AIMessage:
@@ -118,7 +122,7 @@ def build_chat_model(spec: ModelSpec) -> BaseChatModel:
             model=spec.model_id,
             api_key=SecretStr(spec.api_key or KEYLESS_PLACEHOLDER),
             base_url=url,
-            **_NO_SDK_RETRY,
+            **_sdk_options(),
         )
 
     if provider == "azure_openai":
@@ -131,14 +135,14 @@ def build_chat_model(spec: ModelSpec) -> BaseChatModel:
             azure_endpoint=base_url,
             api_version=spec.api_version or DEFAULT_AZURE_API_VERSION,
             api_key=_required_key(spec),
-            **_NO_SDK_RETRY,
+            **_sdk_options(),
         )
 
     if provider == "openai":
         from langchain_openai import ChatOpenAI
 
         return ChatOpenAI(
-            model=spec.model_id, api_key=_required_key(spec), base_url=base_url, **_NO_SDK_RETRY
+            model=spec.model_id, api_key=_required_key(spec), base_url=base_url, **_sdk_options()
         )
 
     if provider == "anthropic":
@@ -148,7 +152,7 @@ def build_chat_model(spec: ModelSpec) -> BaseChatModel:
             model=spec.model_id,
             api_key=_required_key(spec),
             base_url=base_url,
-            max_retries=0,
+            **_sdk_options(),
         )
 
     if provider == "groq":
@@ -158,7 +162,7 @@ def build_chat_model(spec: ModelSpec) -> BaseChatModel:
             model=spec.model_id,
             api_key=_required_key(spec),
             base_url=base_url,
-            max_retries=0,
+            **_sdk_options(),
         )
 
     raise ValueError(f"Unsupported provider: {provider}")

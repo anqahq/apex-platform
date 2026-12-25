@@ -263,6 +263,10 @@ class CompletionResult:
 class ModelClient(Protocol):
     """An open model handle, safe to share between concurrent ``complete`` calls."""
 
+    def usage(self) -> Usage:
+        """Sum of the usage of every ``complete`` call made through this client so far."""
+        ...
+
     async def complete(
         self,
         messages: Sequence[ChatMessage],
