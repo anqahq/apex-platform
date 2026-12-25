@@ -109,6 +109,52 @@ cd apex && poetry run alembic revision --autogenerate -m "description"
 
 ---
 
+## Backup and restore
+
+`scripts/backup.sh` writes `backups/apex-<UTC timestamp>.dump` (`pg_dump --format=custom`;
+directory mode 700, files mode 600; `backups/` is git-ignored) and keeps the newest
+`BACKUP_KEEP` files (default 7). `scripts/restore.sh --yes <file>` verifies the dump with
+`pg_restore --list`, creates the `vector` extension if missing and restores with
+`pg_restore --clean --if-exists --no-owner`. Nothing is uploaded off-host.
+
+Both scripts use the bundled stack (`docker compose exec -T postgres ...`, user
+`${POSTGRES_USER:-postgres}`, db `${POSTGRES_DB:-apex_db}`) unless `BACKUP_DATABASE_URL`
+is set (libpq URL such as `postgresql://user@host:5432/apex_db`, no `+asyncpg`). Then local
+`pg_dump`/`pg_restore`/`psql` are used; give the password through `PGPASSWORD` or
+`~/.pgpass` (the scripts reject URLs with a password so it never lands on a command line).
+
+### Restore drill
+
+```bash
+scripts/backup.sh
+docker compose stop apex apex-eval-worker apex-schedule-worker apex-webhook-worker
+docker compose exec -T postgres psql -U "${POSTGRES_USER:-postgres}" -d postgres \
+  -c "DROP DATABASE ${POSTGRES_DB:-apex_db} WITH (FORCE)" \
+  -c "CREATE DATABASE ${POSTGRES_DB:-apex_db}"
+scripts/restore.sh --yes backups/apex-<timestamp>.dump
+docker compose start apex apex-eval-worker apex-schedule-worker apex-webhook-worker
+curl -f http://localhost:8000/health
+# then log in through the portal / POST /api/v1/auth/login with an existing user
+```
+
+For an external database, drop/recreate the database with your own `psql` and run the same
+two scripts with `BACKUP_DATABASE_URL` exported.
+
+### What is (not) backed up
+
+- Redis is not backed up. It holds only counters and short-lived tokens; losing it logs
+  users out and resets rate limits.
+- Uploaded files: uploads are validated and parsed to text in memory
+  (`services/uploads.py`, `routes/knowledge.py`, limited by `settings.max_upload_size_mb`)
+  and the extracted content is stored in Postgres; `storage/file_storage.py` is an
+  empty stub. No uploaded files live outside the database, so the dump covers them. Re-check
+  this if you add file storage.
+- Dumps contain credentials and tokens stored in the database (connection API keys, user
+  password hashes, tokens). Protect them (file permissions, disk access) and encrypt them
+  before moving them anywhere; that is the operator's responsibility.
+
+---
+
 ## Scaling
 
 The API and worker are stateless (state is in Postgres and Redis). Run multiple

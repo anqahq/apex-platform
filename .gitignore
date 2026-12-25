@@ -67,3 +67,6 @@ out/
 # Claude Code local state
 .claude/settings.local.json
 .claude/projects/
+
+# Database backups (contain credentials/tokens)
+backups/
