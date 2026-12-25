@@ -11,13 +11,14 @@
 
 ## Quick start (bundled stack)
 
-Runs Postgres, Redis, the API, the job worker (`apex-worker`), and the portal in a single compose file.
+Runs Postgres, Redis, the embedding service (`embeddings`), the API, the job worker (`apex-worker`), and the portal in a single compose file. The optional `reranker` service is not started (it needs `--profile reranker`; see Embedding service).
 
 ```bash
-git clone https://github.com/your-org/apex.git
-cd apex
+git clone https://github.com/anqahq/apex-platform.git
+cd apex-platform
 cp .env.example .env
-# Edit .env: set SECRET_KEY, LLM API keys, and POSTGRES_PASSWORD
+# Edit .env: set SECRET_KEY, POSTGRES_PASSWORD and at least one LLM API key
+# (the .env.example values are placeholders)
 docker compose up -d
 ```
 
@@ -52,6 +53,8 @@ meanwhile are embedded once the service is up. `EMBEDDING_PROVIDER` defaults to
 `local-embeddings` poetry extra (sentence-transformers + torch), which the Docker image does not
 install; without it the provider fails with a message naming the extra.
 
+The optional cross-encoder `reranker` service (`BAAI/bge-reranker-base`) is off by default: start it with `docker compose --profile reranker up -d` and set `RERANKER_ENABLED=true`.
+
 ---
 
 ## Required environment variables
@@ -62,7 +65,8 @@ install; without it the provider fails with a message naming the extra.
 | `SECRET_KEY` | Yes | JWT signing secret — generate with `openssl rand -hex 32` |
 | `REDIS_URL` | Yes | Redis connection string |
 | At least one of `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GROQ_API_KEY` | Yes | LLM provider key |
-| `APEX_LICENSE_KEY` | No | Enterprise license key |
+| `POSTGRES_PASSWORD` | Yes (bundled stack) | Password of the bundled Postgres; the compose default is the placeholder `postgres` |
+| `APEX_LICENSE_KEY` | No | Enterprise license key. Required for the enterprise routes listed in README "Enterprise (license required)" (`require_enterprise`) |
 
 See `.env.example` for the full list with comments.
 

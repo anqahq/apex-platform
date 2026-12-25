@@ -23,9 +23,11 @@ Apex is an open-source platform for the full agent lifecycle: configure agents w
 git clone https://github.com/anqahq/apex-platform.git
 cd apex-platform
 cp .env.example .env
-# Edit .env: set SECRET_KEY and at least one LLM API key
+# Edit .env: set SECRET_KEY, POSTGRES_PASSWORD and at least one LLM API key
 docker compose up -d
 ```
+
+The `.env.example` values for `SECRET_KEY` and `POSTGRES_PASSWORD` are placeholders; change them before any real use. The first start downloads the embedding model (`BAAI/bge-small-en-v1.5`, up to ~2 min) into the `embeddings` service; uploads made before it is ready are embedded once it is up.
 
 Open **http://localhost:3000** → register → create a connection and model ref → create an agent → chat.
 
@@ -52,19 +54,25 @@ Full deployment guide: [docs/deployment.md](docs/deployment.md)
 
 ### Optional features (`APEX_FEATURES`)
 
-Switched by the comma-separated `APEX_FEATURES` variable; `retention` is on by default, the rest are off. Setting the variable replaces the default.
+Switched by the comma-separated `APEX_FEATURES` variable (commented out in `.env.example`). Unset means the default, `retention`; setting the variable replaces the default, and an empty value turns every optional feature off. Disabled features answer 404.
 
 - `schedules` — background agent triggers
 - `webhooks` — outbound event webhooks
+- `sso` — SAML login endpoints (`/api/v1/auth/saml/...`)
+- `custom_roles` — custom roles API (`/api/v1/roles`)
 - `agent_versioning` — version history and rollback
 - `retention` — data retention policies (on by default)
 
 ### Enterprise (license required)
 
-- SSO (SAML / OIDC) — switch `sso`
-- Advanced RBAC (custom roles) — switch `custom_roles`
-- Audit log export (CSV / JSON / SIEM)
-- API key management
+Set `APEX_LICENSE_KEY` to a valid key. Without it, the routes below answer 403 (`require_enterprise`, `apex/src/apex/api/dependencies.py`), even when the feature switch is on:
+
+- `/api/v1/audit-logs` — audit log viewer (org admins)
+- `/api/v1/orgs/quota` and `/api/v1/orgs/{org_id}/quota` — org quota
+- `/api/v1/orgs/{org_id}/retention` — retention policy (also needs `retention`)
+- `/api/v1/auth/sso` — SSO configuration (also needs `sso`; the SAML login/ACS/metadata endpoints need only the switch)
+- `/api/v1/roles` — custom roles (also needs `custom_roles`)
+- `/api/v1/agents/{id}/versions...` — agent version history and restore (also needs `agent_versioning`)
 
 See [ENTERPRISE_LICENSE.md](ENTERPRISE_LICENSE.md) for details.
 
@@ -93,9 +101,12 @@ docs/       Architecture, deployment, API docs, decision log, roadmap
 ## Stack
 
 - **Backend**: FastAPI + SQLAlchemy 2.0 async + asyncpg + Alembic + Poetry
-- **Database**: PostgreSQL + pgvector (all-MiniLM-L6-v2, 384-dim)
-- **Cache / Queue**: Redis (rate limits, lockout, refresh tokens, quota counters); conversation state in Postgres (TTL=1d)
-- **Auth**: JWT (python-jose, passlib/bcrypt)
+- **Database**: PostgreSQL + pgvector (384-dim vectors); hybrid search = Postgres full-text + pgvector, merged with RRF
+- **Embeddings**: self-hosted Hugging Face TEI `embeddings` service by default (`BAAI/bge-small-en-v1.5`, OpenAI-compatible `/v1/embeddings`); optional `reranker` service (cross-encoder, `--profile reranker`, off by default)
+- **Agent runtime**: LangGraph + langchain-core behind `AgentRuntime` (OpenAI, Anthropic, Groq, Azure OpenAI, OpenAI-compatible, Ollama)
+- **Cache / Queue**: Redis (rate limits, lockout, refresh tokens, quota counters); conversation state and the job queue in Postgres (conversation TTL 1d; job table claimed with `FOR UPDATE SKIP LOCKED`, run by the `apex-worker` service)
+- **Auth**: JWT (PyJWT); passwords hashed with argon2 (pwdlib, bcrypt hashes still accepted); API keys and public tokens hashed with bcrypt
+- **Observability**: OpenTelemetry (OTLP/HTTP, off unless `OTEL_EXPORTER_OTLP_ENDPOINT` is set); optional self-hosted Langfuse (off unless all `LANGFUSE_*` keys are set)
 - **Frontend**: Next.js 14 App Router + TypeScript + TanStack Query + Zustand + shadcn/ui
 
 ---
