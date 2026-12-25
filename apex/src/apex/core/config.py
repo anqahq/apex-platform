@@ -63,6 +63,11 @@ class Settings(BaseSettings):
     otel_exporter_otlp_endpoint: str | None = None
     otel_service_name: str = "apex-api"
     otel_sample_ratio: float = 1.0
+
+    # Optional Langfuse export of the LLM spans (OTLP/HTTP); nothing is sent unless all three are set
+    langfuse_host: str | None = None
+    langfuse_public_key: str | None = None
+    langfuse_secret_key: str | None = None
     
     # Runtime environment; test doubles (mock LLM provider, fake embeddings) require "test"
     environment: str = "development"

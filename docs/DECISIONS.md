@@ -21,6 +21,12 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
+## 2026-12-25 · Optional self-hosted Langfuse via OTLP (E8-T2B)
+**Commit:** pending
+**What:** `docker-compose.observability.yml` (extra `-f` file; Langfuse v3 web+worker, own Postgres/ClickHouse/Redis/MinIO, pinned tags, every secret `:?`-required, only web and MinIO bound to 127.0.0.1, vendor telemetry off). Settings `LANGFUSE_HOST/PUBLIC_KEY/SECRET_KEY` (unset); `langfuse_exporter_config` maps them to `{host}/api/public/otel` + Basic auth; `build_tracer_provider` adds a second processor behind `LLMSpanFilter` (only `apex.chat|run|tool`, `gen_ai.chat`). One WARNING if the host is not local. Docs in `deployment.md`.
+**Why:** token/latency/tool view in a free self-hosted UI without a Langfuse SDK; nothing is sent unless all three values are set, and DB/HTTP spans (SQL text) never go to Langfuse.
+**Alternatives rejected:** Langfuse SDK callback (extra dependency, second tracing path); reusing Apex's Postgres/Redis (coupling, and Langfuse needs its own ClickHouse/Redis settings anyway); Langfuse's upstream compose file as-is (default secrets, ports on all interfaces).
+
 ## 2026-12-25 · LLM tracing spans in the runtime (E8-T2)
 **Commit:** pending
 **What:** `apex.chat` (ChatService; org/agent/conversation ids, request usage = response usage), `apex.run` (RunResult usage, iterations), `gen_ai.chat` per model call in `_Caller` (model, provider, tokens, latency, attempts, error type), `apex.tool` per tool call (name, success). Pure attribute builders in `runtime/tracing.py`; attribute names from OTel GenAI plus Langfuse (`langfuse.session.id`, `langfuse.trace.tags`, `langfuse.observation.type`, ...). The tracer is injected into `build_runtime`/`LangGraphRuntime`/`ChatService` (default no-op); the chat route takes it from `app.state.tracer_provider`.
