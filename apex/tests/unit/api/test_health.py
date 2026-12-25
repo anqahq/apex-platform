@@ -126,3 +126,44 @@ async def test_existing_health_unchanged(monkeypatch):
         r = await c.get("/health")
     assert r.status_code == 200
     assert r.json() == {"status": "ok", "db": "ok", "redis": "n/a"}
+
+
+@pytest.mark.asyncio
+async def test_missing_embedding_service_does_not_fail_readiness():
+    async with _client(_all(embedding=lambda: health.check_embedding(None))) as c:
+        r = await c.get("/health/ready")
+    assert r.status_code == 200
+    assert r.json()["checks"]["embedding"] == "n/a"
+
+
+class _CountingEngine(_Engine):
+    def __init__(self, rows):
+        super().__init__(rows)
+        self.connects = 0
+
+    def connect(self):
+        self.connects += 1
+        return self
+
+
+@pytest.mark.asyncio
+async def test_db_probe_uses_one_connection_and_caches():
+    now = [0.0]
+    engine = _CountingEngine(["b"])
+    probe = health.DbProbe(engine, frozenset({"b"}), ttl=2.0, clock=lambda: now[0])
+    await asyncio.gather(probe.check_db(), probe.check_migrations())
+    assert engine.connects == 1
+    now[0] = 1.9
+    await probe.check_db()
+    assert engine.connects == 1
+    now[0] = 2.1
+    await probe.check_db()
+    assert engine.connects == 2
+
+
+@pytest.mark.asyncio
+async def test_db_probe_reports_stale_migrations_but_db_ok():
+    probe = health.DbProbe(_CountingEngine(["a"]), frozenset({"b"}))
+    await probe.check_db()
+    with pytest.raises(RuntimeError):
+        await probe.check_migrations()

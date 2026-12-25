@@ -73,16 +73,16 @@ Tracing is **off by default**: with no endpoint set nothing is installed and not
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | unset (off) | OTLP/HTTP collector base URL, e.g. `http://otel-collector:4318` (`/v1/traces` is appended) |
-| `OTEL_SERVICE_NAME` | `apex-api` | `service.name` resource attribute |
-| `OTEL_SAMPLE_RATIO` | `1.0` | Fraction of new traces sampled (0.0–1.0); incoming sampling decisions are respected |
+| `OTEL_SERVICE_NAME` | `apex-api` (compose sets `apex-worker` for the worker) | `service.name` resource attribute |
+| `OTEL_SAMPLE_RATIO` | `1.0` | Fraction of new traces sampled (0.0–1.0); an incoming `traceparent` sampling flag is ignored, so callers cannot force tracing |
 
-Spans cover incoming requests, database queries and outgoing httpx calls. SQL spans contain the statement text but never bound parameters; request/response bodies and headers are not recorded; `/health*` and `/ready` are not traced.
+Spans cover incoming requests, database queries and outgoing httpx calls; the worker traces its jobs (runtime spans, outgoing httpx calls) but not its database polling. The generic OTLP export is scrubbed before it leaves the process: SQL is reduced to the operation and first table (`SELECT users`, no literals or parameters), exception events keep only `exception.type` (no message, no stack trace, no span status text), and URL attributes lose userinfo, query string and fragment. Request/response bodies and headers are not recorded; `/health*` and `/ready` are not traced. Both compose files pass the `OTEL_*` and `LANGFUSE_*` variables from `.env` to `apex` and `apex-worker`. Exporters time out after 10 s and shutdown waits at most 5 s. If tracing setup fails (for example a malformed endpoint) Apex logs the error type and runs untraced.
 
 ---
 
 ## Observability (optional)
 
-Apex sends **nothing** to Langfuse (or anywhere else) unless `LANGFUSE_HOST`, `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` are all set. Only the LLM spans (`apex.chat`, `apex.run`, `gen_ai.chat`, `apex.tool`) are exported there, never DB/HTTP spans, prompts or completions. If the host is not local (`localhost`/`127.0.0.1`), Apex logs one WARNING at startup that traces leave the host. It works independently of `OTEL_EXPORTER_OTLP_ENDPOINT`.
+Apex sends **nothing** to Langfuse (or anywhere else) unless `LANGFUSE_HOST`, `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` are all set. Only the LLM spans (`apex.chat`, `apex.run`, `gen_ai.chat`, `apex.tool`) are exported there, never DB/HTTP spans, prompts or completions. Basic auth over plain `http://` is refused unless the host is `localhost`/`127.0.0.1`/`::1` or `host.docker.internal` (an ERROR is logged and the Langfuse export stays disabled); use `https://`. If the host is not local (`localhost`/`127.0.0.1`), Apex logs one WARNING at startup that traces leave the host. It works independently of `OTEL_EXPORTER_OTLP_ENDPOINT`.
 
 `docker-compose.observability.yml` is an extra file, never part of the default stack. It runs Langfuse v3 (web, worker) with its own Postgres, ClickHouse, Redis and MinIO (images pinned; it does not touch Apex's Postgres/Redis). Ports bind to `127.0.0.1` only; web UI on `http://localhost:3100`. It refuses to start unless every secret is set.
 
@@ -101,7 +101,7 @@ Apex sends **nothing** to Langfuse (or anywhere else) unless `LANGFUSE_HOST`, `L
      langfuse-web langfuse-worker
    ```
 
-3. Open `http://localhost:3100`, sign up, create an organization and a project, then *Settings → API Keys → Create new API key*.
+3. Open `http://localhost:3100`, sign up, create an organization and a project, then *Settings → API Keys → Create new API key*. Afterwards close sign-up: `echo "LANGFUSE_AUTH_DISABLE_SIGNUP=true" >> .env` and re-run the `up -d langfuse-web langfuse-worker` command (Langfuse `AUTH_DISABLE_SIGNUP`).
 4. Set the keys in `.env` and recreate Apex:
 
    ```bash
@@ -119,7 +119,7 @@ Langfuse's own product telemetry is disabled in the compose file (`TELEMETRY_ENA
 
 ## Health checks
 
-`/health/live` answers 200 as long as the process runs (use it to decide a restart); `/health/ready` also checks the dependencies (database, Redis, migrations) and answers 503 while they are not usable (use it to decide whether to send traffic). Docker uses `/health/ready` for the API: the `HEALTHCHECK` in `apex/Dockerfile` and the `apex` service in both compose files. The `apex-worker` service has no HTTP port; its compose healthcheck checks the worker heartbeat (`apex.jobs.worker.heartbeat_age`), which overrides the image-level API probe. The older `/health` endpoint still works (the CI docker workflow uses it).
+`/health/live` answers 200 as long as the process runs (use it to decide a restart); `/health/ready` also checks the dependencies and answers 503 while one is not usable: `db`, `migrations` (database revision equals the migration heads; both use one connection, cached for 2 s), `redis` (`n/a` when no client is configured) and `startup`. `embedding` is reported in the body but never fails readiness (`n/a` while the model has not loaded; it is retried lazily), so the worker, which waits for a healthy API, can start (use it to decide whether to send traffic). Docker uses `/health/ready` for the API: the `HEALTHCHECK` in `apex/Dockerfile` and the `apex` service in both compose files. The `apex-worker` service has no HTTP port; its compose healthcheck checks the worker heartbeat (`apex.jobs.worker.heartbeat_age`), which overrides the image-level API probe. The older `/health` endpoint still works (the CI docker workflow uses it).
 
 ## Production checklist
 
@@ -179,10 +179,10 @@ cd apex && poetry run alembic revision --autogenerate -m "description"
 ## Backup and restore
 
 `scripts/backup.sh` writes `backups/apex-<UTC timestamp>.dump` (`pg_dump --format=custom`;
-directory mode 700, files mode 600; `backups/` is git-ignored) and keeps the newest
+a directory the script creates gets mode 700, files mode 600; `backups/` is git-ignored) and keeps the newest
 `BACKUP_KEEP` files (default 7). `scripts/restore.sh --yes <file>` verifies the dump with
 `pg_restore --list`, creates the `vector` extension if missing and restores with
-`pg_restore --clean --if-exists --no-owner`. Nothing is uploaded off-host.
+`pg_restore --clean --if-exists --no-owner --single-transaction --exit-on-error` (all or nothing; stop the API and worker first). Nothing is uploaded off-host.
 
 Both scripts use the bundled stack (`docker compose exec -T postgres ...`, user
 `${POSTGRES_USER:-postgres}`, db `${POSTGRES_DB:-apex_db}`) unless `BACKUP_DATABASE_URL`

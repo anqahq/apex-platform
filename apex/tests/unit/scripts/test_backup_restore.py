@@ -134,7 +134,7 @@ def test_restore_lists_then_restores(env, tmp_path):
     lines = [ln for ln in log_of(env).splitlines() if ln.startswith("docker-inner")]
     assert "pg_restore --list" in lines[0]
     assert "CREATE EXTENSION IF NOT EXISTS vector" in lines[1]
-    assert "pg_restore --clean --if-exists --no-owner --dbname apex_db -U postgres" in lines[2]
+    assert "pg_restore --clean --if-exists --no-owner --single-transaction --exit-on-error --dbname apex_db -U postgres" in lines[2]
 
 
 def test_restore_aborts_when_list_fails(env, tmp_path):
@@ -154,5 +154,5 @@ def test_restore_external_url(env, tmp_path):
     r = run(RESTORE, "--yes", str(dump), env={**env, "BACKUP_DATABASE_URL": url})
     assert r.returncode == 0, r.stderr
     log = log_of(env)
-    assert f"pg_restore --clean --if-exists --no-owner --dbname {url}" in log
+    assert f"pg_restore --clean --if-exists --no-owner --single-transaction --exit-on-error --dbname {url}" in log
     assert "docker" not in log

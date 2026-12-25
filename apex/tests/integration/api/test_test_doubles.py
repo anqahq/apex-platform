@@ -97,7 +97,7 @@ async def test_chat_request_is_traced_with_server_and_db_spans(
             json={"message": "hi"},
         )
     finally:
-        shutdown_telemetry(app, engine)
+        await shutdown_telemetry(app, engine)
         app.middleware_stack = None
     assert resp.status_code == 200, resp.text
 

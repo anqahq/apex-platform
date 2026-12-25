@@ -4,6 +4,7 @@ import hashlib
 import hmac
 from typing import Literal
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _LICENSE_HMAC_KEY = b"apex-license-v1"
@@ -68,7 +69,7 @@ class Settings(BaseSettings):
     # Optional Langfuse export of the LLM spans (OTLP/HTTP); nothing is sent unless all three are set
     langfuse_host: str | None = None
     langfuse_public_key: str | None = None
-    langfuse_secret_key: str | None = None
+    langfuse_secret_key: SecretStr | None = None
     
     # Runtime environment; test doubles (mock LLM provider, fake embeddings) require "test"
     environment: str = "development"
