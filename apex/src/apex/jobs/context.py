@@ -16,7 +16,7 @@ class JobContext:
     settings: Any
     attempt: int
     runtime_factory: Callable[[], AgentRuntime]
-    extend_lease: Callable[[], Awaitable[None]]
+    extend_lease: Callable[[], Awaitable[bool]]
 
 
 Handler = Callable[[dict, JobContext], Awaitable[None]]

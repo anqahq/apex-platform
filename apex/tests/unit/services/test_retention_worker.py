@@ -167,8 +167,8 @@ async def test_audit_row_written_with_counts():
 
 
 @pytest.mark.asyncio
-async def test_one_org_failure_isolated():
-    """Exception purging org A still processes org B."""
+async def test_one_org_failure_is_raised_after_all_orgs_are_processed():
+    """Exception purging org A still processes org B, then the job fails so it retries."""
     org_a = uuid4()
     org_b = uuid4()
     policy_a = _make_policy(org_id=org_a, conv_days=30)
@@ -192,10 +192,13 @@ async def test_one_org_failure_isolated():
         patch("apex.retention_worker.EvaluationScoreRepository", return_value=AsyncMock()),
         patch("apex.retention_worker.SavedConversationRepository", return_value=AsyncMock()),
     ):
-        result = await run_once(session)
+        with pytest.raises(RuntimeError, match="1 org"):
+            await run_once(session)
 
-    assert org_a not in result
-    assert org_b in result
+    assert chat_repo.delete_older_than.await_count == 2
+    audit_repo.create.assert_awaited_once()
+    assert audit_repo.create.await_args.kwargs["organization_id"] == org_b
+    session.rollback.assert_awaited_once()
 
 
 @pytest.mark.asyncio

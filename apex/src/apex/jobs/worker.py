@@ -5,17 +5,22 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-import signal
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Callable, Sequence
+from typing import Any, Awaitable, Callable, Sequence
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from apex.jobs.context import HandlerRegistry, JobContext
-from apex.jobs.enqueue import CONVERSATION_STATE_CLEANUP, RETENTION_PURGE, SCHEDULE_TICK, WEBHOOK_RETRY_SWEEP
+from apex.jobs.enqueue import (
+    CONVERSATION_STATE_CLEANUP,
+    JOBS_PURGE,
+    RETENTION_PURGE,
+    SCHEDULE_TICK,
+    WEBHOOK_RETRY_SWEEP,
+)
 from apex.jobs.registry import PeriodicJob, utc_day_key, due_periodic_types, validate_periodic
 from apex.repositories.job_repository import JobRepository
 from apex.runtime.contract import AgentRuntime
@@ -33,6 +38,7 @@ PERIODIC_JOBS: tuple[PeriodicJob, ...] = (
     PeriodicJob(WEBHOOK_RETRY_SWEEP, timedelta(seconds=30)),
     PeriodicJob(SCHEDULE_TICK, timedelta(seconds=30)),
     PeriodicJob(CONVERSATION_STATE_CLEANUP, timedelta(hours=1)),
+    PeriodicJob(JOBS_PURGE, timedelta(days=1), dedupe_key=utc_day_key(JOBS_PURGE)),
     PeriodicJob(RETENTION_PURGE, timedelta(days=1), dedupe_key=utc_day_key(RETENTION_PURGE)),
 )
 
@@ -54,6 +60,19 @@ async def beat_while_running(path: Path, interval: float) -> None:
     while True:
         beat(path)
         await asyncio.sleep(interval)
+
+
+async def renew_lease_while_running(
+    extend_lease: Callable[[], Awaitable[bool]], interval: float, job_id: UUID
+) -> None:
+    """Renew the job lease every ``interval`` seconds until cancelled; warn if it was lost."""
+    while True:
+        await asyncio.sleep(interval)
+        try:
+            if not await extend_lease():
+                logger.warning("job %s lost its lease (no longer running for this worker)", job_id)
+        except Exception:  # noqa: BLE001 - a DB hiccup must not kill the job; retry next tick
+            logger.exception("job %s lease renewal failed", job_id)
 
 
 async def enqueue_periodic(
@@ -90,14 +109,16 @@ async def run_one(
         job_id: UUID = job.id
         job_type, payload, attempt = job.type, dict(job.payload or {}), job.attempts
 
-    async def extend_lease() -> None:
+    async def extend_lease() -> bool:
         async with session_factory() as s:
-            await JobRepository(s).extend_lease(job_id, worker_id, lease_seconds)
+            renewed = await JobRepository(s).extend_lease(job_id, worker_id, lease_seconds)
             await s.commit()
+            return renewed
 
     ctx = JobContext(session_factory, settings, attempt, runtime_factory, extend_lease)
     error: str | None = None
     beater = asyncio.create_task(beat_while_running(heartbeat_path, heartbeat_interval))
+    renewer = asyncio.create_task(renew_lease_while_running(extend_lease, lease_seconds / 3, job_id))
     try:
         await handlers[job_type](payload, ctx)
     except Exception as exc:  # noqa: BLE001 - any handler failure is a failed attempt
@@ -105,6 +126,7 @@ async def run_one(
         error = f"{type(exc).__name__}: {exc}"
     finally:
         beater.cancel()
+        renewer.cancel()
 
     async with session_factory() as session:
         repo = JobRepository(session)
@@ -155,20 +177,3 @@ async def run_worker(
             except asyncio.TimeoutError:
                 pass
 
-
-async def main(handlers: HandlerRegistry) -> None:
-    from apex.core.config import settings
-    from apex.core.database import AsyncSessionLocal
-    from apex.runtime.factory import build_runtime
-
-    shutdown = asyncio.Event()
-    loop = asyncio.get_running_loop()
-    for sig in (signal.SIGTERM, signal.SIGINT):
-        loop.add_signal_handler(sig, shutdown.set)
-    await run_worker(
-        handlers=handlers,
-        session_factory=AsyncSessionLocal,
-        settings=settings,
-        runtime_factory=build_runtime,
-        shutdown=shutdown,
-    )

@@ -2,7 +2,7 @@
 # docker-compose.external-db.yml and README "Bring your own PostgreSQL".
 
 services:
-  # Redis — conversation state (default backend), saved-conversation verification, eval job queue.
+  # Redis — rate limits, login lockout, refresh tokens and quota counters (conversation state and the job queue live in Postgres).
   redis:
     image: redis:7-alpine
     container_name: apex_redis
@@ -118,6 +118,8 @@ services:
       SECRET_KEY: ${SECRET_KEY:-your-secret-key-change-in-production}
       HF_TOKEN: ${HF_TOKEN:-}
     depends_on:
+      apex:
+        condition: service_healthy
       postgres:
         condition: service_healthy
       redis:
@@ -129,7 +131,8 @@ services:
     networks:
       - apex_network
     restart: unless-stopped
-    command: sh -c "export PYTHONPATH=/app/src:$$PYTHONPATH && python -m apex.worker"
+    stop_grace_period: 60s
+    command: sh -c "export PYTHONPATH=/app/src:$$PYTHONPATH && exec python -m apex.worker"
     healthcheck:
       test: ["CMD-SHELL", "PYTHONPATH=/app/src python -c \"from apex.jobs.worker import heartbeat_age; raise SystemExit(0 if heartbeat_age() < 60 else 1)\""]
       interval: 30s

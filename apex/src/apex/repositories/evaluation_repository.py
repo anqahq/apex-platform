@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, AsyncIterator, Optional
 from uuid import UUID
 
-from sqlalchemy import cast, delete, select
+from sqlalchemy import cast, delete, select, update
 from sqlalchemy.dialects.postgresql import DATE
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -156,6 +156,20 @@ class EvaluationRunRepository(BaseRepository[EvaluationRun]):
 
     def __init__(self, session: AsyncSession):
         super().__init__(EvaluationRun, session)
+
+    async def claim_pending(self, id: UUID) -> bool:
+        """Flip ``pending`` -> ``running`` atomically; False if another worker got there first.
+
+        The UPDATE takes the row lock, so a concurrent claimer blocks until this
+        transaction ends and then no longer sees ``pending``.
+        """
+        result = await self.session.execute(
+            update(EvaluationRun)
+            .where(EvaluationRun.id == id, EvaluationRun.status == "pending")
+            .values(status="running")
+            .execution_options(synchronize_session="fetch")
+        )
+        return bool(result.rowcount)  # type: ignore[attr-defined]
 
     async def get_with_scores(self, id: UUID) -> Optional[EvaluationRun]:
         """Get run with scores loaded."""

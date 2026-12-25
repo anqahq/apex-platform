@@ -1,6 +1,6 @@
 # Apex — Backend
 
-FastAPI backend for the Apex platform. Handles agent management, RAG, chat, evaluation, and the eval worker.
+FastAPI backend for the Apex platform. Handles agent management, RAG, chat, evaluation, and the job worker.
 
 **Not production-ready.** Open source for learning and demonstration.
 

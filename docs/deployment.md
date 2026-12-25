@@ -113,4 +113,5 @@ cd apex && poetry run alembic revision --autogenerate -m "description"
 
 The API and worker are stateless (state is in Postgres; Redis holds rate limits, tokens and quota counters). Run multiple
 replicas behind a load balancer. The `apex-worker` can scale horizontally — each
-instance claims jobs from the Postgres `jobs` table.
+instance claims jobs from the Postgres `jobs` table (`FOR UPDATE SKIP LOCKED`), renews the lease of its running job every
+`LEASE_SECONDS/3`, and the schedule tick and webhook retry sweep claim their rows before running them.

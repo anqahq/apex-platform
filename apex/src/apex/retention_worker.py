@@ -18,10 +18,13 @@ logger = logging.getLogger(__name__)
 
 
 async def run_once(session: AsyncSession) -> dict[UUID, dict[str, int]]:
-    """Purge all enabled org retention policies. Returns {org_id: counts} for each processed org."""
+    """Purge all enabled org retention policies. Returns {org_id: counts} for each processed org.
+
+    Every org is attempted; if any failed, raises at the end so the job retries with backoff."""
     repo = RetentionPolicyRepository(session)
     audit_repo = AuditLogRepository(session)
     results: dict[UUID, dict[str, int]] = {}
+    failed: list[UUID] = []
 
     for policy in await repo.list_enabled():
         try:
@@ -68,5 +71,9 @@ async def run_once(session: AsyncSession) -> dict[UUID, dict[str, int]]:
         except Exception:
             await session.rollback()
             logger.exception("Retention purge failed for org=%s", policy.organization_id)
+            failed.append(policy.organization_id)
+
+    if failed:
+        raise RuntimeError(f"Retention purge failed for {len(failed)} org(s): {failed}")
 
     return results

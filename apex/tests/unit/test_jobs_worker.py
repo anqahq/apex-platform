@@ -117,3 +117,40 @@ async def test_heartbeat_beats_while_job_runs(tmp_path: Path):
             heartbeat_path=hb, heartbeat_interval=0.02,
         )
     assert seen and seen[0] < 0.1
+
+
+@pytest.mark.asyncio
+async def test_lease_is_renewed_during_a_long_job():
+    import asyncio
+
+    async def slow(payload, ctx):
+        await asyncio.sleep(0.35)
+
+    repo = MagicMock()
+    job = _job()
+    repo.claim = AsyncMock(return_value=job)
+    repo.get = AsyncMock(return_value=job)
+    repo.complete = AsyncMock()
+    repo.extend_lease = AsyncMock(return_value=True)
+    with patch.object(worker, "JobRepository", return_value=repo):
+        await worker.run_one(
+            worker_id="w", handlers={"t": slow}, session_factory=_session_factory(),
+            settings=None, runtime_factory=MagicMock(), lease_seconds=0.3,  # type: ignore[arg-type]
+        )
+    assert repo.extend_lease.await_count >= 2
+    assert repo.extend_lease.await_args.args == ("1", "w", 0.3)
+    repo.complete.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_lost_lease_is_logged(caplog):
+    import asyncio
+
+    renewal = asyncio.create_task(worker.renew_lease_while_running(AsyncMock(return_value=False), 0.01, "j1"))
+    await asyncio.sleep(0.05)
+    renewal.cancel()
+    assert "lost its lease" in caplog.text
+
+
+def test_main_is_not_duplicated_in_jobs_worker():
+    assert not hasattr(worker, "main")
