@@ -50,6 +50,12 @@ from apex.runtime.errors import (
     RuntimeError_,
     RuntimeTimeout,
 )
+from apex.interceptors.llm_logging import (
+    LlmLogConfig,
+    log_llm_error,
+    log_llm_request,
+    log_llm_response,
+)
 from apex.runtime.guard import validate_model_spec
 from apex.runtime.retry import RetryPolicy, backoff_delay
 
@@ -235,13 +241,19 @@ class _Caller:
     sleep: Sleep
     options: dict[str, Any]
     remaining: Callable[[], float] | None = None
+    log: LlmLogConfig = LlmLogConfig()
 
     async def __call__(self, messages: list[AnyMessage]) -> AIMessage:
+        debug = self.log.logger.isEnabledFor(self.log.level)
+        if debug:
+            log_llm_request(self.log, [from_lc_message(m) for m in messages])
         attempt = 1
         while True:
             try:
                 reply = await self.model.ainvoke(messages, **self.options)
             except Exception as e:
+                if debug and not (is_retryable(e) and attempt < self.policy.max_attempts):
+                    log_llm_error(self.log, e)
                 if not is_retryable(e) or attempt >= self.policy.max_attempts:
                     raise map_error(e) from e
                 delay = backoff_delay(self.policy, attempt, map_error(e), random.random())
@@ -259,6 +271,8 @@ class _Caller:
                 continue
             if not isinstance(reply, AIMessage):
                 raise ProviderError(f"Unexpected model reply: {type(reply).__name__}")
+            if debug:
+                log_llm_response(self.log, from_lc_message(reply), usage_of(reply))
             return reply
 
 
@@ -341,6 +355,10 @@ class _LangGraphClient:
         self._model = model
         self._policy = policy
         self._sleep = sleep
+        self._usages: list[Usage | None] = []
+
+    def usage(self) -> Usage:
+        return Usage.aggregate(self._usages)
 
     async def complete(
         self,
@@ -353,7 +371,9 @@ class _LangGraphClient:
             self._model, self._policy, self._sleep, _options(temperature, max_tokens)
         )
         reply = await caller([to_lc_message(m) for m in messages])
-        return CompletionResult(text=_text_of(reply.content), usage=usage_of(reply))
+        usage = usage_of(reply)
+        self._usages.append(usage)
+        return CompletionResult(text=_text_of(reply.content), usage=usage)
 
 
 class LangGraphRuntime:

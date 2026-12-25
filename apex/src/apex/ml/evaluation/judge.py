@@ -9,7 +9,7 @@ from typing import Any
 
 from apex.runtime import AgentRuntime, ChatMessage, ModelClient, ModelSpec
 from apex.runtime.factory import build_runtime
-from apex.services.model_factory import resolve_api_key
+from apex.runtime.providers import resolve_api_key
 
 logger = logging.getLogger(__name__)
 

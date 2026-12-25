@@ -1,4 +1,4 @@
-"""Apex-level provider policy: which providers are allowed and which need no API key."""
+"""Provider policy: allowed providers, keyless providers, test-only guard, API key resolution."""
 
 import os
 

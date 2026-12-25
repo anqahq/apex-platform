@@ -80,6 +80,9 @@ class _FakeRuntime:
     async def complete(self, spec, messages, *, temperature=None, max_tokens=None):
         return CompletionResult(text=self.content)
 
+    def usage(self):
+        return Usage()
+
     @asynccontextmanager
     async def client(self, spec):
         yield self

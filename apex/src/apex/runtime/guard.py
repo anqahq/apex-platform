@@ -1,7 +1,7 @@
 """Contract-level validation every adapter must apply before touching a ``ModelSpec``."""
 
 from apex.runtime.contract import ModelSpec
-from apex.services.model_factory import ensure_provider_allowed
+from apex.runtime.providers import ensure_provider_allowed
 
 
 def validate_model_spec(spec: ModelSpec) -> ModelSpec:

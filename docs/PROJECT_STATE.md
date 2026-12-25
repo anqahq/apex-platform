@@ -87,6 +87,12 @@ Clear an item by moving it to the relevant "done" row in the Status table, or de
 
 ---
 
+## Upgrade notes
+
+- **E3 (agent runtime):** `AGENT_RUNTIME` is now `Literal["langgraph"]`. A deployment that still sets `AGENT_RUNTIME=conduit` **fails at startup**: remove the variable or set it to `langgraph`. New optional `PROVIDER_REQUEST_TIMEOUT_SECONDS` (default 60). Usage and quota now sum all model calls of a request (agent loop, RAG generation, guardrails, PII scans).
+
+---
+
 ## How to update this file
 
 - A feature ships → flip its row to ✅ and add a one-line note.

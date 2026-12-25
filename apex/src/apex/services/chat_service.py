@@ -22,7 +22,7 @@ from apex.storage.conversation_state import (
     ConversationStateMetadata,
 )
 from apex.core.config import settings
-from apex.services.model_factory import is_keyless_provider, resolve_api_key
+from apex.runtime.providers import is_keyless_provider, resolve_api_key
 from apex.storage.conversation_state_store import ConversationStateStore
 from apex.runtime import (
     AgentRuntime,
@@ -30,6 +30,7 @@ from apex.runtime import (
     ModelSpec,
     RunRequest,
     ToolSpec,
+    Usage,
     user_content,
 )
 from apex.runtime.factory import build_runtime
@@ -421,13 +422,15 @@ class ChatService:
             or None
         )
 
-        # Build usage response (sum over all model calls of this request)
+        # Usage = sum over all model calls of this request: the agent loop plus nested
+        # calls (RAG generation, guardrails, PII scans) made through the request's client
+        usage = Usage.aggregate([result.usage, client.usage()])
         usage_response = {
-            "input_tokens": result.usage.input_tokens,
-            "output_tokens": result.usage.output_tokens,
-            "total_tokens": result.usage.total_tokens,
-            "cache_read_tokens": result.usage.cache_read_tokens,
-            "cache_creation_tokens": result.usage.cache_creation_tokens,
+            "input_tokens": usage.input_tokens,
+            "output_tokens": usage.output_tokens,
+            "total_tokens": usage.total_tokens,
+            "cache_read_tokens": usage.cache_read_tokens,
+            "cache_creation_tokens": usage.cache_creation_tokens,
         }
 
         # Generate message ID and timestamp
@@ -467,9 +470,9 @@ class ChatService:
                     conversation_id=str(conversation_id) if conversation_id else None,
                     source=source,
                     token_id=token_id,
-                    input_tokens=result.usage.input_tokens,
-                    output_tokens=result.usage.output_tokens,
-                    total_tokens=result.usage.total_tokens,
+                    input_tokens=usage.input_tokens,
+                    output_tokens=usage.output_tokens,
+                    total_tokens=usage.total_tokens,
                     tool_names=tool_names_used,
                     duration_ms=int((time.monotonic() - _invoke_start) * 1000),
                     success=True,
@@ -478,7 +481,7 @@ class ChatService:
                 pass
 
         if self.quota_service:
-            await self.quota_service.record(organization_id, result.usage.total_tokens)
+            await self.quota_service.record(organization_id, usage.total_tokens)
 
         if self.webhook_service:
             asyncio.create_task(self.webhook_service.fire_event(

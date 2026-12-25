@@ -67,6 +67,8 @@ class Settings(BaseSettings):
 
     # Hard time budget (seconds) for one agent run, retries included (AGENT_DEADLINE_SECONDS)
     agent_deadline_seconds: float = 300.0
+    # HTTP timeout (seconds) of one provider request, so the runtime retry can act (PROVIDER_REQUEST_TIMEOUT_SECONDS)
+    provider_request_timeout_seconds: float = 60.0
 
     # Embedding configuration
     embedding_provider: str = "huggingface"  # "fake" is only honoured when environment == "test"
