@@ -66,6 +66,43 @@ Spans cover incoming requests, database queries and outgoing httpx calls. SQL sp
 
 ---
 
+## Observability (optional)
+
+Apex sends **nothing** to Langfuse (or anywhere else) unless `LANGFUSE_HOST`, `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` are all set. Only the LLM spans (`apex.chat`, `apex.run`, `gen_ai.chat`, `apex.tool`) are exported there, never DB/HTTP spans, prompts or completions. If the host is not local (`localhost`/`127.0.0.1`), Apex logs one WARNING at startup that traces leave the host. It works independently of `OTEL_EXPORTER_OTLP_ENDPOINT`.
+
+`docker-compose.observability.yml` is an extra file, never part of the default stack. It runs Langfuse v3 (web, worker) with its own Postgres, ClickHouse, Redis and MinIO (images pinned; it does not touch Apex's Postgres/Redis). Ports bind to `127.0.0.1` only; web UI on `http://localhost:3100`. It refuses to start unless every secret is set.
+
+1. Generate the secrets (put them in `.env` next to `docker-compose.yml`; see `.env.example`):
+
+   ```bash
+   for v in POSTGRES_PASSWORD CLICKHOUSE_PASSWORD REDIS_PASSWORD MINIO_PASSWORD SALT; do echo "LANGFUSE_$v=$(openssl rand -hex 16)"; done >> .env
+   echo "LANGFUSE_ENCRYPTION_KEY=$(openssl rand -hex 32)" >> .env
+   echo "LANGFUSE_NEXTAUTH_SECRET=$(openssl rand -base64 32)" >> .env
+   ```
+
+2. Start Langfuse only (add `-f` files to your usual command; this does not restart Apex):
+
+   ```bash
+   docker compose -f docker-compose.yml -f docker-compose.observability.yml up -d \
+     langfuse-web langfuse-worker
+   ```
+
+3. Open `http://localhost:3100`, sign up, create an organization and a project, then *Settings → API Keys → Create new API key*.
+4. Set the keys in `.env` and recreate Apex:
+
+   ```bash
+   echo "LANGFUSE_HOST=http://host.docker.internal:3100" >> .env   # or the URL Apex can reach
+   echo "LANGFUSE_PUBLIC_KEY=pk-lf-..." >> .env
+   echo "LANGFUSE_SECRET_KEY=sk-lf-..." >> .env
+   docker compose up -d apex
+   ```
+
+   Apex runs in the default compose network, so `localhost` inside its container is not Langfuse; use a host address it can reach (on Linux add `extra_hosts: host.docker.internal:host-gateway` or use the host IP). `host.docker.internal` counts as a non-local host for the startup warning.
+
+Langfuse's own product telemetry is disabled in the compose file (`TELEMETRY_ENABLED=false`). To expose the UI beyond localhost, put it behind your reverse proxy with TLS.
+
+---
+
 ## Production checklist
 
 - [ ] `SECRET_KEY` is a randomly generated value (not the placeholder)

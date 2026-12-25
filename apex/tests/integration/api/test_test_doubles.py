@@ -82,6 +82,9 @@ async def test_chat_request_is_traced_with_server_and_db_spans(
         otel_exporter_otlp_endpoint="http://collector.invalid:4318",
         otel_service_name="apex-test",
         otel_sample_ratio=1.0,
+        langfuse_host=None,
+        langfuse_public_key=None,
+        langfuse_secret_key=None,
     )
     # earlier tests already built the app's middleware stack; rebuild it so the tracing
     # middleware added by instrument_app is part of it

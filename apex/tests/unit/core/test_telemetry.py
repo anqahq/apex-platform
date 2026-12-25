@@ -13,12 +13,23 @@ from opentelemetry.trace import SpanKind
 from sqlalchemy import create_engine, text
 from sqlalchemy.pool import StaticPool
 
-from apex.core.telemetry import build_tracer_provider, setup_telemetry, shutdown_telemetry
+from apex.core.telemetry import (
+    build_tracer_provider,
+    setup_telemetry,
+    shutdown_telemetry,
+)
 
 
-def _config(endpoint: str | None, ratio: float = 1.0) -> SimpleNamespace:
+def _config(
+    endpoint: str | None, ratio: float = 1.0, **langfuse: str | None
+) -> SimpleNamespace:
     return SimpleNamespace(
-        otel_exporter_otlp_endpoint=endpoint, otel_service_name="apex-test", otel_sample_ratio=ratio
+        otel_exporter_otlp_endpoint=endpoint,
+        otel_service_name="apex-test",
+        otel_sample_ratio=ratio,
+        langfuse_host=langfuse.get("host"),
+        langfuse_public_key=langfuse.get("public"),
+        langfuse_secret_key=langfuse.get("secret"),
     )
 
 
@@ -29,9 +40,13 @@ def _build_app(sync_engine, provider_holder: dict) -> FastAPI:
     def work() -> dict:
         with sync_engine.connect() as conn:
             conn.execute(text("select :secret"), {"secret": "s3cret-value"})
-        client = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200)))
+        client = httpx.Client(
+            transport=httpx.MockTransport(lambda r: httpx.Response(200))
+        )
         # MockTransport is not an HTTPTransport, so the global patch skips it: instrument the client
-        HTTPXClientInstrumentor().instrument_client(client, tracer_provider=provider_holder["p"])
+        HTTPXClientInstrumentor().instrument_client(
+            client, tracer_provider=provider_holder["p"]
+        )
         client.get("http://upstream.test/ping", headers={"Authorization": "Bearer tok"})
         return {"ok": True}
 
@@ -56,7 +71,9 @@ def test_enabled_traces_request_db_and_http_in_one_trace(sync_engine) -> None:
     holder: dict = {}
     app = _build_app(sync_engine, holder)
     engine = SimpleNamespace(sync_engine=sync_engine)
-    holder["p"] = setup_telemetry(app, engine, _config("http://collector:4318"), exporter)
+    holder["p"] = setup_telemetry(
+        app, engine, _config("http://collector:4318"), exporter
+    )
     assert holder["p"] is not None
     assert HTTPXClientInstrumentor().is_instrumented_by_opentelemetry
     try:
@@ -71,7 +88,11 @@ def test_enabled_traces_request_db_and_http_in_one_trace(sync_engine) -> None:
     db = [s for s in spans if s.attributes.get("db.system") == "sqlite"]
     http = [s for s in spans if s.kind == SpanKind.CLIENT and s not in db]
     assert db and http
-    trace_ids = {server[0].context.trace_id, db[-1].context.trace_id, http[0].context.trace_id}
+    trace_ids = {
+        server[0].context.trace_id,
+        db[-1].context.trace_id,
+        http[0].context.trace_id,
+    }
     assert len(trace_ids) == 1
 
     dumped = repr([(s.name, dict(s.attributes)) for s in spans])
