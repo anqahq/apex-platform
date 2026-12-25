@@ -21,6 +21,11 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
+## 2026-12-25 — E6-T7A: Python lock-only security bumps
+**What:** `poetry update` of anyio 4.12.1→4.16.0, urllib3 2.6.3→2.8.1, lxml 6.0.2→6.2.1, dnspython 2.8.0→2.9.2, mako 1.3.10→1.4.3, idna 3.11→3.22, requests 2.32.5→2.34.2, python-dotenv 1.2.1→1.2.4, pydantic-settings 2.12.0→2.16.4, pygments 2.19.2→2.21.1 (transitive: typing-extensions 4.15.0→4.16.0). certifi (2026.11.20) and pytest (8.4.2) unchanged: certifi is already the latest on PyPI, so the triage "fix" version was just lower than installed; pytest 9 would need widening `^8.0.0`, out of scope. No `pyproject.toml` change; anthropic/langsmith/langgraph-sdk/httpx2/httpcore2/meteorjson untouched.
+**Why:** close Dependabot alerts with minimal, lock-only risk.
+**Rejected:** widening pytest to ^9 here (separate task).
+
 ## 2026-12-25 · PyJWT + pwdlib (argon2) with rehash on login (E6-T1)
 
 **What:** `core/security.py` uses PyJWT (same claims, HS256, expiry; `jwt.PyJWTError` caught) instead of python-jose, and pwdlib `PasswordHash((Argon2Hasher(), BcryptHasher()))` with default parameters for user passwords. New hashes are argon2; `login` uses `verify_and_update_password` and stores the argon2 rehash when the stored hash is bcrypt. API keys and agent public tokens stay on bcrypt (`hash_token`/`verify_token_hash`, not rehashed). `python-jose` (and its `ecdsa`/`rsa`/`pyasn1`) and the unused `passlib` are removed; `cryptography` is now declared directly (Fernet used to get it via jose's extra); `bcrypt` stays. No bulk rehash: existing hashes upgrade on next login.
