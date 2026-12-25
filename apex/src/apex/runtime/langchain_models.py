@@ -17,6 +17,8 @@ from apex.core.config import settings
 from apex.runtime.guard import validate_model_spec
 
 DEFAULT_OLLAMA_URL = "http://localhost:11434/v1"
+OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+DEFAULT_BASE_URLS = {"ollama": DEFAULT_OLLAMA_URL, "openrouter": OPENROUTER_BASE_URL}
 DEFAULT_AZURE_API_VERSION = "2024-02-01"
 KEYLESS_PLACEHOLDER = "not-needed"
 
@@ -112,15 +114,18 @@ def build_chat_model(spec: ModelSpec) -> BaseChatModel:
         replies = spec.config.get("replies") or ["Mock response"]
         return ScriptedChatModel(replies=list(replies))
 
-    if provider in ("openai_compatible", "ollama"):
+    if provider in ("openai_compatible", "ollama", "openrouter"):
         from langchain_openai import ChatOpenAI
 
-        url = base_url or (DEFAULT_OLLAMA_URL if provider == "ollama" else None)
+        url = base_url or DEFAULT_BASE_URLS.get(provider)
         if not url:
             raise ValueError("base_url is required for openai_compatible provider")
+        api_key = _required_key(spec) if provider == "openrouter" else SecretStr(
+            spec.api_key or KEYLESS_PLACEHOLDER
+        )
         return ChatOpenAI(
             model=spec.model_id,
-            api_key=SecretStr(spec.api_key or KEYLESS_PLACEHOLDER),
+            api_key=api_key,
             base_url=url,
             **_sdk_options(),
         )

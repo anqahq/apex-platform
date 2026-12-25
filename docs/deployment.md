@@ -5,7 +5,7 @@
 - Docker + Docker Compose v2
 - A PostgreSQL instance with the `vector` extension enabled
 - A Redis instance
-- API keys for at least one LLM provider (OpenAI, Anthropic, or Groq)
+- API keys for at least one LLM provider (OpenAI, Anthropic, Groq, or OpenRouter)
 
 ---
 
@@ -64,11 +64,15 @@ The optional cross-encoder `reranker` service (`BAAI/bge-reranker-base`) is off 
 | `DATABASE_URL` | Yes | asyncpg connection string |
 | `SECRET_KEY` | Yes | JWT signing secret — generate with `openssl rand -hex 32` |
 | `REDIS_URL` | Yes | Redis connection string |
-| At least one of `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GROQ_API_KEY` | Yes | LLM provider key |
+| At least one of `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY` | Yes | LLM provider key |
 | `POSTGRES_PASSWORD` | Yes (bundled stack) | Password of the bundled Postgres; the compose default is the placeholder `postgres` |
 | `APEX_LICENSE_KEY` | No | Enterprise license key. Required for the enterprise routes listed in README "Enterprise (license required)" (`require_enterprise`) |
 
 See `.env.example` for the full list with comments.
+
+### Using OpenRouter
+
+Set `OPENROUTER_API_KEY` in `.env` (forwarded to `apex` and `apex-worker`). In the portal create a connection with provider **OpenRouter** (key env var `OPENROUTER_API_KEY`; base URL `https://openrouter.ai/api/v1` is prefilled), then a model ref whose model id is an OpenRouter id, e.g. `anthropic/claude-sonnet-4.5`.
 
 ## Tracing (OpenTelemetry, optional)
 

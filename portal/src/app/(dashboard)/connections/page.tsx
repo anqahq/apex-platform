@@ -20,6 +20,7 @@ const connectionKindSchema = z.enum([
   "openai",
   "anthropic",
   "groq",
+  "openrouter",
   "azure_openai",
   "ollama",
   "custom_compatible",
@@ -64,6 +65,7 @@ function kindFromConnection(c: Connection): z.infer<typeof connectionKindSchema>
   if (p === "openai") return "openai"
   if (p === "anthropic") return "anthropic"
   if (p === "groq") return "groq"
+  if (p === "openrouter") return "openrouter"
   if (p === "openai_compatible") {
     const src = (c.config as { source?: string } | null)?.source
     if (src === "ollama") return "ollama"
@@ -79,6 +81,7 @@ function connectionSummaryLabel(c: Connection): string {
     openai: "OpenAI",
     anthropic: "Anthropic",
     groq: "Groq",
+    openrouter: "OpenRouter",
     azure_openai: "Azure OpenAI",
     ollama: "Ollama",
     custom_compatible: "OpenAI-compatible",
@@ -95,11 +98,12 @@ function buildConnectionPayload(data: FormData): ConnectionCreate {
     case "openai":
     case "anthropic":
     case "groq":
+    case "openrouter":
       return {
         name,
         connection_type: "vendor_api",
         provider: data.kind,
-        base_url: url || undefined,
+        base_url: url || (data.kind === "openrouter" ? OPENROUTER_BASE_URL : undefined),
         auth_type: data.auth_type,
         api_key_env_var: data.api_key_env_var?.trim() || undefined,
         config: {},
@@ -137,10 +141,13 @@ function buildConnectionPayload(data: FormData): ConnectionCreate {
   }
 }
 
+const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+
 const kindOptions = [
   { value: "openai", label: "OpenAI", description: "api.openai.com" },
   { value: "anthropic", label: "Anthropic", description: "Claude API" },
   { value: "groq", label: "Groq", description: "Groq OpenAI-compatible API" },
+  { value: "openrouter", label: "OpenRouter", description: "openrouter.ai OpenAI-compatible API" },
   { value: "azure_openai", label: "Azure OpenAI", description: "Resource endpoint + deployment as model ref" },
   {
     value: "ollama",
@@ -273,7 +280,7 @@ export default function ConnectionsPage() {
     setValueFn("kind", v as FormData["kind"], { shouldValidate: true })
     if (v === "ollama") {
       setValueFn("auth_type", "none", { shouldValidate: true })
-    } else if (["openai", "anthropic", "groq", "azure_openai"].includes(v)) {
+    } else if (["openai", "anthropic", "groq", "openrouter", "azure_openai"].includes(v)) {
       setValueFn("auth_type", "env", { shouldValidate: true })
     }
   }
@@ -288,6 +295,8 @@ export default function ConnectionsPage() {
   const baseUrlPlaceholder =
     kind === "ollama"
       ? "http://localhost:11434/v1"
+      : kind === "openrouter"
+        ? OPENROUTER_BASE_URL
       : kind === "custom_compatible"
         ? "http://localhost:8000/v1"
         : kind === "azure_openai"

@@ -126,3 +126,17 @@ async def test_run_judge_with_groq():
     for _k, v in result.scores.items():
         assert isinstance(v, (int, float))
         assert 0 <= v <= 5
+
+
+def test_create_judge_model_openrouter(monkeypatch):
+    key = "-".join(["fake", "or", "key"])
+    monkeypatch.setenv("OPENROUTER_API_KEY", key)
+    spec = create_judge_model(
+        JudgeConfig(
+            model="anthropic/claude-sonnet-4.5",
+            provider="openrouter",
+            prompt_template=DEFAULT_JUDGE_PROMPT_TEMPLATE,
+        )
+    )
+    assert spec.provider == "openrouter"
+    assert spec.api_key == key

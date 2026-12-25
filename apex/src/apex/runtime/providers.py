@@ -37,6 +37,7 @@ DEFAULT_KEY_ENV_VARS = {
     "openai": "OPENAI_API_KEY",
     "anthropic": "ANTHROPIC_API_KEY",
     "groq": "GROQ_API_KEY",
+    "openrouter": "OPENROUTER_API_KEY",
     "azure_openai": "AZURE_OPENAI_API_KEY",
 }
 

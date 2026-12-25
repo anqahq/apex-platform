@@ -125,3 +125,16 @@ def test_provider_models_carry_request_timeout(
 
 def test_timeout_setting_default() -> None:
     assert Settings().provider_request_timeout_seconds == 60.0
+
+
+def test_openrouter_default_base_url_and_key() -> None:
+    key = "-".join(["fake", "or", "key"])
+    m = build_chat_model(spec("openrouter", api_key=key))
+    assert isinstance(m, ChatOpenAI) and not isinstance(m, AzureChatOpenAI)
+    assert m.openai_api_base == "https://openrouter.ai/api/v1"
+    assert m.openai_api_key is not None and m.openai_api_key.get_secret_value() == key
+
+
+def test_openrouter_requires_key() -> None:
+    with pytest.raises(ValueError, match="API key"):
+        build_chat_model(spec("openrouter"))
