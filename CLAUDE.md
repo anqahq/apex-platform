@@ -10,7 +10,7 @@
 | ORM models | `apex/src/apex/models/` |
 | DB/auth config | `apex/src/apex/core/` |
 | Vector store | `apex/src/apex/storage/` |
-| Eval worker | `apex/src/apex/worker.py` |
+| Job worker (eval, webhook, schedule, retention) | `apex/src/apex/worker.py`, `apex/src/apex/jobs/` |
 | Frontend pages | `portal/src/app/(dashboard)/` |
 | API client (FE) | `portal/src/lib/api/` |
 | Custom hooks | `portal/src/lib/hooks/` |
@@ -101,7 +101,7 @@ cd portal && npm install && npm run dev
 # Widget bundle (run once after checkout; output: portal/public/widget.js)
 cd portal && npm run build:widget
 
-# Eval worker
+# Job worker (one process runs every job type)
 cd apex && poetry run python -m apex.worker
 
 # DB migration

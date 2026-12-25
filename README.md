@@ -43,7 +43,7 @@ Full deployment guide: [docs/deployment.md](docs/deployment.md)
 - **Chat** — REST API + portal UI; conversation state in Redis
 - **Consumer experience** — Invite end users; role-based redirect to `/chat`
 - **Web chat widget** — Embeddable `<script>` tag that adds a chat bubble to any page; Shadow DOM isolated; per-agent origin-bound tokens; theme + position configurable
-- **Evaluation** — LLM judge configs; single / batch / conversation runs; async worker
+- **Evaluation** — LLM judge configs; single / batch / conversation runs; async job worker
 - **Human review** — Override judge scores with human scores + comments
 - **Score trends** — 7/30/90-day line charts per agent
 - **Test suites & regression** — Save conversations as suites; compare score deltas across runs
