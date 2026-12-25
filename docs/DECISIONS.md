@@ -21,6 +21,14 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
+## 2026-12-25 — CI installs the PostgreSQL client matching the service, so the restore drill runs
+
+**What:** `backend-integration` installs `postgresql-client-16` from the PGDG apt repository (only that list is refreshed) and puts `/usr/lib/postgresql/16/bin` first on `PATH`; pytest runs with `-rsp` so skipped and passed tests are listed.
+
+**Why:** `tests/integration/test_backup_restore_drill.py` skipped in CI (runner client missing or a different major than the `pgvector/pgvector:pg16` service), so `scripts/backup.sh`/`restore.sh` were never exercised against real Postgres.
+
+**Alternative rejected:** run the drill inside the service container (would not test the scripts' local-client path that `BACKUP_DATABASE_URL` uses).
+
 ## 2026-12-25 · E8 review fixes: tracing wiring, OTLP privacy, readiness, atomic restore (E8-T5)
 **Commit:** pending
 **What:** Compose passes `OTEL_*`/`LANGFUSE_*` (+ `host.docker.internal` host-gateway) to `apex` and `apex-worker` in both files; the worker builds runtimes with its tracer. The generic OTLP export goes through `ScrubbingSpanProcessor` (SQL reduced to operation+table, exception events keep only the type, span status text dropped, URL userinfo/query/fragment stripped). Sampler is a plain `TraceIdRatioBased` (remote `traceparent` flags ignored). `setup_telemetry_safely` never raises; provider shutdown runs in a thread with a 5 s bound; OTLP exporters get a 10 s timeout. `/health/ready`: `embedding` is informational (`n/a`), db+migrations share one connection and a 2 s cache. The worker does **not** instrument SQLAlchemy at all (not even inside job spans): its 2 s poll would otherwise export a SQL root trace per poll; job-level spans come from the runtime/httpx. `LANGFUSE_SECRET_KEY` is a `SecretStr`; Basic auth over `http://` is refused except for local hosts and `host.docker.internal`. Langfuse Redis password via env; `AUTH_DISABLE_SIGNUP` documented. `restore.sh` runs `pg_restore --single-transaction --exit-on-error`; `backup.sh` verifies the temp dump with `pg_restore --list` before the atomic `mv`, only chmods a directory it created and rejects `?password=`. A real-Postgres drill test covers backup -> drop -> restore.
