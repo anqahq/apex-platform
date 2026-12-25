@@ -46,6 +46,11 @@ class Settings(BaseSettings):
     secret_key: str = "your-secret-key-change-in-production"
     # Fernet key(s) for stored provider API keys (APEX_ENCRYPTION_KEY); comma-separated list = rotation
     apex_encryption_key: str = ""
+    # Server environment variables a connection may use as its provider key (comma-separated).
+    # Empty = none: tenants paste their own keys. Opt in on single-tenant servers only.
+    apex_shared_key_env_vars: str = ""
+    # Allow loopback/private/compose-internal hosts as base_url for ollama/openai_compatible
+    apex_allow_private_model_urls: bool = False
     algorithm: str = "HS256"
     access_token_expire_minutes: int = 15
     refresh_token_expire_days: int = 7

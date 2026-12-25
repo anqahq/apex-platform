@@ -47,18 +47,18 @@ export default function ConnectionsPage() {
     if (id) setPanel({ id, mode: "replace_key" })
   }, [canManage])
 
-  const remove = async (id: string, force: boolean) => {
+  const remove = async (id: string) => {
     setDeletingId(id)
     setDeleteError(null)
     try {
-      await connectionsApi.delete(id, force)
+      await connectionsApi.delete(id)
       setConflict(null)
       queryClient.invalidateQueries({ queryKey: ["connections"] })
       queryClient.invalidateQueries({ queryKey: ["model-refs"] })
     } catch (e) {
       const status = (e as { response?: { status?: number } })?.response?.status
       const message = apiErrorMessage(e, "Could not delete the connection")
-      if (status === 409 && !force) setConflict({ id, message })
+      if (status === 409) setConflict({ id, message })
       else {
         setConflict(null)
         setDeleteError(message)
@@ -190,7 +190,7 @@ export default function ConnectionsPage() {
                       <Button
                         variant="ghost"
                         size="icon"
-                        onClick={() => remove(c.id, false)}
+                        onClick={() => remove(c.id)}
                         disabled={busy}
                         aria-label="Delete connection"
                       >
@@ -213,10 +213,7 @@ export default function ConnectionsPage() {
                     <p>{conflict.message}</p>
                     <div className="flex justify-end gap-2">
                       <Button variant="outline" size="sm" onClick={() => setConflict(null)}>
-                        Cancel
-                      </Button>
-                      <Button variant="destructive" size="sm" onClick={() => remove(c.id, true)} disabled={busy}>
-                        Delete anyway
+                        Close
                       </Button>
                     </div>
                   </div>

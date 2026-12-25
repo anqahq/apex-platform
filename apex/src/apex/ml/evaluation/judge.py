@@ -126,7 +126,9 @@ def create_judge_model(config: JudgeConfig) -> ModelSpec:
         provider=config.provider,
         model_id=config.model,
         api_key=config.api_key
-        or resolve_api_key(config.provider, api_key_env_var=config.api_key_env_var),
+        or resolve_api_key(
+            config.provider, api_key_env_var=config.api_key_env_var, base_url=config.base_url
+        ),
         base_url=config.base_url,
         api_version=config.api_version,
     )

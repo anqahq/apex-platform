@@ -9,6 +9,7 @@ from __future__ import annotations
 import time
 from collections.abc import Callable, MutableMapping
 from dataclasses import dataclass
+from enum import Enum
 from typing import Any
 from urllib.parse import urlparse
 
@@ -28,8 +29,18 @@ _PUBLIC_BASE_URLS = {
 }
 
 
+class ProbeStatus(str, Enum):
+    OK = "ok"
+    KEY_REJECTED = "key_rejected"
+    ERROR = "error"
+
+
 class ProbeError(Exception):
     """A probe failed; ``str(error)`` is safe to show to the user."""
+
+    def __init__(self, message: str, status: ProbeStatus = ProbeStatus.ERROR) -> None:
+        super().__init__(message)
+        self.status = status
 
 
 @dataclass(frozen=True)
@@ -53,6 +64,7 @@ class TestResult:
     ok: bool
     model_count: int | None = None
     error: str | None = None
+    status: ProbeStatus = ProbeStatus.OK
 
 
 def build_request(target: ProbeTarget) -> tuple[str, dict[str, str], dict[str, str]]:
@@ -110,7 +122,11 @@ async def fetch_models(target: ProbeTarget, client: httpx.AsyncClient) -> list[M
     url, headers, params = build_request(target)
     try:
         response = await client.get(
-            url, headers=headers, params=params, timeout=PROBE_TIMEOUT_SECONDS
+            url,
+            headers=headers,
+            params=params,
+            timeout=PROBE_TIMEOUT_SECONDS,
+            follow_redirects=False,
         )
     except httpx.TimeoutException:
         raise ProbeError(f"Cannot reach {_host(url)}: the request timed out.") from None
@@ -119,6 +135,11 @@ async def fetch_models(target: ProbeTarget, client: httpx.AsyncClient) -> list[M
     except httpx.HTTPError:
         raise ProbeError(f"Cannot reach {_host(url)}. Check the base URL and network.") from None
     if response.status_code >= 400:
+        raise ProbeError(
+            error_for_status(response.status_code),
+            ProbeStatus.KEY_REJECTED if response.status_code in (401, 403) else ProbeStatus.ERROR,
+        )
+    if response.status_code >= 300:
         raise ProbeError(error_for_status(response.status_code))
     try:
         payload = response.json()
@@ -133,14 +154,21 @@ async def check_target(target: ProbeTarget, client: httpx.AsyncClient) -> TestRe
     try:
         models = await fetch_models(target, client)
     except ProbeError as e:
-        return TestResult(ok=False, error=str(e))
+        return TestResult(ok=False, error=str(e), status=e.status)
     return TestResult(ok=True, model_count=len(models))
 
 
+def model_cache_key(conn: Any) -> str:
+    """Cache key covering everything that changes the answer; any such change misses."""
+    parts = (
+        conn.id, conn.organization_id, conn.provider, conn.base_url, conn.auth_type,
+        conn.api_key_env_var, (conn.config or {}).get("api_version"), conn.key_updated_at,
+    )
+    return "|".join("" if p is None else str(p) for p in parts)
 
 
 class ModelListCache:
-    """In-memory TTL cache per connection id. State is owned by the instance."""
+    """In-memory TTL cache, per process (not shared between workers). State is owned by the instance."""
 
     def __init__(
         self,

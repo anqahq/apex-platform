@@ -13,16 +13,29 @@ from apex.core.exceptions import BadGatewayError, ConflictError, NotFoundError, 
 from apex.core.secret_box import encrypt, is_configured
 from apex.models.connection import Connection
 from apex.repositories.connection_repository import ConnectionRepository
-from apex.runtime.providers import ensure_provider_allowed, is_keyless_provider, resolve_api_key
-from apex.services.connection_keys import STORED, resolve_connection_key
+from apex.core.url_guard import Resolver, UrlBlockedError, system_resolver
+from apex.runtime.providers import (
+    ensure_provider_allowed,
+    env_key_name,
+    parse_env_var_list,
+    resolve_api_key,
+)
+from apex.services.connection_keys import (
+    STORED,
+    effective_provider,
+    guard_model_url,
+    resolve_connection_key,
+)
 from apex.services.connection_probe import (
     ModelInfo,
     ModelListCache,
     ProbeError,
+    ProbeStatus,
     ProbeTarget,
     TestResult,
     check_target,
     fetch_models,
+    model_cache_key,
 )
 
 logger = logging.getLogger(__name__)
@@ -73,12 +86,47 @@ class ConnectionService:
         model_cache: ModelListCache | None = None,
         clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
         encryption_key: Callable[[], str] = lambda: settings.apex_encryption_key,
+        shared_key_env_vars: Callable[[], frozenset[str]] = lambda: parse_env_var_list(
+            settings.apex_shared_key_env_vars
+        ),
+        allow_private_urls: Callable[[], bool] = lambda: settings.apex_allow_private_model_urls,
+        resolver: Resolver = system_resolver,
     ):
         self.repo = repo
         self._http_client_factory = http_client_factory
         self._model_cache = model_cache or ModelListCache()
         self._clock = clock
         self._encryption_key = encryption_key
+        self._shared_key_env_vars = shared_key_env_vars
+        self._allow_private_urls = allow_private_urls
+        self._resolver = resolver
+
+    def _guard_url(self, provider: str, connection_type: Optional[str], base_url: Optional[str]) -> None:
+        guard_model_url(
+            provider,
+            connection_type,
+            base_url,
+            allow_private_flag=self._allow_private_urls(),
+            resolver=self._resolver,
+        )
+
+    def _validated(
+        self,
+        provider: str,
+        connection_type: Optional[str],
+        base_url: Optional[str],
+        auth_type: str,
+        api_key_env_var: Optional[str],
+    ) -> None:
+        """Save/test-time policy: URL guard, and env-var keys only per allowlist + default URL."""
+        try:
+            self._guard_url(provider, connection_type, base_url)
+            if auth_type not in (STORED, "none"):
+                env_key_name(
+                    provider, connection_type, api_key_env_var, base_url, self._shared_key_env_vars()
+                )
+        except ValueError as e:
+            raise ValidationError(str(e)) from e
 
     async def create_connection(
         self,
@@ -100,9 +148,11 @@ class ConnectionService:
             if not api_key:
                 raise ValidationError("api_key is required when auth_type is 'stored'")
             auth_type = STORED
+            api_key_env_var = None
             stored = key_fields(
                 api_key, actor_id=actor_id, now=self._clock(), encryption_key=self._encryption_key()
             )
+        self._validated(provider, connection_type, base_url, auth_type, api_key_env_var)
         conn = await self.repo.create(
             organization_id=organization_id,
             name=name,
@@ -143,6 +193,19 @@ class ConnectionService:
 
         values: dict[str, Any] = {k: v for k, v in kwargs.items() if v is not None}
         new_auth = values.get("auth_type", existing.auth_type)
+        if (
+            not api_key
+            and new_auth == STORED
+            and existing.auth_type == STORED
+            and (
+                values.get("base_url", existing.base_url) != existing.base_url
+                or values.get("provider", existing.provider) != existing.provider
+            )
+        ):
+            raise ValidationError(
+                "Changing the base URL or provider of a connection with a stored key "
+                "requires a new api_key in the same request"
+            )
         if api_key:
             values["auth_type"] = STORED
             values.update(
@@ -154,39 +217,46 @@ class ConnectionService:
             raise ValidationError("api_key is required when auth_type is 'stored'")
         elif new_auth != STORED and existing.auth_type == STORED:
             values.update(CLEARED_KEY_FIELDS)
-        if values.get("base_url", existing.base_url) != existing.base_url or api_key:
-            self._model_cache.invalidate(str(connection_id))
+        env_fields = ("provider", "connection_type", "base_url", "auth_type", "api_key_env_var")
+        # An untouched env policy (e.g. a rename) must not break rows created before the allowlist
+        env_changed = any(k in values and values[k] != getattr(existing, k) for k in env_fields)
+        self._validated(
+            values.get("provider", existing.provider),
+            values.get("connection_type", existing.connection_type),
+            values.get("base_url", existing.base_url),
+            values.get("auth_type", existing.auth_type) if env_changed else STORED,
+            values.get("api_key_env_var", existing.api_key_env_var),
+        )
 
         updated = await self.repo.update(connection_id, **values)
         if updated:
             logger.info(f"Updated connection {connection_id}")
         return updated
 
-    async def delete_connection(
-        self, connection_id: UUID, organization_id: UUID, *, force: bool = False
-    ) -> bool:
+    async def delete_connection(self, connection_id: UUID, organization_id: UUID) -> bool:
         existing = await self.repo.get_for_org(connection_id, organization_id)
         if not existing:
             return False
         agents = await self.repo.agent_names_using(connection_id)
-        if agents and not force:
+        if agents:
             raise ConflictError(
-                f"Connection is used by agents: {', '.join(agents)}. "
-                "Reassign them, or delete with ?force=true."
+                f"Connection is used by agents: {', '.join(agents)}. Reassign them first."
             )
         try:
-            deleted = await self.repo.delete(connection_id)
+            return await self.repo.delete(connection_id)
         except IntegrityError as e:
             raise ConflictError(
                 "Connection is still referenced by agents; reassign them first."
             ) from e
-        self._model_cache.invalidate(str(connection_id))
-        return deleted
 
     def _target_for_saved(self, conn: Connection) -> ProbeTarget:
         try:
             api_key = resolve_connection_key(conn, self._encryption_key())
         except ValueError as e:
+            raise ProbeError(str(e)) from None
+        try:
+            self._guard_url(conn.provider, conn.connection_type, conn.base_url)
+        except UrlBlockedError as e:
             raise ProbeError(str(e)) from None
         return _target(conn.provider, conn.connection_type, conn.base_url, api_key, conn.config)
 
@@ -206,9 +276,7 @@ class ConnectionService:
     async def _record_probe(self, conn: Connection, result: TestResult) -> None:
         if conn.auth_type != STORED:
             return
-        status = "ok" if result.ok else (
-            "rejected" if result.error and "rejected the API key" in result.error else None
-        )
+        status = {ProbeStatus.OK: "ok", ProbeStatus.KEY_REJECTED: "rejected"}.get(result.status)
         if status and status != conn.key_status:
             await self.repo.update(conn.id, key_status=status)
 
@@ -223,10 +291,19 @@ class ConnectionService:
         api_version: Optional[str],
     ) -> TestResult:
         ensure_connection_provider_allowed(provider, connection_type)
+        self._validated(
+            provider, connection_type, base_url, STORED if api_key else "env", api_key_env_var
+        )
         try:
-            key = api_key or _env_key(provider, connection_type, api_key_env_var)
+            key = api_key or resolve_api_key(
+                provider.lower(),
+                connection_type=connection_type,
+                api_key_env_var=api_key_env_var,
+                base_url=base_url,
+                allowlist=self._shared_key_env_vars(),
+            )
         except ValueError as e:
-            return TestResult(ok=False, error=str(e))
+            return TestResult(ok=False, error=str(e), status=ProbeStatus.ERROR)
         target = _target(provider, connection_type, base_url, key, {"api_version": api_version})
         async with self._http_client_factory() as client:
             return await check_target(target, client)
@@ -235,7 +312,7 @@ class ConnectionService:
         conn = await self.repo.get_for_org(connection_id, organization_id)
         if not conn:
             raise NotFoundError("Connection not found")
-        cache_key = str(connection_id)
+        cache_key = model_cache_key(conn)
         cached = self._model_cache.get(cache_key)
         if cached is not None:
             return cached
@@ -249,11 +326,6 @@ class ConnectionService:
         return models
 
 
-def _effective_provider(provider: str, connection_type: Optional[str]) -> str:
-    conn_type = (connection_type or "").lower()
-    return conn_type if is_keyless_provider(conn_type) else provider.lower()
-
-
 def _target(
     provider: str,
     connection_type: Optional[str],
@@ -262,14 +334,8 @@ def _target(
     config: Optional[dict],
 ) -> ProbeTarget:
     return ProbeTarget(
-        provider=_effective_provider(provider, connection_type),
+        provider=effective_provider(provider, connection_type),
         base_url=base_url,
         api_key=api_key,
         api_version=(config or {}).get("api_version"),
-    )
-
-
-def _env_key(provider: str, connection_type: Optional[str], env_var: Optional[str]) -> Optional[str]:
-    return resolve_api_key(
-        provider.lower(), connection_type=connection_type, api_key_env_var=env_var
     )

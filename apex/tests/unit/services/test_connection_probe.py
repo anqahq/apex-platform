@@ -66,7 +66,7 @@ class _Repo:
         self.conn = SimpleNamespace(
             id=__import__("uuid").uuid4(), provider="openai", connection_type="vendor_api",
             base_url=None, auth_type="none", api_key_env_var=None, config={}, name="c",
-            key_status="unknown",
+            key_status="unknown", organization_id=__import__("uuid").uuid4(), key_updated_at=None,
         )
 
     async def get_for_org(self, id, org):

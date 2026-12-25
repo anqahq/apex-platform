@@ -9,7 +9,7 @@ from typing import Any
 from uuid import UUID
 
 from apex.repositories.connection_repository import ConnectionRepository
-from apex.services.connection_keys import ConnectionKeyHealth, is_auth_failure, resolve_connection_key
+from apex.services.connection_keys import ConnectionKeyHealth, guard_model_url, is_auth_failure, resolve_connection_key
 from apex.ml.evaluation.judge import JudgeConfig, JudgeResult, TurnInput, create_judge_model, run_judge
 from apex.ml.evaluation.turn_resolver import messages_to_full_transcript, messages_to_turn_input
 from apex.models.evaluation import EvaluationRun
@@ -312,6 +312,9 @@ class EvaluationService:
         judge_conn = await self._judge_connection(config, run.organization_id)
         if judge_conn is not None:
             config.api_key = resolve_connection_key(judge_conn)
+        guard_model_url(
+            config.provider, judge_conn.connection_type if judge_conn else None, config.base_url
+        )
         scope_items = await self.resolve_scope_items(
             run.scope_type, run.scope_payload, organization_id=run.organization_id
         )

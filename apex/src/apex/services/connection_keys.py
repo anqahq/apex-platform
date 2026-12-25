@@ -13,7 +13,9 @@ from apex.core.exceptions import ProviderAuthError
 from apex.core.secret_box import SecretBoxError, decrypt
 from apex.repositories.connection_repository import ConnectionRepository
 from apex.runtime.errors import ProviderError
-from apex.runtime.providers import resolve_api_key
+from apex.core.url_guard import Resolver, check_url, private_urls_allowed, system_resolver
+from apex.runtime.langchain_models import DEFAULT_OLLAMA_URL
+from apex.runtime.providers import is_keyless_provider, resolve_api_key
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +46,37 @@ def resolve_connection_key(conn: Any, encryption_key: str | None = None) -> str 
         api_key_env_var=conn.api_key_env_var,
         auth_type=conn.auth_type,
         label=conn.name,
+        base_url=conn.base_url,
     )
+
+
+def effective_provider(provider: str, connection_type: str | None) -> str:
+    conn_type = (connection_type or "").lower()
+    return conn_type if is_keyless_provider(conn_type) else (provider or "").lower()
+
+
+def guard_model_url(
+    provider: str,
+    connection_type: str | None,
+    base_url: str | None,
+    *,
+    allow_private_flag: bool | None = None,
+    resolver: Resolver = system_resolver,
+) -> None:
+    """SSRF guard for the URL a model call would hit. Raises ``UrlBlockedError``.
+
+    Providers' public default URLs (no ``base_url``) are trusted; Ollama's default is local.
+    """
+    provider = effective_provider(provider, connection_type)
+    url = (base_url or "").strip() or (DEFAULT_OLLAMA_URL if provider == "ollama" else "")
+    if not url:
+        return
+    flag = settings.apex_allow_private_model_urls if allow_private_flag is None else allow_private_flag
+    check_url(url, allow_private=private_urls_allowed(provider, flag), resolver=resolver)
+
+
+def guard_connection_url(conn: Any, **kwargs: Any) -> None:
+    guard_model_url(conn.provider, conn.connection_type, conn.base_url, **kwargs)
 
 
 def is_auth_failure(error: BaseException) -> bool:
@@ -75,8 +107,12 @@ class ConnectionKeyHealth:
             async with self._session_factory() as session:
                 await ConnectionRepository(session).update(connection_id, **values)
                 await session.commit()
-        except Exception:
-            logger.warning("Could not record key status for connection %s", connection_id)
+        except Exception as e:
+            logger.error(
+                "Could not record key status for connection %s (%s)",
+                connection_id,
+                type(e).__name__,  # type only: messages may carry secrets
+            )
 
     async def mark_rejected(self, conn: Any) -> ProviderAuthError:
         """Set ``key_status=rejected`` and return the domain error to raise."""

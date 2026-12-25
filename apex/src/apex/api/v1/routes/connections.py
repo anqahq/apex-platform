@@ -232,13 +232,12 @@ async def update_connection(
 async def delete_connection(
     request: Request,
     connection_id: UUID,
-    force: bool = False,
     user_data: dict = Depends(require_permission(MANAGE)),
     svc: ConnectionService = Depends(get_connection_service),
     audit: AuditLogger = Depends(get_audit_logger),
 ):
     organization_id = UUID(user_data.get("org_id"))
-    ok = await svc.delete_connection(connection_id, organization_id, force=force)
+    ok = await svc.delete_connection(connection_id, organization_id)
     if not ok:
         raise HTTPException(status_code=404, detail="Connection not found")
     await audit.log(

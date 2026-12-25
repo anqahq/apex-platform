@@ -28,7 +28,7 @@ cp .env.example .env
 docker compose up -d
 ```
 
-Provider API keys (OpenAI, Anthropic, Groq, OpenRouter, Azure OpenAI) can be pasted in the portal under **Connections** (or in the setup wizard); they are stored encrypted and need `APEX_ENCRYPTION_KEY`. Environment variables such as `OPENAI_API_KEY` in `.env` remain optional and still work (choose \"Read key from server environment variable\" under Advanced).
+Provider API keys (OpenAI, Anthropic, Groq, OpenRouter, Azure OpenAI) can be pasted in the portal under **Connections** (or in the setup wizard); they are stored encrypted and need `APEX_ENCRYPTION_KEY`. Server environment variables such as `OPENAI_API_KEY` are **not** used by connections unless you opt in: a single-user install should either paste the key in the portal or set `APEX_SHARED_KEY_ENV_VARS=OPENAI_API_KEY` in `.env` (then choose \"Read key from server environment variable\" under Advanced). Do not opt in on a server where others can register.
 
 The `.env.example` values for `SECRET_KEY` and `POSTGRES_PASSWORD` are placeholders; change them before any real use. The first start downloads the embedding model (`BAAI/bge-small-en-v1.5`, up to ~2 min) into the `embeddings` service; uploads made before it is ready are embedded once it is up.
 

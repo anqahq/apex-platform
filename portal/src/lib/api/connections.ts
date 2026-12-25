@@ -12,8 +12,7 @@ export const connectionsApi = {
   create: (data: ConnectionCreate) => apiClient.post<Connection>("/connections", data),
   get: (id: string) => apiClient.get<Connection>(`/connections/${id}`),
   update: (id: string, data: Partial<ConnectionCreate>) => apiClient.put<Connection>(`/connections/${id}`, data),
-  delete: (id: string, force = false) =>
-    apiClient.delete(`/connections/${id}`, force ? { params: { force: true } } : undefined),
+  delete: (id: string) => apiClient.delete(`/connections/${id}`),
   testDraft: (data: ConnectionTestRequest) =>
     apiClient.post<ConnectionTestResult>("/connections/test", data),
   testSaved: (id: string) => apiClient.post<ConnectionTestResult>(`/connections/${id}/test`),
