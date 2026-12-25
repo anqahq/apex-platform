@@ -16,7 +16,7 @@ from apex.runtime import (
 )
 from apex.runtime.conduit_adapter import ConduitRuntime, RetryPolicy
 
-SPEC = ModelSpec(provider="mock", model_id="m")
+SPEC = ModelSpec(provider="mock", model_id="m", environment="test")
 
 
 def text(content: str, i: int = 10, o: int = 5) -> Response:
@@ -130,3 +130,45 @@ async def test_complete_returns_text_and_usage():
     rt, _ = runtime(FakeModel([text("hello")]))
     out = await rt.complete(SPEC, [ChatMessage(role="user", content="hi")], max_tokens=5)
     assert out.text == "hello" and out.usage is not None and out.usage.total_tokens == 15
+
+
+async def test_retry_skipped_when_backoff_exceeds_remaining_time():
+    model = FakeModel([RateLimitError("429"), text("ok")])
+    rt, sleeps = runtime(model, retry=RetryPolicy(initial_delay=10, max_delay=10, jitter=0))
+    with pytest.raises(ProviderError):
+        await rt.run(request(deadline=5))
+    assert model.calls == 1 and sleeps == []
+
+
+async def test_inner_timeout_error_is_not_reported_as_deadline():
+    rt, _ = runtime(FakeModel([TimeoutError("boom")]), retry=RetryPolicy(max_attempts=1))
+    with pytest.raises(ProviderError) as exc:
+        await rt.run(request(deadline=60))
+    assert not isinstance(exc.value, RuntimeTimeout)
+
+
+async def test_provider_error_carries_status_and_retry_after():
+    model = FakeModel([RateLimitError("429", retry_after=3.0)])
+    rt, _ = runtime(model, retry=RetryPolicy(max_attempts=1))
+    with pytest.raises(ProviderError) as exc:
+        await rt.run(request())
+    assert exc.value.retry_after == 3.0
+    model = FakeModel([ConduitProviderError("x", status_code=503)])
+    rt, _ = runtime(model, retry=RetryPolicy(max_attempts=1))
+    with pytest.raises(ProviderError) as exc:
+        await rt.run(request())
+    assert exc.value.status_code == 503
+
+
+async def test_mock_spec_outside_test_environment_rejected_before_adapter():
+    from apex.runtime import validate_model_spec
+
+    spec = ModelSpec(provider="mock", model_id="m", environment="production")
+    with pytest.raises(ValueError):
+        validate_model_spec(spec)
+    built = []
+    rt = ConduitRuntime(lambda s: built.append(s), interceptors=[])  # type: ignore[arg-type, return-value]
+    with pytest.raises(ValueError):
+        await rt.run(RunRequest(model=spec, messages=[ChatMessage(role="user", content="hi")]))
+    assert built == []
+    validate_model_spec(ModelSpec(provider="mock", model_id="m", environment="test"))

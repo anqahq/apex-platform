@@ -63,6 +63,7 @@ from apex.runtime.errors import (
     RuntimeError_,
     RuntimeTimeout,
 )
+from apex.runtime.guard import validate_model_spec
 from apex.services.model_factory import ensure_provider_allowed
 
 logger = logging.getLogger(__name__)
@@ -351,10 +352,18 @@ def map_error(error: BaseException, *, max_iterations: int = 0) -> BaseException
         return error
     if isinstance(error, MaxIterationsError):
         return MaxIterationsExceeded(max_iterations)
-    if isinstance(error, ConduitTimeoutError | asyncio.TimeoutError):
+    if isinstance(error, ConduitTimeoutError):
         return RuntimeTimeout(str(error) or "Model call timed out")
+    if isinstance(error, TimeoutError):
+        return ProviderError(str(error) or "Model call timed out", retryable=True)
     if isinstance(error, ConduitProviderError):
-        return ProviderError(str(error), retryable=is_retryable(error))
+        retry_after = getattr(error, "retry_after", None)
+        return ProviderError(
+            str(error),
+            retryable=is_retryable(error),
+            status_code=error.status_code,
+            retry_after=float(retry_after) if isinstance(retry_after, int | float) else None,
+        )
     return error
 
 
@@ -383,6 +392,7 @@ class _MeteredModel:
     sleep: Sleep
     log: LlmLogConfig = field(default_factory=LlmLogConfig)
     usages: list[Usage] = field(default_factory=list)
+    remaining: Callable[[], float] | None = None
 
     async def chat(
         self, messages: list[ConduitMessage], options: ChatOptions | None = None
@@ -397,6 +407,9 @@ class _MeteredModel:
                     log_llm_error(self.log, e)
                     raise
                 delay = backoff_delay(self.policy, attempt, e, random.random())
+                if self.remaining is not None and self.remaining() <= delay:
+                    log_llm_error(self.log, e)
+                    raise
                 logger.warning(
                     "Retrying model call (attempt %d/%d) in %.2fs: %s",
                     attempt + 1,
@@ -473,6 +486,7 @@ class ConduitRuntime:
 
     @asynccontextmanager
     async def _open(self, spec: ModelSpec) -> AsyncIterator[ChatModel]:
+        validate_model_spec(spec)
         model = self._model_for(spec)
         async with AsyncExitStack() as stack:
             if hasattr(model, "__aenter__"):
@@ -499,17 +513,21 @@ class ConduitRuntime:
 
     async def run(self, request: RunRequest) -> RunResult:
         deadline = request.deadline if request.deadline is not None else self._default_deadline
+        loop = asyncio.get_running_loop()
+        ends_at = loop.time() + deadline
+        scope = asyncio.timeout(deadline)
         try:
-            return await asyncio.wait_for(self._run(request), timeout=deadline)
-        except asyncio.TimeoutError as e:
-            raise RuntimeTimeout(f"Agent run exceeded its deadline of {deadline:g}s") from e
+            async with scope:
+                return await self._run(request, lambda: ends_at - loop.time())
         except Exception as e:
+            if isinstance(e, TimeoutError) and scope.expired():
+                raise RuntimeTimeout(f"Agent run exceeded its deadline of {deadline:g}s") from e
             mapped = map_error(e, max_iterations=request.max_iterations)
             if mapped is e:
                 raise
             raise mapped from e
 
-    async def _run(self, request: RunRequest) -> RunResult:
+    async def _run(self, request: RunRequest, remaining: Callable[[], float]) -> RunResult:
         opts = ChatOptions(temperature=request.temperature, max_tokens=request.max_tokens)
         system = (
             [ConduitMessage(role="system", content=request.system_message)]
@@ -518,7 +536,7 @@ class ConduitRuntime:
         )
         messages = system + [to_conduit_message(m) for m in request.messages]
         async with self._open(request.model) as model:
-            metered = _MeteredModel(model, self._retry, self._sleep)
+            metered = _MeteredModel(model, self._retry, self._sleep, remaining=remaining)
             result = await tool_loop(
                 metered,  # type: ignore[arg-type]
                 messages,

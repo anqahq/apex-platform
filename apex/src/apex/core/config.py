@@ -61,6 +61,9 @@ class Settings(BaseSettings):
     # Runtime environment; test doubles (mock LLM provider, fake embeddings) require "test"
     environment: str = "development"
 
+    # Hard time budget (seconds) for one agent run, retries included (AGENT_DEADLINE_SECONDS)
+    agent_deadline_seconds: float = 300.0
+
     # Embedding configuration
     embedding_provider: str = "huggingface"  # "fake" is only honoured when environment == "test"
     embedding_model: str = "all-MiniLM-L6-v2"

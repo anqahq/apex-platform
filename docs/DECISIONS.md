@@ -37,7 +37,7 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 
 **Alternatives rejected:** subclassing `RAGChain` (keeps the Conduit model type); passing the runtime into each service and opening a client per call (a fresh `mock` script per call breaks the chat contract test's three-reply script); a process-wide scripted-model cache (hidden global state).
 
-## 2026-12-28 · Conduit adapter behind AgentRuntime; ChatService uses the runtime (E3-T2)
+## 2026-12-25 · Conduit adapter behind AgentRuntime; ChatService uses the runtime (E3-T2)
 
 **What:** `apex/runtime/conduit_adapter.py` (`ConduitRuntime`) implements `AgentRuntime` over `conduit.agent.loop.tool_loop`. A `_MeteredModel` wrapper around the model records usage of every model call and retries retryable failures (429, 5xx, Conduit timeouts) with bounded exponential backoff (3 attempts, 0.5 s start, 8 s cap, jitter, `Retry-After` honoured). `run` is bounded by an overall deadline (`RunRequest.deadline`, default 300 s) and raises `RuntimeTimeout`. Errors map: `MaxIterationsError` -> `MaxIterationsExceeded`, timeout -> `RuntimeTimeout`, `ProviderError`/`RateLimitError` -> `ProviderError(retryable=...)`. `ChatService` dropped `make_agent`, `_stored_messages_to_conduit`, `_conduit_message_to_stored`, `_build_user_content` and Conduit message/usage types; it builds a `RunRequest` from Apex types and still raises `ValueError("Agent execution failed: ...")`, so route status codes are unchanged. Conduit `Tool`s (from the RAG/API tool services) are bridged with `tool_spec_from_conduit` until T3. Without an injected runtime, `ChatService` builds a `ConduitRuntime` sharing the model instance it already hands to guardrails/RAG tools, so the `mock` script keeps one reply per call and the RAG tool's inner call count is untouched.
 
@@ -47,7 +47,7 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 
 **Alternatives rejected:** Conduit `RetryInterceptor`/`TimeoutInterceptor` (retry ignores the overall deadline and cannot be tested without real sleeps; the usage hook would still be separate); `make_agent` + a usage interceptor (works, but `tool_loop` directly gives the exact message list and keeps the wrapper in one place).
 
-## 2026-12-27 · AgentRuntime contract (E3-T1)
+## 2026-12-25 · AgentRuntime contract (E3-T1)
 
 **What:** New `apex/runtime/` package: `ChatMessage` (multimodal blocks, tool calls, `tool_call_id`, stored-dict round-trip), `ToolSpec`, `ModelSpec`, `RunRequest`/`RunResult` (tool-call records, iterations, `Usage` summed over all calls via `Usage.aggregate`), `AgentRuntime` protocol (`run`, `complete`, scoped `client(spec)` async context manager) and `RuntimeTimeout`/`MaxIterationsExceeded`/`ProviderError(retryable)`. The `mock` provider (test env, scripted replies) is documented as part of `ModelSpec` behaviour.
 
