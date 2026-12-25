@@ -110,6 +110,14 @@ or legacy rows, and would couple schemas to runtime settings).
 
 **Alternatives rejected:** psycopg 3 as the sync driver (still a second driver).
 
+## 2026-12-25 — gitleaks on pull requests scans only the PR's commits
+
+**What:** `security.yml` runs `gitleaks git . --log-opts="origin/<base>..HEAD"` on `pull_request`; push to `main` and manual runs keep the full-history scan. `.gitleaksignore` lists one false positive (fake token in the E6-T3 redaction test, commit `ad57dc43`).
+
+**Why:** with `fetch-depth: 0` the full scan reads every branch, so one flagged commit on any task branch failed gitleaks on every open PR, including PRs that do not contain it.
+
+**Alternative rejected:** keep full scans on PRs and allowlist each false positive as it appears (every such commit blocks all PRs until listed).
+
 ## 2026-12-25 — E5-T6: lease renewal and claim-before-run for job work
 
 - **What**: (1) `run_one` runs a lease-renewal task next to the heartbeat: `extend_lease()` every `LEASE_SECONDS/3`, cancelled in `finally`; a renewal that finds the job no longer `running` for this worker logs a warning. (2) `schedule_tick` lists due ids, then per schedule locks the row (`FOR UPDATE SKIP LOCKED`, still due?), stamps `next_run_at` and **commits before the agent runs**; the agent runs in its own session, so one failure neither rolls back other stamps nor poisons a shared session. (3) `get_due_retries` locks rows `SKIP LOCKED` and pushes `next_retry_at` 5 min ahead in the same transaction; the sweep commits that claim before POSTing (`mark_*` overwrite it). (4) Crash-reset path **removed** (`needs_reset`, `reset_reclaimed_run`): "running" was only flushed, so a crash rolls the run back to `pending` and the retry just works. In its place `EvaluationService.execute_run` claims with `UPDATE ... WHERE status='pending'` (`claim_pending`), so a second worker (lost lease) blocks on the row lock and then skips. (5) Jobs: indexes `(type, created_at)` and `organization_id`; daily `jobs_purge` deletes `succeeded`/`dead` jobs older than `JOBS_RETENTION_DAYS` (14). (6) `retention_worker.run_once` processes all orgs, then raises if any failed (job retries with backoff). (7) `jobs.last_error` is redacted (URL credentials, key-like tokens) and cut to 2000 chars. (8) Worker compose: `exec`, `stop_grace_period: 60s`, `depends_on` healthy `apex` (runs migrations); unused `apex.jobs.worker.main` removed.
