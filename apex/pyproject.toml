@@ -12,7 +12,6 @@ build-backend = "poetry.core.masonry.api"
 
 [tool.poetry.dependencies]
 python = "^3.11"
-conduit-py = {path = "../conduit", develop = true}
 sentence-transformers = ">=2.3.0"
 # CPU-only build: Apex runs embeddings on CPU; the default PyPI wheel on Linux pulls ~4 GB of CUDA libraries.
 torch = [

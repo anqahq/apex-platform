@@ -29,7 +29,7 @@ async def echo(args: dict[str, Any]) -> str:
 ECHO = ToolSpec(name="echo", description="d", input_schema={"type": "object"}, fn=echo)
 CALL = {"tool_call": {"name": "echo", "arguments": {"q": "x"}, "id": "c1"}}
 
-runtimes = pytest.mark.parametrize("name", ["conduit", "langgraph"])
+runtimes = pytest.mark.parametrize("name", ["langgraph"])
 
 
 @runtimes

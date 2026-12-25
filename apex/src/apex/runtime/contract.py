@@ -1,6 +1,6 @@
 """Apex-owned AgentRuntime contract.
 
-Pure types and protocols: no Conduit or LangChain imports belong in this module.
+Pure types and protocols: no LangChain imports belong in this module.
 Adapters translate between these types and a concrete LLM library.
 """
 

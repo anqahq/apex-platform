@@ -215,7 +215,7 @@ def map_error(error: BaseException) -> BaseException:
 
 
 def format_tool_result(result: Any) -> str:
-    """Tool result -> message content, as the Conduit loop does."""
+    """Tool result -> message content, as the former loop did."""
     if isinstance(result, str):
         return result
     if isinstance(result, dict):

@@ -66,7 +66,6 @@ See [ENTERPRISE_LICENSE.md](ENTERPRISE_LICENSE.md) for details.
 ```
 apex/       FastAPI backend, services, repositories, ORM models, eval worker
 portal/     Next.js 14 frontend (TypeScript, TanStack Query, shadcn/ui)
-conduit/    Python LLM orchestration library (OpenAI, Anthropic, Groq, Mock)
 docs/       Architecture, deployment, API docs, decision log, roadmap
 ```
 

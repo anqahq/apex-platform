@@ -16,10 +16,6 @@ def build_runtime(name: str | None = None) -> AgentRuntime:
         ValueError: unknown runtime name.
     """
     name = (name or settings.agent_runtime).lower()
-    if name == "conduit":
-        from apex.runtime.conduit_adapter import ConduitRuntime
-
-        return ConduitRuntime()
     if name == "langgraph":
         from apex.runtime.langchain_models import build_chat_model
         from apex.runtime.langgraph_adapter import LangGraphRuntime
