@@ -12,7 +12,7 @@ from apex.ml.evaluation.judge import JudgeConfig, TurnInput, run_judge
 from apex.ml.rag.answer_chain import AnswerChain
 from apex.ml.rag.query_parser import QueryParser
 from apex.runtime import ChatMessage, CompletionResult, ModelSpec
-from apex.runtime.conduit_adapter import ConduitRuntime
+from apex.runtime.factory import build_runtime
 from apex.services.guardrail_service import GuardrailService
 
 
@@ -90,7 +90,7 @@ async def test_answer_chain_makes_exactly_one_model_call():
 async def test_mock_script_is_shared_between_client_and_run():
     """One script spans a runtime's clients (tools, guardrails) and its agent loop."""
     spec = ModelSpec(provider="mock", model_id="m", config={"replies": ["one", "two"]}, environment="test")
-    rt = ConduitRuntime(interceptors=[])
+    rt = build_runtime("langgraph")
     msgs = [ChatMessage(role="user", content="hi")]
     async with rt.client(spec) as client:
         assert (await client.complete(msgs)).text == "one"

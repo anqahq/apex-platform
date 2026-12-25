@@ -147,7 +147,7 @@ Apex owns the full retrieval pipeline: document ingestion, embedding, vector sea
 ```
 apex/src/apex/ml/rag/retriever.py             ← add metadata filter extraction step
 apex/src/apex/storage/vector_store.py         ← support filtered similarity search
-conduit/src/conduit/rag.py                    ← RAGChain accepts pre-filters
+apex/src/apex/ml/rag/answer_chain.py          ← AnswerChain accepts pre-filters
 apex/src/apex/services/rag_tool_service.py    ← wire self-query into tool creation
 ```
 
@@ -177,12 +177,12 @@ Apex intercepts every message between the user and the LLM. It's the natural pla
 
 ### Implementation approach
 
-Guardrails are interceptors in the conduit chain or pre/post hooks in `chat_service.py`. Each guardrail is a function that takes input (or output) and returns either the same value (pass) or raises / modifies it (block/redact).
+Guardrails are pre/post hooks in `chat_service.py`. Each guardrail is a function that takes input (or output) and returns either the same value (pass) or raises / modifies it (block/redact).
 
 ### Files involved
 
 ```
-conduit/src/conduit/interceptors/         ← new guardrail interceptors
+apex/src/apex/services/guardrail_service.py ← guardrail checks
 apex/src/apex/services/chat_service.py    ← wire guardrails into request path
 apex/src/apex/core/config.py              ← guardrail config per agent
 portal/src/app/(dashboard)/agents/       ← agent settings: enable/configure guardrails

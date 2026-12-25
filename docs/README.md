@@ -39,7 +39,7 @@ agents. Each kind of knowledge has exactly one home, so nothing drifts.
 4. The code itself — only when the above don't answer it.
 
 **On making a change — write knowledge back:**
-- Touching `apex/`, `portal/`, or `conduit/`? Add a `DECISIONS.md` entry
+- Touching `apex/` or `portal/`? Add a `DECISIONS.md` entry
   (what + why + alternative rejected) **in the same commit** — the `commit-msg`
   hook blocks the commit otherwise. Trivial change? Put `[skip-log]` in the message.
 - Shipped a feature or learned a durable fact? Update `PROJECT_STATE.md`.

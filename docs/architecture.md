@@ -10,22 +10,22 @@ Route (FastAPI)          apex/src/apex/api/v1/routes/
     │  validates input, extracts org_id from JWT, delegates
     ▼
 Service                  apex/src/apex/services/
-    │  business logic; calls repositories and conduit
+    │  business logic; calls repositories and the agent runtime
     ├──► Repository       apex/src/apex/repositories/
     │       SQL via SQLAlchemy 2.0 async; never raw SQL outside here
     │       → PostgreSQL (asyncpg driver)
     │       → pgvector (384-dim all-MiniLM-L6-v2 embeddings)
     │
-    ├──► conduit          conduit/src/conduit/
-    │       LLM abstraction; OpenAI / Anthropic / Groq / Mock
-    │       interceptor chain: retry → cache → logging → rate_limit → timeout
+    ├──► AgentRuntime     apex/src/apex/runtime/
+    │       LangGraph + langchain-core chat models; OpenAI / Anthropic / Groq /
+    │       Azure OpenAI / OpenAI-compatible / Ollama; retry, timeout, usage summing
     │
     └──► Redis            conversation state (TTL=1d), eval job queue
 ```
 
 **Rules that must not be broken:**
 - SQL only in repositories.
-- LLM calls only in services (via conduit).
+- LLM calls only in services (via `AgentRuntime`).
 - Routes only validate input and delegate.
 
 ## Data model
@@ -64,4 +64,4 @@ call must always be followed by `if not obj or obj.organization_id != org_id: 40
 | `apex/src/apex/worker.py` | Redis eval job worker |
 | `portal/src/app/(dashboard)/` | Next.js pages |
 | `portal/src/lib/api/` | Typed API client |
-| `conduit/src/conduit/` | LLM provider library |
+| `apex/src/apex/runtime/` | AgentRuntime (LangGraph) |

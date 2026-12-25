@@ -62,8 +62,8 @@ class Settings(BaseSettings):
     # Runtime environment; test doubles (mock LLM provider, fake embeddings) require "test"
     environment: str = "development"
 
-    # Agent runtime implementation: "conduit" or "langgraph" (AGENT_RUNTIME)
-    agent_runtime: Literal["conduit", "langgraph"] = "conduit"
+    # Agent runtime implementation (AGENT_RUNTIME)
+    agent_runtime: Literal["langgraph"] = "langgraph"
 
     # Hard time budget (seconds) for one agent run, retries included (AGENT_DEADLINE_SECONDS)
     agent_deadline_seconds: float = 300.0

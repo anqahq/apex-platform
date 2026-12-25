@@ -26,7 +26,7 @@ _NO_SDK_RETRY = {"max_retries": 0}
 def scripted_reply(index: int, reply: str | dict[str, Any]) -> AIMessage:
     """One scripted reply: plain text, or ``{"tool_call": {...}, "text"?: ...}``.
 
-    Reports 10 input / 5 output / 15 total tokens, as the Conduit ``ScriptedModel`` does.
+    Reports 10 input / 5 output / 15 total tokens, like the former mock provider.
     """
     usage = {"input_tokens": 10, "output_tokens": 5, "total_tokens": 15}
     if isinstance(reply, str):

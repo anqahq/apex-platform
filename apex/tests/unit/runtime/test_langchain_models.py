@@ -5,7 +5,6 @@ from langchain_openai import AzureChatOpenAI, ChatOpenAI
 
 from apex.core.config import Settings
 from apex.runtime import ModelSpec
-from apex.runtime.conduit_adapter import ConduitRuntime
 from apex.runtime.factory import build_runtime
 from apex.runtime.langchain_models import ScriptedChatModel, build_chat_model
 from apex.runtime.langgraph_adapter import LangGraphRuntime
@@ -91,13 +90,12 @@ def test_default_reply() -> None:
 
 
 def test_selector() -> None:
-    assert Settings().agent_runtime == "conduit"
-    assert isinstance(build_runtime(), ConduitRuntime)
-    assert isinstance(build_runtime("conduit"), ConduitRuntime)
+    assert Settings().agent_runtime == "langgraph"
+    assert isinstance(build_runtime(), LangGraphRuntime)
     assert isinstance(build_runtime("langgraph"), LangGraphRuntime)
     assert build_runtime("langgraph") is not build_runtime("langgraph")
     with pytest.raises(ValueError, match="AGENT_RUNTIME"):
-        build_runtime("other")
+        build_runtime("legacy")
 
 
 def test_selector_reads_setting(monkeypatch: pytest.MonkeyPatch) -> None:

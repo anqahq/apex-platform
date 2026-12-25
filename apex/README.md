@@ -12,7 +12,7 @@ FastAPI backend for the Apex platform. Handles agent management, RAG, chat, eval
 - **Database**: PostgreSQL + pgvector (384-dim, all-MiniLM-L6-v2 embeddings)
 - **Cache / Queue**: Redis (conversation TTL=1d, eval job queue)
 - **Auth**: JWT (python-jose, passlib/bcrypt)
-- **LLM**: conduit (OpenAI, Anthropic, Groq, Mock; interceptor chain)
+- **LLM**: `AgentRuntime` (LangGraph + langchain-core chat models: OpenAI, Anthropic, Groq, Azure OpenAI, OpenAI-compatible/Ollama)
 - **Package manager**: Poetry
 
 ---
@@ -85,8 +85,8 @@ pytest tests/e2e
 1. **Async-first** — `async def` for all I/O (DB, Redis, HTTP, file I/O)
 2. **No raw SQL outside repositories** — services call repositories, not SQLAlchemy directly
 3. **Pydantic for all external input** — request bodies, LLM responses, tool schemas
-4. **Type hints required** — mypy strict in conduit, encouraged in apex
-5. **LLM calls only in services** — via conduit; never in routes or repositories
+4. **Type hints required** — mypy encouraged in apex
+5. **LLM calls only in services** — via `apex.runtime`; never in routes or repositories
 
 ---
 
