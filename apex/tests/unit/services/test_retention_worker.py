@@ -1,16 +1,14 @@
-"""Unit tests for retention_worker.run_once (fakeredis + mocked repos)."""
+"""Unit tests for retention_worker.run_once (mocked repos)."""
 
 from __future__ import annotations
 
-import json
 from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
-import fakeredis.aioredis as fakeredis
 import pytest
 
-from apex.retention_worker import _purge_redis_conversations, run_once
+from apex.retention_worker import run_once
 
 
 # ── helpers ──────────────────────────────────────────────────────────────────
@@ -60,6 +58,14 @@ def _patch_repos(policies, *, conv_deleted=5, audit_deleted=3, eval_deleted=2, s
     return retention_repo, chat_repo, audit_repo, eval_score_repo, saved_conv_repo
 
 
+@pytest.fixture(autouse=True)
+def _state_repo():
+    repo = AsyncMock()
+    repo.delete_inactive_before_for_org.return_value = 0
+    with patch("apex.retention_worker.ConversationStateRepository", return_value=repo):
+        yield repo
+
+
 # ── tests ─────────────────────────────────────────────────────────────────────
 
 @pytest.mark.asyncio
@@ -67,7 +73,6 @@ async def test_deletes_only_with_configured_days():
     org_id = uuid4()
     policy = _make_policy(org_id=org_id, conv_days=30, audit_days=90, eval_days=60)
     session = _make_session([policy])
-    redis = fakeredis.FakeRedis(decode_responses=True)
 
     retention_repo, chat_repo, audit_repo, eval_score_repo, saved_conv_repo = _patch_repos([policy])
 
@@ -78,7 +83,7 @@ async def test_deletes_only_with_configured_days():
         patch("apex.retention_worker.EvaluationScoreRepository", return_value=eval_score_repo),
         patch("apex.retention_worker.SavedConversationRepository", return_value=saved_conv_repo),
     ):
-        result = await run_once(session, redis)
+        result = await run_once(session)
 
     assert org_id in result
     chat_repo.delete_older_than.assert_awaited_once()
@@ -97,7 +102,6 @@ async def test_none_field_skipped():
     """retain_eval_scores_days=None → eval repos never called."""
     policy = _make_policy(conv_days=30, eval_days=None, audit_days=None)
     session = _make_session([policy])
-    redis = fakeredis.FakeRedis(decode_responses=True)
 
     retention_repo, chat_repo, audit_repo, eval_score_repo, saved_conv_repo = _patch_repos([policy])
 
@@ -108,7 +112,7 @@ async def test_none_field_skipped():
         patch("apex.retention_worker.EvaluationScoreRepository", return_value=eval_score_repo),
         patch("apex.retention_worker.SavedConversationRepository", return_value=saved_conv_repo),
     ):
-        await run_once(session, redis)
+        await run_once(session)
 
     eval_score_repo.delete_older_than.assert_not_awaited()
     saved_conv_repo.delete_older_than.assert_not_awaited()
@@ -120,7 +124,6 @@ async def test_none_field_skipped():
 async def test_disabled_org_skipped():
     """list_enabled returns [] when no orgs have enabled=True → no deletes."""
     session = _make_session([])
-    redis = fakeredis.FakeRedis(decode_responses=True)
 
     retention_repo = AsyncMock()
     retention_repo.list_enabled.return_value = []
@@ -130,7 +133,7 @@ async def test_disabled_org_skipped():
         patch("apex.retention_worker.RetentionPolicyRepository", return_value=retention_repo),
         patch("apex.retention_worker.AuditLogRepository", return_value=audit_repo),
     ):
-        result = await run_once(session, redis)
+        result = await run_once(session)
 
     assert result == {}
     audit_repo.create.assert_not_awaited()
@@ -141,7 +144,6 @@ async def test_audit_row_written_with_counts():
     org_id = uuid4()
     policy = _make_policy(org_id=org_id, conv_days=30)
     session = _make_session([policy])
-    redis = fakeredis.FakeRedis(decode_responses=True)
 
     retention_repo, chat_repo, audit_repo, eval_score_repo, saved_conv_repo = _patch_repos(
         [policy], conv_deleted=7
@@ -154,7 +156,7 @@ async def test_audit_row_written_with_counts():
         patch("apex.retention_worker.EvaluationScoreRepository", return_value=eval_score_repo),
         patch("apex.retention_worker.SavedConversationRepository", return_value=saved_conv_repo),
     ):
-        await run_once(session, redis)
+        await run_once(session)
 
     audit_repo.create.assert_awaited_once()
     kwargs = audit_repo.create.call_args.kwargs
@@ -165,15 +167,14 @@ async def test_audit_row_written_with_counts():
 
 
 @pytest.mark.asyncio
-async def test_one_org_failure_isolated():
-    """Exception purging org A still processes org B."""
+async def test_one_org_failure_is_raised_after_all_orgs_are_processed():
+    """Exception purging org A still processes org B, then the job fails so it retries."""
     org_a = uuid4()
     org_b = uuid4()
     policy_a = _make_policy(org_id=org_a, conv_days=30)
     policy_b = _make_policy(org_id=org_b, conv_days=30)
 
     session = _make_session([policy_a, policy_b])
-    redis = fakeredis.FakeRedis(decode_responses=True)
 
     retention_repo = AsyncMock()
     retention_repo.list_enabled.return_value = [policy_a, policy_b]
@@ -191,29 +192,33 @@ async def test_one_org_failure_isolated():
         patch("apex.retention_worker.EvaluationScoreRepository", return_value=AsyncMock()),
         patch("apex.retention_worker.SavedConversationRepository", return_value=AsyncMock()),
     ):
-        result = await run_once(session, redis)
+        with pytest.raises(RuntimeError, match="1 org"):
+            await run_once(session)
 
-    assert org_a not in result
-    assert org_b in result
+    assert chat_repo.delete_older_than.await_count == 2
+    audit_repo.create.assert_awaited_once()
+    assert audit_repo.create.await_args.kwargs["organization_id"] == org_b
+    session.rollback.assert_awaited_once()
 
 
 @pytest.mark.asyncio
-async def test_redis_scan_deletes_old_keys_not_new():
-    redis = fakeredis.FakeRedis(decode_responses=True)
-    now = datetime.now(timezone.utc)
-    cutoff = now - timedelta(days=30)
+async def test_conversation_states_purged_for_policy_org_only():
+    org_id = uuid4()
+    policy = _make_policy(org_id=org_id, conv_days=30)
+    session = _make_session([policy])
+    retention_repo, chat_repo, audit_repo, *_ = _patch_repos([policy])
+    state_repo = AsyncMock()
+    state_repo.delete_inactive_before_for_org.return_value = 4
 
-    old_key = "apex:user1:conversation:old-id"
-    new_key = "apex:user2:conversation:new-id"
+    with (
+        patch("apex.retention_worker.RetentionPolicyRepository", return_value=retention_repo),
+        patch("apex.retention_worker.ChatEventRepository", return_value=chat_repo),
+        patch("apex.retention_worker.AuditLogRepository", return_value=audit_repo),
+        patch("apex.retention_worker.ConversationStateRepository", return_value=state_repo),
+    ):
+        result = await run_once(session)
 
-    old_state = {"messages": [], "metadata": {"last_activity_at": (now - timedelta(days=60)).isoformat()}}
-    new_state = {"messages": [], "metadata": {"last_activity_at": now.isoformat()}}
-
-    await redis.set(old_key, json.dumps(old_state))
-    await redis.set(new_key, json.dumps(new_state))
-
-    deleted = await _purge_redis_conversations(redis, cutoff)
-
-    assert deleted == 1
-    assert await redis.exists(old_key) == 0
-    assert await redis.exists(new_key) == 1
+    assert result[org_id]["conversation_states"] == 4
+    args = state_repo.delete_inactive_before_for_org.call_args.args
+    assert args[0] == org_id
+    assert abs((args[1] - (datetime.now(timezone.utc) - timedelta(days=30))).total_seconds()) < 5

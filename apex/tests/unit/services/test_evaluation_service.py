@@ -233,6 +233,9 @@ async def test_execute_run_empty_scope_sets_completed_with_error():
                 "judge_config_snapshot": {"model": "gpt-4o-mini", "provider": "openai", "prompt_template": "x", "rubric": None},
             })()
 
+        async def claim_pending(self, id):
+            return True
+
         async def update(self, id, **kwargs):
             updated.update(kwargs)
 
@@ -277,6 +280,10 @@ async def test_execute_run_calls_judge_and_persists_scores(judge_snapshot):
             })()
             return r
 
+        async def claim_pending(self, id):
+            runs_seen.append({"status": "running"})
+            return True
+
         async def update(self, id, **kwargs):
             runs_seen.append(kwargs)
 
@@ -316,3 +323,24 @@ async def test_execute_run_calls_judge_and_persists_scores(judge_snapshot):
     assert scores_created[0]["run_id"] == run_id
     assert scores_created[0]["conversation_id"] == conv_id
     assert scores_created[0]["scores"] == {"accuracy": 4}
+
+
+@pytest.mark.asyncio
+async def test_execute_run_skips_when_claim_lost():
+    """A run another worker already claimed is not judged twice."""
+    run_id = uuid4()
+
+    class FakeRunRepo:
+        async def get_with_scores(self, id):
+            return type("Run", (), {"id": id, "status": "pending"})()
+
+        async def claim_pending(self, id):
+            return False
+
+        async def update(self, id, **kwargs):
+            raise AssertionError("must not touch a run claimed elsewhere")
+
+    svc = EvaluationService(
+        run_repo=FakeRunRepo(), score_repo=object(), conversation_state_store=None  # type: ignore[arg-type]
+    )
+    await svc.execute_run(run_id)

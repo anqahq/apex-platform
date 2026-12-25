@@ -1,8 +1,9 @@
 """Agent schedule service."""
 
 import logging
+from dataclasses import dataclass
 from datetime import datetime, timezone
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from croniter import croniter
 
@@ -20,6 +21,14 @@ def _next_run(cron_expr: str, after: datetime) -> datetime:
 def _validate_cron(cron_expr: str) -> None:
     if not croniter.is_valid(cron_expr):
         raise ValueError(f"Invalid cron expression: {cron_expr!r}")
+
+
+@dataclass(frozen=True)
+class ScheduledRun:
+    schedule_id: UUID
+    agent_id: UUID
+    organization_id: UUID
+    message: str
 
 
 class ScheduleService:
@@ -92,26 +101,40 @@ class ScheduleService:
         schedule = await self.get(id, organization_id)
         await self.repo.delete(schedule.id)
 
-    async def fire(self, schedule: AgentSchedule, chat_service) -> None:
-        """Stamp next_run_at first, then invoke the agent."""
+    async def stamp(self, schedule: AgentSchedule) -> ScheduledRun:
+        """Move next_run_at forward (the caller commits) and return what the run needs."""
         now = datetime.now(timezone.utc)
-        next_run = _next_run(schedule.cron_expression, now)
-        await self.repo.update(schedule.id, last_run_at=now, next_run_at=next_run)
+        run = ScheduledRun(
+            schedule_id=schedule.id,
+            agent_id=schedule.agent_id,
+            organization_id=schedule.organization_id,
+            message=(schedule.trigger_payload or {}).get("message", ""),
+        )
+        await self.repo.update(
+            schedule.id, last_run_at=now, next_run_at=_next_run(schedule.cron_expression, now)
+        )
+        return run
 
-        message = schedule.trigger_payload.get("message", "")
-        if not message:
-            logger.warning("Schedule %s has no message in trigger_payload — skipping", schedule.id)
+    async def fire(self, schedule: AgentSchedule, chat_service) -> None:
+        """Stamp next_run_at, then invoke the agent (single-transaction convenience)."""
+        await self.execute(await self.stamp(schedule), chat_service)
+
+    async def execute(self, run: ScheduledRun, chat_service) -> None:
+        if not run.message:
+            logger.warning(
+                "Schedule %s has no message in trigger_payload — skipping", run.schedule_id
+            )
             return
 
         result = await chat_service.chat(
-            agent_id=schedule.agent_id,
-            user_message=message,
-            organization_id=schedule.organization_id,
-            user_id=uuid4(),  # synthetic — no real user session
+            agent_id=run.agent_id,
+            user_message=run.message,
+            organization_id=run.organization_id,
+            principal=f"schedule:{run.schedule_id}",  # synthetic — no real user session
         )
         logger.info(
             "Schedule %s fired successfully (agent=%s), response: %s",
-            schedule.id,
-            schedule.agent_id,
+            run.schedule_id,
+            run.agent_id,
             str(result.get("content", ""))[:120],
         )

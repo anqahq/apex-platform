@@ -2,7 +2,7 @@
 # docker-compose.external-db.yml and README "Bring your own PostgreSQL".
 
 services:
-  # Redis — conversation state (default backend), saved-conversation verification, eval job queue.
+  # Redis — rate limits, login lockout, refresh tokens and quota counters (conversation state and the job queue live in Postgres).
   redis:
     image: redis:7-alpine
     container_name: apex_redis
@@ -63,8 +63,8 @@ services:
       # Embedding model configuration
       EMBEDDING_MODEL: ${EMBEDDING_MODEL:-all-MiniLM-L6-v2}
       EMBEDDING_BATCH_SIZE: ${EMBEDDING_BATCH_SIZE:-32}
-      # Conversation state: "redis" (default in Docker) or "memory" (single-process dev only)
-      CONVERSATION_STATE_BACKEND: ${CONVERSATION_STATE_BACKEND:-redis}
+      # Conversation state: "postgres" (default) or "memory" (single-process dev/tests only)
+      CONVERSATION_STATE_BACKEND: ${CONVERSATION_STATE_BACKEND:-postgres}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
       CONVERSATION_STATE_TTL_SECONDS: ${CONVERSATION_STATE_TTL_SECONDS:-86400}
     ports:
@@ -98,12 +98,12 @@ services:
       retries: 3
       start_period: 40s
 
-  # Evaluation worker (same image as API, consumes Redis queue, runs judge, writes scores)
-  apex-eval-worker:
+  # Job worker: evaluation, webhook, schedule and retention jobs (Postgres job table)
+  apex-worker:
     build:
       context: .
       dockerfile: apex/Dockerfile
-    container_name: apex_eval_worker
+    container_name: apex_worker
     environment:
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-apex_db}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
@@ -113,37 +113,13 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       GROQ_API_KEY: ${GROQ_API_KEY:-}
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    volumes:
-      - ./apex:/app
-      - /app/__pycache__
-      - huggingface_cache:/root/.cache/huggingface
-    networks:
-      - apex_network
-    restart: unless-stopped
-    command: sh -c "export PYTHONPATH=/app/src:$$PYTHONPATH && python -m apex.worker"
-
-  # Schedule worker — polls for due agent schedules and fires them
-  apex-schedule-worker:
-    build:
-      context: .
-      dockerfile: apex/Dockerfile
-    container_name: apex_schedule_worker
-    environment:
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-apex_db}
-      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
-      LOG_LEVEL: ${LOG_LEVEL:-INFO}
-      DEBUG: ${DEBUG:-false}
       EMBEDDING_MODEL: ${EMBEDDING_MODEL:-all-MiniLM-L6-v2}
       EMBEDDING_BATCH_SIZE: ${EMBEDDING_BATCH_SIZE:-32}
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      SECRET_KEY: ${SECRET_KEY:-your-secret-key-change-in-production}
+      HF_TOKEN: ${HF_TOKEN:-}
     depends_on:
+      apex:
+        condition: service_healthy
       postgres:
         condition: service_healthy
       redis:
@@ -155,32 +131,14 @@ services:
     networks:
       - apex_network
     restart: unless-stopped
-    command: sh -c "export PYTHONPATH=/app/src:$$PYTHONPATH && python -m apex.schedule_worker"
-
-  # Webhook delivery worker — consumes apex:webhook:delivery:queue, POSTs to operator URLs, retries
-  apex-webhook-worker:
-    build:
-      context: .
-      dockerfile: apex/Dockerfile
-    container_name: apex_webhook_worker
-    environment:
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-apex_db}
-      SECRET_KEY: ${SECRET_KEY:-your-secret-key-change-in-production}
-      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
-      LOG_LEVEL: ${LOG_LEVEL:-INFO}
-      DEBUG: ${DEBUG:-false}
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    volumes:
-      - ./apex:/app
-      - /app/__pycache__
-    networks:
-      - apex_network
-    restart: unless-stopped
-    command: sh -c "export PYTHONPATH=/app/src:$$PYTHONPATH && python -m apex.webhook_worker"
+    stop_grace_period: 60s
+    command: sh -c "export PYTHONPATH=/app/src:$$PYTHONPATH && exec python -m apex.worker"
+    healthcheck:
+      test: ["CMD-SHELL", "PYTHONPATH=/app/src python -c \"from apex.jobs.worker import heartbeat_age; raise SystemExit(0 if heartbeat_age() < 60 else 1)\""]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
 
   # Portal Frontend
   portal:
