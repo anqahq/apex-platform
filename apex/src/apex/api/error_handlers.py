@@ -3,6 +3,7 @@
 from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse
 
+from apex.api.middleware import get_request_id
 from apex.core.exceptions import (
     DomainError,
     NotFoundError,
@@ -30,7 +31,10 @@ def status_for(exc: DomainError) -> int:
 
 async def domain_error_handler(request: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, DomainError)
-    return JSONResponse(status_code=status_for(exc), content={"detail": exc.message})
+    return JSONResponse(
+        status_code=status_for(exc),
+        content={"detail": exc.message, "request_id": get_request_id(request)},
+    )
 
 
 def register_error_handlers(app: FastAPI) -> None:

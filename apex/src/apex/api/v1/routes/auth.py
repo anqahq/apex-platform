@@ -5,6 +5,8 @@ import logging
 import secrets
 from uuid import UUID, uuid4
 
+from apex.api.middleware import get_request_id
+from apex.core.error_safety import redact_secrets
 from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response, status
 from fastapi.responses import RedirectResponse
 from sqlalchemy import select
@@ -584,8 +586,8 @@ async def saml_acs(
     try:
         assertion = await handler.parse_assertion(cfg, post_data, _saml_request_meta(request))
     except ValueError as exc:
-        logger.warning("SAML assertion validation failed for org %s: %s", org_slug, exc)
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(exc))
+        logger.warning("SAML assertion validation failed for org %s: %s", org_slug, redact_secrets(str(exc)))
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="SAML assertion validation failed")
 
     # Find-or-provision org member
     member = await _provision_sso_member(db, assertion, cfg, handler)
@@ -643,7 +645,12 @@ async def saml_metadata(
     try:
         xml = await handler.get_sp_metadata(cfg, _saml_request_meta(request))
     except Exception as exc:
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc))
+        rid = get_request_id(request)
+        logger.error("SAML metadata failed: %s", redact_secrets(str(exc)), exc_info=True, extra={"request_id": rid})
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"SAML metadata unavailable. Request ID: {rid}",
+        )
 
     return Response(content=xml, media_type="application/xml")
 

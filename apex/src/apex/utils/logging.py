@@ -5,6 +5,15 @@ import logging
 import sys
 
 
+class RequestIdFilter(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:
+        if not hasattr(record, "request_id"):
+            from apex.api.middleware import request_id_var
+
+            record.request_id = request_id_var.get()
+        return True
+
+
 class JsonFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
         d: dict = {
@@ -14,7 +23,7 @@ class JsonFormatter(logging.Formatter):
             "msg": record.getMessage(),
         }
         for key in ("method", "path", "client", "agent_id", "org_id",
-                    "error_type", "error_message"):
+                    "error_type", "error_message", "request_id"):
             if hasattr(record, key):
                 d[key] = getattr(record, key)
         if record.exc_info:
@@ -50,12 +59,13 @@ def setup_logging(
 
     if debug:
         formatter: logging.Formatter = logging.Formatter(
-            "%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+            "%(asctime)s - %(name)s - %(levelname)s - [%(request_id)s] - %(message)s",
             datefmt="%Y-%m-%d %H:%M:%S",
         )
     else:
         formatter = JsonFormatter()
     handler.setFormatter(formatter)
+    handler.addFilter(RequestIdFilter())
 
     root_logger.setLevel(level)
     root_logger.addHandler(handler)
