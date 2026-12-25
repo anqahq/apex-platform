@@ -35,3 +35,19 @@ class PayloadTooLargeError(DomainError):
 
 class ProcessingError(DomainError):
     """Unexpected failure while processing input; message must be client-safe."""
+
+
+class AuthenticationError(DomainError):
+    """Credentials or tokens are missing, invalid or expired."""
+
+
+class ForbiddenError(DomainError):
+    """The caller is known but not allowed to perform the action."""
+
+
+class TooManyRequestsError(DomainError):
+    """The caller is temporarily locked out."""
+
+
+class ServiceUnavailableError(DomainError):
+    """A required backing service is not available."""

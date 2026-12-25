@@ -3,6 +3,12 @@
 from datetime import datetime
 from uuid import UUID
 
+from apex.api.v1.schemas.auth import (
+    OrganizationInfo,
+    SsoConfigResponse,
+    TokenResponse,
+    UserResponse,
+)
 from apex.api.v1.schemas.evaluation import (
     JudgeConfigResponse,
     RunDetailResponse,
@@ -23,7 +29,10 @@ from apex.models.evaluation import (
 )
 from apex.models.knowledge import Document as DocumentRow
 from apex.models.knowledge import KnowledgeBase
+from apex.models.sso import SsoConfig
 from apex.models.tool import Tool
+from apex.models.user import Organization, OrganizationMember, User
+from apex.services.auth_service import AuthSession
 
 
 def _iso(value: datetime) -> str:
@@ -184,4 +193,50 @@ def suite_to_response(suite: TestSuite) -> TestSuiteResponse:
         ],
         created_at=_iso(suite.created_at),
         updated_at=_iso(suite.updated_at),
+    )
+
+
+def user_response(
+    user: User,
+    organization: Organization,
+    member: OrganizationMember,
+    permissions: list[str],
+    orgs: list[OrganizationInfo],
+) -> UserResponse:
+    return UserResponse(
+        id=str(user.id),
+        email=user.email,
+        name=user.name,
+        is_super_admin=user.is_super_admin,
+        current_org_id=str(organization.id),
+        current_org_name=organization.name,
+        current_role=member.role,
+        permissions=permissions,
+        organizations=orgs,
+    )
+
+
+def token_response(session: AuthSession) -> TokenResponse:
+    orgs = [OrganizationInfo(**o) for o in session.orgs]
+    return TokenResponse(
+        access_token=session.access_token,
+        refresh_token=session.refresh_token,
+        user=user_response(
+            session.user, session.organization, session.member, session.permissions, orgs
+        ),
+    )
+
+
+def sso_config_response(cfg: SsoConfig) -> SsoConfigResponse:
+    return SsoConfigResponse(
+        id=str(cfg.id),
+        organization_id=str(cfg.organization_id),
+        provider=cfg.provider,
+        metadata_url=cfg.metadata_url,
+        has_metadata_xml=bool(cfg.metadata_xml),
+        entity_id=cfg.entity_id,
+        acs_url=cfg.acs_url,
+        attribute_mapping=cfg.attribute_mapping,
+        enabled=cfg.enabled,
+        force_sso=cfg.force_sso,
     )
