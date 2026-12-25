@@ -21,6 +21,11 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
+## 2026-12-25 — E4-T7: documents are embedded by the worker (`embed_documents` job), not the API process
+- **What**: Upload enqueues an `embed_documents` job (`jobs/enqueue.py::enqueue_embed_documents`) in the same transaction as the chunk rows; `KnowledgeService.ingest_documents` takes an async `enqueue_embedding` callback and commits once. The handler (`jobs/handlers.py::make_embed_documents_handler`) wraps `finalize_embeddings_for_documents`; `document_ingestion_tasks.py` and the `BackgroundTasks` parameters are gone. `documents.status` lifecycle unchanged. `sentence-transformers`/`torch` are now an optional `local-embeddings` extra (lazy import in `HuggingFaceProvider`), so the API image no longer installs torch; the default compose setup uses `openai_compatible` (TEI). The knowledge contract test and `kb_with_docs` fixture run the registered handler via the job repository instead of polling a background task.
+- **Why**: A crash between commit and the in-process task left chunks `processing` forever; model loading/embedding belongs in the one worker process; the image drops ~GB of torch and the critical sentence-transformers alert.
+- **Rejected**: keeping BackgroundTasks as a fast path (two code paths, no crash safety); deleting the local provider entirely (still useful for offline dev via the extra).
+
 ## 2026-12-25 — E4-T6: retrieval-only knowledge tool (`rag_mode`), default unchanged
 
 **What:** `tool.config["rag_mode"] = "generate" | "retrieve"` (read in `rag_tool_service.py` next to

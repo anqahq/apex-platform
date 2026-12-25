@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, Protocol
 from uuid import UUID
 
 from redis.asyncio import Redis
@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from apex.jobs.context import Handler, JobContext
 from apex.jobs.enqueue import (
     CONVERSATION_STATE_CLEANUP,
+    EMBED_DOCUMENTS,
     JOBS_PURGE,
     RETENTION_PURGE,
     SCHEDULE_TICK,
@@ -25,10 +26,14 @@ from apex.jobs.registry import build_handlers
 from apex.repositories.schedule_repository import ScheduleRepository
 from apex.services.schedule_service import ScheduledRun, ScheduleService
 from apex.repositories.job_repository import JobRepository
+from apex.repositories.knowledge_repository import DocumentRepository, KnowledgeBaseRepository
+from apex.repositories.tool_repository import ToolRepository
+from apex.services.knowledge_service import KnowledgeService
 from apex.repositories.webhook_repository import WebhookDeliveryRepository, WebhookRepository
 from apex.services.chat_wiring import build_chat_service
 from apex.services.webhook_service import WebhookService
 from apex.storage.conversation_state_store import PostgresConversationStateStore
+from apex.storage.vector_store import create_vector_store
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +49,53 @@ def make_evaluation_handler() -> Handler:
         await process_evaluation_job(
             UUID(payload["run_id"]), ctx.session_factory, runtime_factory=ctx.runtime_factory
         )
+
+    return handle
+
+
+class EmbeddingFinalizer(Protocol):
+    async def finalize_embeddings_for_documents(
+        self, knowledge_base_id: UUID, document_ids: list[UUID]
+    ) -> None: ...
+
+
+KnowledgeServiceBuilder = Callable[[AsyncSession], EmbeddingFinalizer]
+
+
+def default_knowledge_service_builder() -> KnowledgeServiceBuilder:
+    """KnowledgeService wiring for the worker; the embedding model loads once, on first use."""
+    deps: dict[str, Any] = {}
+
+    def build(session: AsyncSession) -> EmbeddingFinalizer:
+        from apex.ml.rag.embeddings import create_embedding_service_from_settings
+
+        if not deps:
+            deps["embedding"] = create_embedding_service_from_settings()
+        return KnowledgeService(
+            knowledge_base_repo=KnowledgeBaseRepository(session),
+            document_repo=DocumentRepository(session),
+            tool_repo=ToolRepository(session),
+            vector_store=create_vector_store(),
+            embedding_service=deps["embedding"],
+        )
+
+    return build
+
+
+def make_embed_documents_handler(build_service: KnowledgeServiceBuilder) -> Handler:
+    """``embed_documents`` handler: embed the chunk rows and mark them ready or failed."""
+
+    async def handle(payload: dict, ctx: JobContext) -> None:
+        document_ids = [UUID(i) for i in payload["document_ids"]]
+        async with ctx.session_factory() as session:
+            try:
+                await build_service(session).finalize_embeddings_for_documents(
+                    UUID(payload["knowledge_base_id"]), document_ids
+                )
+                await session.commit()
+            except Exception:
+                await session.rollback()
+                raise
 
     return handle
 
@@ -191,6 +243,7 @@ def build_default_handlers(redis: Redis) -> dict[str, Handler]:
         evaluation_run=make_evaluation_handler(),
         webhook_delivery=webhook_delivery_handler,
         **{
+            EMBED_DOCUMENTS: make_embed_documents_handler(default_knowledge_service_builder()),
             WEBHOOK_RETRY_SWEEP: webhook_retry_sweep_handler,
             SCHEDULE_TICK: make_schedule_tick_handler(default_chat_service_builder(redis)),
             RETENTION_PURGE: make_retention_handler(),
