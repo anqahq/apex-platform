@@ -4,7 +4,7 @@ import logging
 import re
 from collections.abc import Awaitable
 from typing import TYPE_CHECKING, Any, Callable, Optional
-from uuid import UUID
+from uuid import UUID, uuid5
 
 from apex.core.exceptions import NotFoundError
 from apex.ml.rag.embeddings import EmbeddingServiceLike
@@ -15,6 +15,7 @@ from apex.repositories.knowledge_repository import (
     KnowledgeBaseRepository,
 )
 from apex.repositories.tool_repository import ToolRepository
+from apex.services.embedding_errors import embedding_failure_message, is_transient_embedding_error
 from apex.storage.vector_store import ApexVectorStore
 
 if TYPE_CHECKING:
@@ -27,6 +28,14 @@ logger = logging.getLogger(__name__)
 DOCUMENT_STATUS_PROCESSING = "processing"
 DOCUMENT_STATUS_READY = "ready"
 DOCUMENT_STATUS_FAILED = "failed"
+
+
+VECTOR_ID_NAMESPACE = UUID("6f1c2b0e-7d34-4a8e-9c55-3b1e8f0a2d47")
+
+
+def vector_id_for(document_id: UUID, chunk_index: int | None) -> str:
+    """Deterministic vector id so a retried embed job overwrites instead of duplicating."""
+    return str(uuid5(VECTOR_ID_NAMESPACE, f"{document_id}:{chunk_index}"))
 
 
 class KnowledgeService:
@@ -351,20 +360,25 @@ class KnowledgeService:
         )
         return created_docs
 
+    async def _mark_failed(self, rows: list[Any], message: str) -> None:
+        for row in rows:
+            await self.doc_repo.update(
+                row.id, status=DOCUMENT_STATUS_FAILED, status_message=message, vector_id=None
+            )
+
     async def finalize_embeddings_for_documents(
         self,
         knowledge_base_id: UUID,
         document_ids: list[UUID],
+        *,
+        final_attempt: bool = True,
     ) -> None:
-        """Embed processing rows and push vectors; marks ready or failed."""
-        if not document_ids:
-            return
+        """Embed processing rows and push vectors; marks ready or failed.
 
-        kb = await self.kb_repo.get(knowledge_base_id)
-        if not kb:
-            logger.warning(
-                "finalize_embeddings: knowledge base %s missing", knowledge_base_id
-            )
+        A transient embedding error is re-raised (rows stay ``processing``) so the job
+        queue retries it, unless this is the final attempt.
+        """
+        if not document_ids:
             return
 
         docs = await self.doc_repo.get_by_ids(document_ids)
@@ -375,6 +389,14 @@ class KnowledgeService:
             and d.status == DOCUMENT_STATUS_PROCESSING
         ]
         if not pending:
+            return
+
+        kb = await self.kb_repo.get(knowledge_base_id)
+        if not kb:
+            logger.warning(
+                "finalize_embeddings: knowledge base %s missing", knowledge_base_id
+            )
+            await self._mark_failed(pending, "Knowledge base not found")
             return
 
         pending.sort(key=lambda d: d.created_at)
@@ -397,7 +419,10 @@ class KnowledgeService:
                 )
 
             vector_ids = await self.vector_store.add_documents(
-                vector_docs, embeddings, knowledge_base_id=knowledge_base_id
+                vector_docs,
+                embeddings,
+                knowledge_base_id=knowledge_base_id,
+                ids=[vector_id_for(row.id, row.chunk_index) for row in pending],
             )
 
             for row, vector_id in zip(pending, vector_ids):
@@ -417,11 +442,6 @@ class KnowledgeService:
             logger.exception(
                 "Embedding failed for KB %s (%s chunks)", knowledge_base_id, len(pending)
             )
-            msg = str(e)[:2000]
-            for row in pending:
-                await self.doc_repo.update(
-                    row.id,
-                    status=DOCUMENT_STATUS_FAILED,
-                    status_message=msg,
-                    vector_id=None,
-                )
+            if is_transient_embedding_error(e) and not final_attempt:
+                raise
+            await self._mark_failed(pending, embedding_failure_message(e))

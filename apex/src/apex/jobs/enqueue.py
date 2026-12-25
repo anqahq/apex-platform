@@ -20,7 +20,8 @@ EMBED_DOCUMENTS = "embed_documents"
 
 # Crash recovery only: failed runs are marked failed by the handler, not retried.
 EVALUATION_MAX_ATTEMPTS = 3
-# Embedding failures are recorded on the document rows by the service; retries cover crashes.
+# Transient embedding errors (TEI cold start, outage) are retried by the queue; the handler marks
+# the documents failed on the last attempt.
 EMBED_DOCUMENTS_MAX_ATTEMPTS = 3
 
 

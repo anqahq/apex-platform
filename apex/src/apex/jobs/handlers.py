@@ -15,6 +15,7 @@ from apex.jobs.context import Handler, JobContext
 from apex.jobs.enqueue import (
     CONVERSATION_STATE_CLEANUP,
     EMBED_DOCUMENTS,
+    EMBED_DOCUMENTS_MAX_ATTEMPTS,
     JOBS_PURGE,
     RETENTION_PURGE,
     SCHEDULE_TICK,
@@ -28,7 +29,12 @@ from apex.services.schedule_service import ScheduledRun, ScheduleService
 from apex.repositories.job_repository import JobRepository
 from apex.repositories.knowledge_repository import DocumentRepository, KnowledgeBaseRepository
 from apex.repositories.tool_repository import ToolRepository
-from apex.services.knowledge_service import KnowledgeService
+from apex.services.embedding_errors import embedding_failure_message
+from apex.services.knowledge_service import (
+    DOCUMENT_STATUS_FAILED,
+    DOCUMENT_STATUS_PROCESSING,
+    KnowledgeService,
+)
 from apex.repositories.webhook_repository import WebhookDeliveryRepository, WebhookRepository
 from apex.services.chat_wiring import build_chat_service
 from apex.services.webhook_service import WebhookService
@@ -55,46 +61,84 @@ def make_evaluation_handler() -> Handler:
 
 class EmbeddingFinalizer(Protocol):
     async def finalize_embeddings_for_documents(
-        self, knowledge_base_id: UUID, document_ids: list[UUID]
+        self, knowledge_base_id: UUID, document_ids: list[UUID], *, final_attempt: bool = True
     ) -> None: ...
 
 
 KnowledgeServiceBuilder = Callable[[AsyncSession], EmbeddingFinalizer]
+WorkerDeps = Callable[[], dict[str, Any]]
 
 
-def default_knowledge_service_builder() -> KnowledgeServiceBuilder:
-    """KnowledgeService wiring for the worker; the embedding model loads once, on first use."""
+def lazy_worker_deps() -> WorkerDeps:
+    """Embedding service and vector store, built once on first use and shared by the handlers."""
     deps: dict[str, Any] = {}
 
-    def build(session: AsyncSession) -> EmbeddingFinalizer:
-        from apex.ml.rag.embeddings import create_embedding_service_from_settings
-
+    def get() -> dict[str, Any]:
         if not deps:
+            from apex.ml.rag.embeddings import create_embedding_service_from_settings
+
             deps["embedding"] = create_embedding_service_from_settings()
+            deps["vector_store"] = create_vector_store()
+        return deps
+
+    return get
+
+
+def default_knowledge_service_builder(get_deps: WorkerDeps | None = None) -> KnowledgeServiceBuilder:
+    """KnowledgeService wiring for the worker; the embedding model loads once, on first use."""
+    get_deps = get_deps or lazy_worker_deps()
+
+    def build(session: AsyncSession) -> EmbeddingFinalizer:
+        deps = get_deps()
         return KnowledgeService(
             knowledge_base_repo=KnowledgeBaseRepository(session),
             document_repo=DocumentRepository(session),
             tool_repo=ToolRepository(session),
-            vector_store=create_vector_store(),
+            vector_store=deps["vector_store"],
             embedding_service=deps["embedding"],
         )
 
     return build
 
 
+async def _fail_processing_documents(
+    ctx: JobContext, knowledge_base_id: UUID, document_ids: list[UUID], message: str
+) -> None:
+    """Last-resort: no document may stay ``processing`` once the job gives up."""
+    async with ctx.session_factory() as session:
+        repo = DocumentRepository(session)
+        for doc in await repo.get_by_ids(document_ids):
+            if doc.knowledge_base_id == knowledge_base_id and doc.status == DOCUMENT_STATUS_PROCESSING:
+                await repo.update(
+                    doc.id, status=DOCUMENT_STATUS_FAILED, status_message=message, vector_id=None
+                )
+        await session.commit()
+
+
 def make_embed_documents_handler(build_service: KnowledgeServiceBuilder) -> Handler:
-    """``embed_documents`` handler: embed the chunk rows and mark them ready or failed."""
+    """``embed_documents`` handler: embed the chunk rows and mark them ready or failed.
+
+    Transient errors raise so the queue retries; on the final attempt the documents are
+    marked failed whatever went wrong (including service setup).
+    """
 
     async def handle(payload: dict, ctx: JobContext) -> None:
+        knowledge_base_id = UUID(payload["knowledge_base_id"])
         document_ids = [UUID(i) for i in payload["document_ids"]]
+        final_attempt = ctx.attempt >= EMBED_DOCUMENTS_MAX_ATTEMPTS
         async with ctx.session_factory() as session:
             try:
                 await build_service(session).finalize_embeddings_for_documents(
-                    UUID(payload["knowledge_base_id"]), document_ids
+                    knowledge_base_id, document_ids, final_attempt=final_attempt
                 )
                 await session.commit()
-            except Exception:
+            except Exception as exc:
                 await session.rollback()
+                if final_attempt:
+                    logger.exception("embed_documents gave up for KB %s", knowledge_base_id)
+                    await _fail_processing_documents(
+                        ctx, knowledge_base_id, document_ids, embedding_failure_message(exc)
+                    )
                 raise
 
     return handle
@@ -216,17 +260,14 @@ async def conversation_state_cleanup_handler(payload: dict, ctx: JobContext) -> 
         logger.info("Deleted %d expired conversation state row(s)", deleted)
 
 
-def default_chat_service_builder(redis: Redis) -> ChatServiceBuilder:
+def default_chat_service_builder(
+    redis: Redis, get_deps: WorkerDeps | None = None
+) -> ChatServiceBuilder:
     """Same wiring as the API; the embedding model loads once, on first use."""
-    deps: dict[str, Any] = {}
+    get_deps = get_deps or lazy_worker_deps()
 
     def build(session: AsyncSession, ctx: JobContext) -> Any:
-        if not deps:
-            from apex.ml.rag.embeddings import create_embedding_service_from_settings
-            from apex.storage.vector_store import create_vector_store
-
-            deps["embedding"] = create_embedding_service_from_settings()
-            deps["vector_store"] = create_vector_store()
+        deps = get_deps()
         return build_chat_service(
             session,
             vector_store=deps["vector_store"],
@@ -239,13 +280,18 @@ def default_chat_service_builder(redis: Redis) -> ChatServiceBuilder:
 
 
 def build_default_handlers(redis: Redis) -> dict[str, Handler]:
+    get_deps = lazy_worker_deps()
     return build_handlers(
         evaluation_run=make_evaluation_handler(),
         webhook_delivery=webhook_delivery_handler,
         **{
-            EMBED_DOCUMENTS: make_embed_documents_handler(default_knowledge_service_builder()),
+            EMBED_DOCUMENTS: make_embed_documents_handler(
+                default_knowledge_service_builder(get_deps)
+            ),
             WEBHOOK_RETRY_SWEEP: webhook_retry_sweep_handler,
-            SCHEDULE_TICK: make_schedule_tick_handler(default_chat_service_builder(redis)),
+            SCHEDULE_TICK: make_schedule_tick_handler(
+                default_chat_service_builder(redis, get_deps)
+            ),
             RETENTION_PURGE: make_retention_handler(),
             CONVERSATION_STATE_CLEANUP: conversation_state_cleanup_handler,
             JOBS_PURGE: make_jobs_purge_handler(),

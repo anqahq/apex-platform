@@ -95,6 +95,8 @@ class ApexVectorStore:
         documents: list[Document],
         embeddings: list[list[float]],
         knowledge_base_id: Optional[UUID] = None,
+        *,
+        ids: Optional[list[str]] = None,
     ) -> list[str]:
         """Add documents to vector store.
 
@@ -113,7 +115,7 @@ class ApexVectorStore:
                     doc.metadata = {}
                 doc.metadata["knowledge_base_id"] = str(knowledge_base_id)
 
-        return await self.store.add_documents(documents, embeddings)
+        return await self.store.add_documents(documents, embeddings, ids=ids)
 
     async def search(
         self,
