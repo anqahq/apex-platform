@@ -1,8 +1,12 @@
 """Alembic environment configuration."""
 
+import asyncio
 from logging.config import fileConfig
 
-from sqlalchemy import engine_from_config, pool
+from sqlalchemy import pool
+from sqlalchemy.engine import Connection
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from alembic import context
 
@@ -34,9 +38,8 @@ if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
 # Set the SQLAlchemy URL from settings
-# Convert async URL to sync URL for Alembic (use psycopg2 for migrations)
-sync_url = settings.database_url.replace("postgresql+asyncpg://", "postgresql://")
-config.set_main_option("sqlalchemy.url", sync_url)
+# Migrations run on the same asyncpg driver as the app
+config.set_main_option("sqlalchemy.url", settings.database_url)
 
 # add your model's MetaData object here
 # for 'autogenerate' support
@@ -72,75 +75,57 @@ def run_migrations_offline() -> None:
         context.run_migrations()
 
 
-def run_migrations_online() -> None:
-    """Run migrations in 'online' mode.
+def do_run_migrations(connection: Connection) -> None:
+    context.configure(connection=connection, target_metadata=target_metadata)
 
-    In this scenario we need to create an Engine
-    and associate a connection with the context.
+    with context.begin_transaction():
+        context.run_migrations()
 
-    Includes retry logic with exponential backoff to handle
-    transient database connection issues.
+
+async def run_async_migrations() -> None:
+    """Create an async Engine and run migrations through a sync callback.
+
+    Retries with exponential backoff on transient connection errors.
     """
-    import time
-    from sqlalchemy.exc import OperationalError as SQLAlchemyOperationalError
-    
-    # Import psycopg2 exceptions if available (for sync migrations)
-    try:
-        import psycopg2  # noqa: F401
-        from psycopg2 import OperationalError as Psycopg2OperationalError
-        from psycopg2 import errors as psycopg2_errors
-        # Combine exception types that might be raised
-        connection_exceptions = (
-            SQLAlchemyOperationalError,
-            Psycopg2OperationalError,
-            psycopg2_errors.OperationalError,
-        )
-    except ImportError:
-        # psycopg2 not available, only catch SQLAlchemy exceptions
-        connection_exceptions = (SQLAlchemyOperationalError,)
-    
-    connectable = engine_from_config(
+    connectable = async_engine_from_config(
         config.get_section(config.config_ini_section, {}),
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
     )
 
-    # Retry connection with exponential backoff
     max_retries = 5
     retry_delay = 2
-    last_exception = None
-    
-    for attempt in range(max_retries):
-        try:
-            with connectable.connect() as connection:
-                context.configure(connection=connection, target_metadata=target_metadata)
 
-                with context.begin_transaction():
-                    context.run_migrations()
-            # Success - break out of retry loop
-            if attempt > 0:
-                print(f"Migration succeeded on attempt {attempt + 1}", flush=True)
-            break
-        except connection_exceptions as e:
-            last_exception = e
-            if attempt < max_retries - 1:
-                wait_time = retry_delay * (2 ** attempt)
-                error_msg = str(e).split('\n')[0]  # Get first line of error
+    try:
+        for attempt in range(max_retries):
+            try:
+                async with connectable.connect() as connection:
+                    await connection.run_sync(do_run_migrations)
+                if attempt > 0:
+                    print(f"Migration succeeded on attempt {attempt + 1}", flush=True)
+                return
+            except (OperationalError, OSError) as e:
+                error_msg = str(e).split("\n")[0]
+                if attempt >= max_retries - 1:
+                    print(
+                        f"Failed to connect to database after {max_retries} attempts: {error_msg}",
+                        flush=True,
+                    )
+                    raise
+                wait_time = retry_delay * (2**attempt)
                 print(
                     f"Database connection failed (attempt {attempt + 1}/{max_retries}): {error_msg}",
-                    flush=True
+                    flush=True,
                 )
                 print(f"Retrying in {wait_time} seconds...", flush=True)
-                time.sleep(wait_time)
-            else:
-                # Final attempt failed
-                print(f"Failed to connect to database after {max_retries} attempts.", flush=True)
-                print(f"Last error: {str(last_exception)}", flush=True)
-                raise
-        except Exception as e:
-            # Non-connection errors should not be retried
-            print(f"Migration failed with non-retryable error: {str(e)}", flush=True)
-            raise
+                await asyncio.sleep(wait_time)
+    finally:
+        await connectable.dispose()
+
+
+def run_migrations_online() -> None:
+    """Run migrations in 'online' mode."""
+    asyncio.run(run_async_migrations())
 
 
 if context.is_offline_mode():

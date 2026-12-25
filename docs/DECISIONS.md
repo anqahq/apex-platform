@@ -21,6 +21,14 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
+## 2026-12-25 · Alembic runs on asyncpg; psycopg2-binary removed (E6-T2)
+
+**What:** `migrations/env.py` uses Alembic's async pattern (`async_engine_from_config`, `connection.run_sync(do_run_migrations)`, `asyncio.run`) with the app's `postgresql+asyncpg://` URL; offline mode is unchanged. The connection retry now catches SQLAlchemy `OperationalError`/`OSError` instead of psycopg2 classes. `psycopg2-binary` is removed from `pyproject.toml` and `poetry.lock`.
+
+**Why:** One DB driver (asyncpg) to maintain and ship; no libpq/binary wheel.
+
+**Alternatives rejected:** psycopg 3 as the sync driver (still a second driver).
+
 ## 2026-12-25 · Usage over all model calls, provider timeout, runtime LLM logging, one provider policy module (E3-T10)
 
 **What:** (1) `ModelClient` has `usage()`: the sum of its `complete` calls. `ChatService` folds it into `RunResult.usage`, so the response `usage`, the `ChatEvent` and `quota_service.record` cover the agent loop plus the RAG generation, guardrail and PII calls (all use the request's one client; no global state). (2) New setting `PROVIDER_REQUEST_TIMEOUT_SECONDS` (default 60) is passed as `timeout=` to every provider model, so a hung connection fails fast and the runtime retry can act. (3) `_Caller` in `langgraph_adapter.py` calls `interceptors/llm_logging` (request/response previews, errors) on every model call; active when the logger `apex.services.chat_service.llm` is enabled for DEBUG (`LOG_LEVEL=DEBUG`), never logs keys. (4) `services/model_factory.py` moved to `runtime/providers.py` (allowed/keyless/test-only providers, `resolve_api_key`); services and `runtime/guard.py` import from it. (5) Docs: fixed T5/T9 dates and format, marked T4B superseded; `AGENT_RUNTIME=conduit` upgrade note in README and `.env.example`.
