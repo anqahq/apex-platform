@@ -141,7 +141,7 @@ services:
     # Migration control: Set RUN_MIGRATIONS_ON_STARTUP=false in production to run migrations manually
     command: sh -c "until pg_isready -h postgres -U postgres; do echo 'Waiting for postgres...'; sleep 2; done && echo 'Postgres is ready!' && sleep 2 && if [ \"$${RUN_MIGRATIONS_ON_STARTUP:-true}\" = \"true\" ]; then echo 'Running migrations...' && alembic upgrade head; else echo 'Skipping migrations (RUN_MIGRATIONS_ON_STARTUP=false)'; fi && poetry run uvicorn apex.api.main:app --host 0.0.0.0 --port 8000 --reload"
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health/ready"]
       interval: 30s
       timeout: 10s
       retries: 3

@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Protocol
 from uuid import UUID
 
+from opentelemetry.trace import Tracer
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -265,7 +266,7 @@ async def conversation_state_cleanup_handler(payload: dict, ctx: JobContext) -> 
 
 
 def default_chat_service_builder(
-    redis: Redis, get_deps: WorkerDeps | None = None
+    redis: Redis, get_deps: WorkerDeps | None = None, tracer: Tracer | None = None
 ) -> ChatServiceBuilder:
     """Same wiring as the API; the embedding model loads once, on first use."""
     get_deps = get_deps or lazy_worker_deps()
@@ -278,12 +279,13 @@ def default_chat_service_builder(
             embedding_service=deps["embedding"],
             runtime=ctx.runtime_factory(),
             redis=redis,
+            tracer=tracer,
         )
 
     return build
 
 
-def build_default_handlers(redis: Redis) -> dict[str, Handler]:
+def build_default_handlers(redis: Redis, tracer: Tracer | None = None) -> dict[str, Handler]:
     get_deps = lazy_worker_deps()
     return build_handlers(
         evaluation_run=make_evaluation_handler(),
@@ -294,7 +296,7 @@ def build_default_handlers(redis: Redis) -> dict[str, Handler]:
             ),
             WEBHOOK_RETRY_SWEEP: webhook_retry_sweep_handler,
             SCHEDULE_TICK: make_schedule_tick_handler(
-                default_chat_service_builder(redis, get_deps)
+                default_chat_service_builder(redis, get_deps, tracer)
             ),
             RETENTION_PURGE: make_retention_handler(),
             CONVERSATION_STATE_CLEANUP: conversation_state_cleanup_handler,

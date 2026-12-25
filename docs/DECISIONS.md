@@ -21,6 +21,12 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
+## 2026-12-25 · Log correlation and Docker health checks (E8-T1B, E8-T3B)
+**Commit:** pending
+**What:** `TraceContextFilter` adds hex `trace_id`/`span_id` to log records (only with a valid current span); `JsonFormatter` whitelists them. `request_id_middleware` uses the server span's trace id as request id when tracing is on and no sane `X-Request-ID` came in (E6 rule unchanged: a sane incoming id is honoured; tracing off keeps the UUID). The worker now sets up tracing (opt-in as for the API) and passes its tracer to the schedule tick's `ChatService`. API healthchecks (Dockerfile, both compose files) probe `/health/ready`; worker keeps E5's heartbeat check, which overrides the image HEALTHCHECK.
+**Why:** one id across log line, error body and trace; unhealthy workers came from the image-level API probe.
+**Alternatives rejected:** trace id always overriding an incoming `X-Request-ID` (breaks E6 client-supplied ids; the trace id is still in `trace_id`); `/health/live` for Docker (would report healthy with a dead DB).
+
 ## 2026-12-25 · Optional self-hosted Langfuse via OTLP (E8-T2B)
 **Commit:** pending
 **What:** `docker-compose.observability.yml` (extra `-f` file; Langfuse v3 web+worker, own Postgres/ClickHouse/Redis/MinIO, pinned tags, every secret `:?`-required, only web and MinIO bound to 127.0.0.1, vendor telemetry off). Settings `LANGFUSE_HOST/PUBLIC_KEY/SECRET_KEY` (unset); `langfuse_exporter_config` maps them to `{host}/api/public/otel` + Basic auth; `build_tracer_provider` adds a second processor behind `LLMSpanFilter` (only `apex.chat|run|tool`, `gen_ai.chat`). One WARNING if the host is not local. Docs in `deployment.md`.
