@@ -21,7 +21,94 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
-## 2026-12-26 · Knowledge contract test seeds a second KB to prove isolation (E2-T9)
+## 2026-12-25 · Usage over all model calls, provider timeout, runtime LLM logging, one provider policy module (E3-T10)
+
+**What:** (1) `ModelClient` has `usage()`: the sum of its `complete` calls. `ChatService` folds it into `RunResult.usage`, so the response `usage`, the `ChatEvent` and `quota_service.record` cover the agent loop plus the RAG generation, guardrail and PII calls (all use the request's one client; no global state). (2) New setting `PROVIDER_REQUEST_TIMEOUT_SECONDS` (default 60) is passed as `timeout=` to every provider model, so a hung connection fails fast and the runtime retry can act. (3) `_Caller` in `langgraph_adapter.py` calls `interceptors/llm_logging` (request/response previews, errors) on every model call; active when the logger `apex.services.chat_service.llm` is enabled for DEBUG (`LOG_LEVEL=DEBUG`), never logs keys. (4) `services/model_factory.py` moved to `runtime/providers.py` (allowed/keyless/test-only providers, `resolve_api_key`); services and `runtime/guard.py` import from it. (5) Docs: fixed T5/T9 dates and format, marked T4B superseded; `AGENT_RUNTIME=conduit` upgrade note in README and `.env.example`.
+
+**Why:** Quota and usage must equal the sum over all model calls of a request (operator decision 2026-12-25); the SDK default timeout (~600 s) exceeded the 300 s run deadline; runtime-level logging was lost when the adapter moved; the runtime must not import upward from services.
+
+**Alternatives rejected:** A usage accumulator argument threaded through every service (more signatures, the client already is request-scoped); a `usage` global/contextvar (hidden state); a re-export shim at `services/model_factory.py` (keeps the wrong dependency direction alive); a separate logging switch setting (the log level already is one).
+
+## 2026-12-25 · E3-T9: remove stale Conduit guidance from docs
+**What:** phase-3 README conventions now point at `AgentRuntime` and the `apex/`+`portal/` hook scope; older plan docs keep their content with a "Historical:" line; the E3-T5 entry says the CI `conduit-tests` cleanup is done (01bad06); `test_runtime_contract_both.py` renamed `test_runtime_contract.py` without the one-value parametrize. **Why:** agents follow those conventions; stale ones mislead. **Rejected:** rewriting historical plans (loses history).
+
+## 2026-12-25 · Default to LangGraph, delete Conduit (E3-T5)
+
+**What:** `AGENT_RUNTIME` now accepts only `langgraph` (default). Removed `runtime/conduit_adapter.py` (and with it `ScriptedModel`/`MockModel`/`create_conduit_model`; the `mock` provider is `ScriptedChatModel` in `runtime/langchain_models.py`), the `conduit-py` path dependency (`apex/pyproject.toml`, `poetry.lock` regenerated: also drops `structlog`, only needed by Conduit), `COPY conduit /conduit` in `apex/Dockerfile` (the image builds from the repo root without that directory), `PYTHONPATH=/conduit/src` and the `./conduit:/conduit` volumes in both compose files, the `conduit/` directory, and the Conduit mentions in CLAUDE.md, README, CONTRIBUTING, apex/README, docs/{README,architecture,PROJECT_STATE}.md, ROADMAP and `hooks/commit-msg`. Unit tests that parametrised over both runtimes now cover LangGraph only. Dependabot's `black` alerts in `conduit/pyproject.toml` disappear with the directory. The CI `conduit-tests` job and the `conduit/pyproject.toml` cache-key input were removed in commit 01bad06, and `conduit-tests` is out of branch protection and the Factory pipeline.
+
+**Why:** The LangGraph runtime passes the same contract tests as the Conduit adapter (E3-T4B/T8); keeping a second implementation only doubles maintenance, keeps a vendored library and its dependency alerts alive, and complicates the Docker build.
+
+**Alternatives rejected:** *Keep `AGENT_RUNTIME=conduit` as a fallback for a release* — the old path counted usage of the last call only and had no retry/timeout in production wiring, so a fallback would reintroduce known bugs; git history keeps it. *Rewrite historical plan docs (`docs/planning/phases`, `archive`, `ATTACHMENTS_PLAN.md`)* — they describe past work; left unchanged.
+
+## 2026-12-25 · LangGraph runtime parity and cleanup (E3-T8)
+
+**What:** (1) SDK errors of the added providers (openai/anthropic/groq `APIConnectionError`, `APITimeoutError`; 429/5xx via `status_code`) map to retryable `ProviderError` with `status_code`/`retry_after` in `langgraph_adapter`; the Conduit adapter now maps `ConduitTimeoutError` to a retryable `ProviderError` too, so a provider timeout is the same error type on both runtimes and only the run deadline raises `RuntimeTimeout`. (2) One `model_factory.resolve_api_key` replaces `ChatService._resolve_api_key` and `judge._resolve_judge_api_key`; the judge now fails early with "ENV not set" instead of passing `None` on (and no longer falls back to `OPENAI_API_KEY` for unknown providers). (3) Tests: SDK errors, non-deadline timeout, retry cut short by the deadline, guard rejection of `mock` on the LangGraph runtime, shared mock script; `test_chat_service_usage.py` rewritten on Apex types with a fake runtime. (4) Dates of E2-T9/E3-T3/T3B/T4/T4B entries corrected to commit dates; E3-T7 entry added below. Per-runtime mock-script sharing and `validate_model_spec` in `client()`/`run()` were already done in T4B.
+
+**Why:** Contract tests must pass on both runtimes; a connect timeout must be retried as under Conduit; two copies of key logic drift.
+
+**Rejected:** Importing SDK error classes lazily by name (fragile); keeping the judge's lenient `None` key (hid config errors until the provider call).
+
+## 2026-12-25 · Runtime contract hardening: deadline, retry cap, shared ModelSpec guard, ProviderError fields (E3-T7)
+
+**What:** `settings.agent_deadline_seconds` (env `AGENT_DEADLINE_SECONDS`, default 300) is passed as `RunRequest.deadline`; the whole run is bounded by `asyncio.timeout` and raises `RuntimeTimeout` only when that deadline expires. Retries are bounded by `RetryPolicy.max_attempts` and are skipped when the backoff would exceed the remaining deadline. `runtime/guard.py::validate_model_spec` is the shared `ModelSpec` guard (provider required; `mock` only when the spec's environment is `test`) that every adapter calls before building a model. `ProviderError` gained `status_code` and `retry_after` (from `Retry-After`) next to `retryable`. Commit b7f0f83.
+
+**Why:** Conduit had no deadline and no retry; the guard must not depend on which adapter runs.
+
+**Rejected:** Per-adapter guards (drift); a per-call timeout only (does not bound retries plus tool loop).
+
+## 2026-12-25 · LangGraph provider models, AGENT_RUNTIME selector, scripted fake (E3-T4B) — superseded by E3-T5
+
+> **Superseded by E3-T5:** `AGENT_RUNTIME=conduit|langgraph` (default `conduit`) and the two-runtime suite no longer exist; only `langgraph` remains and the suite covers it alone. Kept for history.
+
+**What:** `runtime/langchain_models.py::build_chat_model(ModelSpec)` builds `langchain-openai` (openai, openai_compatible/ollama with keyless placeholder key and default `http://localhost:11434/v1`, Azure with `api_version` default `2024-02-01`), `langchain-anthropic` and `langchain-groq` chat models (SDK retries off: the runtime owns retry/deadline). Test-only `mock` provider = `ScriptedChatModel`, replaying `config["replies"]` one per call, cycling, text or `{"tool_call": ...}`, `Usage(10, 5, 15)` per call; `LangGraphRuntime` shares one scripted model per script per runtime, as the Conduit adapter does, so the KB tool's nested call consumes the same script. `AGENT_RUNTIME=conduit|langgraph` (default `conduit`) is read by `runtime.factory.build_runtime`; `get_agent_runtime` is the FastAPI dependency injected into `get_chat_service` and the evaluation routes, and workers call `build_runtime()`. Guardrail/PII/RAG tools get their model client from the injected runtime via `ChatService`. A two-runtime unit contract suite (plain, tool call, usage sum, max iterations) checks the swap without Postgres.
+
+**Why:** The swap must be checkable per runtime before Conduit is removed (T5); a fresh runtime per request avoids global state.
+
+**Rejected:** A module-level runtime singleton (hidden global, shared mock scripts across requests); a `mock` provider in the real provider builders (would leak test doubles outside `environment == "test"`).
+
+## 2026-12-25 · LangGraph runtime adapter: graph, tool loop, usage, retry (E3-T4)
+
+**What:** `runtime/langgraph_adapter.py::LangGraphRuntime` implements `AgentRuntime` with a LangGraph `StateGraph` (model node -> tools node -> loop) over `langchain-core` chat models (`langgraph` 1.3.6 and `langchain-core` 1.9.6 added to `apex/pyproject.toml`). The cap is `max_iterations` model calls, then `MaxIterationsExceeded` (same as Conduit's loop). Usage is read from `AIMessage.usage_metadata` of every model call, including `input_token_details.cache_read/cache_creation`, and summed with `Usage.aggregate`. Tool failures are returned to the model as a tool message (`Error executing tool: ...`, `Error: Tool 'x' not found`), as the Conduit loop does. Retry (429, 5xx, timeouts; backoff, `Retry-After`, bounded by the remaining deadline) and the total deadline (`asyncio.timeout` -> `RuntimeTimeout`) match the Conduit adapter. `RetryPolicy`/`backoff_delay` moved to `runtime/retry.py` so both adapters share them. The chat model factory is injected; provider models and the runtime switch come in T4B.
+
+**Why:** Contract tests must pass on both runtimes before Conduit is deleted; sharing the retry code keeps semantics identical.
+
+**Alternatives rejected:** `langgraph.prebuilt.ToolNode`/`create_react_agent` (tool errors and the iteration cap have different semantics than the contract; custom nodes are ~30 lines); duplicating the retry policy in the new adapter.
+
+## 2026-12-25 · Apex-owned RAG types, stores and tool specs (E3-T3B)
+
+**What:** New `apex/rag/` package: `Document` (dataclass, non-empty content + str metadata), `split_text`/`split_document` (port of Conduit's `RecursiveSplitter`, defaults 1000/200), `Embeddable` protocol + `EmbeddingModel`, `VectorStore` protocol + `MemoryVectorStore`, `RetrievalResult`/`Retriever`/`VectorRetriever`, `format_context`/`build_prompt` (the retrieve-then-format step; `AnswerChain` does the single runtime `complete`). `storage/{vector_store,pgvector_store}.py`, `ml/rag/*`, `KnowledgeService` and `RAGToolService` use them; `PgVectorStore` constructor and table layout are unchanged. Unused `ml/rag/pipeline.py` (`RAGPipeline`, built on Conduit's `RAGChain`) is deleted. RAG tools, the merged `search_knowledge_bases` tool and API tools are now runtime `ToolSpec`s built by `runtime/tools.py::make_tool_spec` (validates the arguments dict against a pydantic model, wraps failures in the new `runtime.ToolError`, same messages as before); `create_conduit_tool*` became `create_tool_spec*` and `tool_spec_from_conduit` is gone. Golden tests (`tests/unit/rag/test_splitter_golden.py`, fixture generated from Conduit's splitter before removal; 40 text/size cases) pin chunk output byte-for-byte.
+
+**Why:** Conduit can only be deleted once nothing but the adapter imports it; ingestion must not change, so chunking is pinned by fixtures rather than by reasoning.
+
+**Alternatives rejected:** keeping pydantic `Document` (no validation need beyond non-empty content; dataclass matches the task); porting the other splitters (unused by Apex); an adapter shim around Conduit's splitter (keeps the dependency).
+
+## 2026-12-25 · Single-call LLM uses go through the runtime (E3-T3)
+
+**What:** The judge (`create_judge_model` now returns a `ModelSpec`; `run_judge(..., client=|runtime=)`), `EvaluationService` (one `runtime.client(spec)` shared by the concurrent judge calls), `GuardrailService.check_input(client=)`, `PiiDetector.scan/scan_llm(client=)`, `QueryParser(client)` and the RAG tool's generation (`ml/rag/answer_chain.py::AnswerChain`, replacing Conduit's `RAGChain`; still exactly one `client.complete` per tool call) all use `ModelClient.complete`. `ChatService.chat` opens one scoped client per request (AsyncExitStack) and hands it to guardrails, PII scan and RAG tools; the three `# type: ignore[attr-defined]` on `async with <model>` are gone. `create_conduit_model`, `ScriptedModel`, `create_scripted_model` moved into `runtime/conduit_adapter.py`; `services/model_factory.py` keeps only `ensure_provider_allowed`/`is_keyless_provider`. `interceptors/llm_logging.py` is now runtime-level (`log_llm_request/response/error` on `ChatMessage`, same logger `apex.services.chat_service.llm`, DEBUG level, 500-char preview) called from the adapter's metered model, so `complete` calls are logged too. `runtime/factory.py::build_runtime` is the one place choosing the default runtime.
+
+**Why:** Every model call must be reachable through `AgentRuntime` so the LangGraph adapter can replace Conduit. The `mock` script must still advance one reply per call across the agent loop and the RAG tool's client, so `ConduitRuntime` caches scripted models per runtime instance (the runtime is per `ChatService`, i.e. per request) instead of per `open`.
+
+**Alternatives rejected:** subclassing `RAGChain` (keeps the Conduit model type); passing the runtime into each service and opening a client per call (a fresh `mock` script per call breaks the chat contract test's three-reply script); a process-wide scripted-model cache (hidden global state).
+
+## 2026-12-25 · Conduit adapter behind AgentRuntime; ChatService uses the runtime (E3-T2)
+
+**What:** `apex/runtime/conduit_adapter.py` (`ConduitRuntime`) implements `AgentRuntime` over `conduit.agent.loop.tool_loop`. A `_MeteredModel` wrapper around the model records usage of every model call and retries retryable failures (429, 5xx, Conduit timeouts) with bounded exponential backoff (3 attempts, 0.5 s start, 8 s cap, jitter, `Retry-After` honoured). `run` is bounded by an overall deadline (`RunRequest.deadline`, default 300 s) and raises `RuntimeTimeout`. Errors map: `MaxIterationsError` -> `MaxIterationsExceeded`, timeout -> `RuntimeTimeout`, `ProviderError`/`RateLimitError` -> `ProviderError(retryable=...)`. `ChatService` dropped `make_agent`, `_stored_messages_to_conduit`, `_conduit_message_to_stored`, `_build_user_content` and Conduit message/usage types; it builds a `RunRequest` from Apex types and still raises `ValueError("Agent execution failed: ...")`, so route status codes are unchanged. Conduit `Tool`s (from the RAG/API tool services) are bridged with `tool_spec_from_conduit` until T3. Without an injected runtime, `ChatService` builds a `ConduitRuntime` sharing the model instance it already hands to guardrails/RAG tools, so the `mock` script keeps one reply per call and the RAG tool's inner call count is untouched.
+
+**Behaviour change:** the `usage` in chat responses, `ChatEvent` token columns and quota accounting are now the **sum over all model calls** of the request (tool-loop iterations included), previously the last call only (operator decision 2026-12-25). Usage is always present (zeros if the provider reports none). The RAG tool's nested generation still uses its own model call and is not counted until T3. Stored-conversation slicing now uses the request length instead of assuming a system message was present.
+
+**Why:** Retry/timeout/usage become part of the runtime so the LangGraph adapter has to meet the same contract; previously a single 429 or a hung provider failed the whole chat.
+
+**Alternatives rejected:** Conduit `RetryInterceptor`/`TimeoutInterceptor` (retry ignores the overall deadline and cannot be tested without real sleeps; the usage hook would still be separate); `make_agent` + a usage interceptor (works, but `tool_loop` directly gives the exact message list and keeps the wrapper in one place).
+
+## 2026-12-25 · AgentRuntime contract (E3-T1)
+
+**What:** New `apex/runtime/` package: `ChatMessage` (multimodal blocks, tool calls, `tool_call_id`, stored-dict round-trip), `ToolSpec`, `ModelSpec`, `RunRequest`/`RunResult` (tool-call records, iterations, `Usage` summed over all calls via `Usage.aggregate`), `AgentRuntime` protocol (`run`, `complete`, scoped `client(spec)` async context manager) and `RuntimeTimeout`/`MaxIterationsExceeded`/`ProviderError(retryable)`. The `mock` provider (test env, scripted replies) is documented as part of `ModelSpec` behaviour.
+
+**Why:** One Apex-owned interface lets Conduit and LangGraph adapters pass the same contract tests. The scoped `client` owns open/close, so the `# type: ignore[attr-defined]` on `async with <model>` become unnecessary once callers adopt it.
+
+**Alternatives rejected:** re-exporting Conduit types (keeps the dependency); making `Usage` fields all optional (quota code would need None checks everywhere; only cache fields are optional).
+
+## 2026-12-24 · Knowledge contract test seeds a second KB to prove isolation (E2-T9)
 
 **What:** `test_contract_knowledge_journey.py` now also creates KB B in a second org holding a chunk with the same exact phrase as KB A's target. It asserts that searches in KB A never return B's chunk (before and after deleting a KB A document), and that after deleting KB A, a search in KB B (API and store, filtered) still returns B's chunk. The journey runs inside try/finally that deletes both KBs (and thus their vectors) even if an assertion fails midway.
 

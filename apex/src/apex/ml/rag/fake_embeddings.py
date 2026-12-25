@@ -22,7 +22,7 @@ def fake_embedding(text: str, dim: int = FAKE_EMBEDDING_DIM) -> list[float]:
 
 
 class FakeEmbeddingModel:
-    """Stand-in for conduit's EmbeddingModel (what retrievers call)."""
+    """Stand-in for EmbeddingModel (what retrievers call)."""
 
     async def embed_query(self, text: str) -> list[float]:
         return fake_embedding(text)

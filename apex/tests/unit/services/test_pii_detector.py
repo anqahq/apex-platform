@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 
 import pytest
+
+from apex.runtime import CompletionResult
 
 from apex.services.pii_detector import PiiDetector, PiiSpan, redact, _luhn_check, _merge_spans
 
@@ -17,15 +19,10 @@ def _detector() -> PiiDetector:
 
 
 def _mock_model(response_text: str):
-    """Conduit model mock that returns response_text from .chat()."""
-    response = MagicMock()
-    response.extract_content.return_value = response_text
-
-    model = AsyncMock()
-    model.chat = AsyncMock(return_value=response)
-    model.__aenter__ = AsyncMock(return_value=model)
-    model.__aexit__ = AsyncMock(return_value=None)
-    return model
+    """Runtime ModelClient fake whose ``complete`` returns response_text."""
+    client = AsyncMock()
+    client.complete = AsyncMock(return_value=CompletionResult(text=response_text))
+    return client
 
 
 # ── Luhn ─────────────────────────────────────────────────────────────────────
@@ -267,7 +264,7 @@ async def test_scan_with_llm_name_detected():
     det = _detector()
     llm_resp = json.dumps({"found": [{"category": "name", "value": "Carol Danvers"}]})
     model = _mock_model(llm_resp)
-    result = await det.scan("Patient: Carol Danvers", ["name"], model=model)
+    result = await det.scan("Patient: Carol Danvers", ["name"], client=model)
     assert result.found
     assert result.summary.get("name") == 1
 
@@ -276,7 +273,7 @@ async def test_scan_with_llm_name_detected():
 async def test_scan_llm_failure_sets_flag_and_fails_open():
     det = _detector()
     model = _mock_model("totally not json")
-    result = await det.scan("Patient: John Doe", ["name"], model=model)
+    result = await det.scan("Patient: John Doe", ["name"], client=model)
     assert result.llm_scan_failed is True
     # Regex found nothing, LLM failed → not found (fail-open for redact action)
     assert not result.found

@@ -1,3 +1,5 @@
+> Historical: Conduit was replaced by the Apex AgentRuntime (LangGraph) in E3, see docs/planning/rebuild/E3_AGENT_RUNTIME.md.
+
 # Phase 1 — Product Quality & Hardening
 
 **Goal:** Complete the community product and make it safe for real users.

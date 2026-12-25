@@ -5,11 +5,10 @@ import re
 from typing import TYPE_CHECKING, Any, Callable, Optional
 from uuid import UUID
 
-from conduit.rag import Document as ConduitDocument
-from conduit.rag import RecursiveSplitter
-
 from apex.core.exceptions import NotFoundError
 from apex.ml.rag.embeddings import EmbeddingServiceLike
+from apex.rag import Document as VectorDocument
+from apex.rag import split_document
 from apex.repositories.knowledge_repository import (
     DocumentRepository,
     KnowledgeBaseRepository,
@@ -292,15 +291,14 @@ class KnowledgeService:
         chunk_size: int,
         chunk_overlap: int,
     ) -> list[dict]:
-        splitter = RecursiveSplitter(
-            chunk_size=chunk_size, chunk_overlap=chunk_overlap
-        )
         all_chunks: list[dict] = []
         for doc_data in documents:
             content = doc_data.get("content", "")
             source = doc_data.get("source", "unknown")
             metadata = doc_data.get("metadata", {})
-            chunks = splitter.split(content)
+            chunks = split_document(
+                content, chunk_size=chunk_size, chunk_overlap=chunk_overlap
+            )
             for i, chunk in enumerate(chunks):
                 all_chunks.append(
                     {
@@ -383,7 +381,7 @@ class KnowledgeService:
 
         try:
             embeddings = await self.embedding_service.embed_documents(texts)
-            vector_docs: list[ConduitDocument] = []
+            vector_docs: list[VectorDocument] = []
             for row in pending:
                 raw_meta = {
                     **(row.meta_data or {}),
@@ -394,7 +392,7 @@ class KnowledgeService:
                 }
                 metadata_str = {k: str(v) for k, v in raw_meta.items()}
                 vector_docs.append(
-                    ConduitDocument(content=row.content, metadata=metadata_str)
+                    VectorDocument(content=row.content, metadata=metadata_str)
                 )
 
             vector_ids = await self.vector_store.add_documents(

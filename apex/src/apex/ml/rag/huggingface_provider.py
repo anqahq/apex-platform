@@ -4,13 +4,12 @@ import asyncio
 import logging
 from typing import Any, List, Optional
 
-from conduit.core.protocols import Embeddable
 from sentence_transformers import SentenceTransformer
 
 logger = logging.getLogger(__name__)
 
 
-class HuggingFaceProvider(Embeddable):
+class HuggingFaceProvider:
     """HuggingFace embedding provider implementing Embeddable protocol."""
 
     def __init__(self, model: str, batch_size: int = 32):

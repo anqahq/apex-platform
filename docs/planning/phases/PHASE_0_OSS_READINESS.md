@@ -1,3 +1,5 @@
+> Historical: Conduit was replaced by the Apex AgentRuntime (LangGraph) in E3, see docs/planning/rebuild/E3_AGENT_RUNTIME.md.
+
 # Phase 0 — Open Source Readiness
 
 **Goal:** Make the repo safe and polished to push public. One-time pre-launch checklist.

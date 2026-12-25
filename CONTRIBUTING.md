@@ -33,7 +33,7 @@ Large features benefit from alignment on scope before implementation starts.
 4. Run the full test suite locally (see below).
 5. Open a PR against `main` with a clear description of what and why.
 
-PRs that touch `apex/`, `portal/`, or `conduit/` must include a
+PRs that touch `apex/` or `portal/` must include a
 `docs/DECISIONS.md` entry (see the commit-msg hook in `scripts/setup-hooks.sh`).
 Trivial changes (typo, comment, formatting) can use `[skip-log]` in the commit
 message to bypass the hook.
@@ -85,10 +85,10 @@ cd portal && npm run lint
 
 - `async def` for all I/O — database, Redis, HTTP, file operations.
 - SQL only in `apex/src/apex/repositories/`. Never in routes or services.
-- LLM calls only in `apex/src/apex/services/` via `conduit`. Never in repositories.
+- LLM calls only in `apex/src/apex/services/` via `apex.runtime` (`AgentRuntime`). Never in repositories.
 - Routes only validate input and delegate to services.
 - Pydantic for all external input (request bodies, LLM responses, tool schemas).
-- Type hints required. `mypy` strict mode in conduit; encouraged in apex.
+- Type hints required. `mypy` is run on `apex/src/apex`.
 
 ### Multi-tenancy / org isolation (critical)
 

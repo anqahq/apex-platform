@@ -38,7 +38,7 @@ blockers — ship them first.** The rest can be parallelized.
    being reachable.
 
 2. **Layering (non-negotiable).** Route → Service → Repository → Model. SQL only in
-   repositories; LLM calls only in services (via conduit). See root `CLAUDE.md`.
+   repositories; LLM calls only in services (via `AgentRuntime`, `apex/src/apex/runtime/`). See root `CLAUDE.md`.
 
 3. **Reuse existing primitives.** Several Phase 3 items have scaffolding already:
    - RBAC: `ROLE_PERMISSIONS`, `expand_permissions`, `has_permission`, `require_scope`
@@ -53,7 +53,7 @@ blockers — ship them first.** The rest can be parallelized.
      `services/fine_tuning_service.py`, `routes/fine_tuning.py`) — 3.8 fills them.
 
 4. **Docs write-back (required by the commit-msg hook).** Any commit touching
-   `apex/`/`portal/`/`conduit/` needs a `docs/DECISIONS.md` entry in the same commit,
+   `apex/`/`portal/` (`hooks/commit-msg`) needs a `docs/DECISIONS.md` entry in the same commit,
    and flip the relevant row in `docs/PROJECT_STATE.md` when a sub-phase ships.
 
 5. **Migrations.** Each model addition → one Alembic autogenerate migration; verify FK

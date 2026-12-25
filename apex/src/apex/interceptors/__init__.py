@@ -1,5 +1,10 @@
-"""Apex interceptors for LLM and agent flows."""
+"""Apex runtime-level logging for LLM calls."""
 
-from apex.interceptors.llm_logging import LLMMessageLoggingInterceptor
+from apex.interceptors.llm_logging import (
+    LlmLogConfig,
+    log_llm_error,
+    log_llm_request,
+    log_llm_response,
+)
 
-__all__ = ["LLMMessageLoggingInterceptor"]
+__all__ = ["LlmLogConfig", "log_llm_error", "log_llm_request", "log_llm_response"]

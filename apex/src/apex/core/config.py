@@ -2,6 +2,7 @@
 
 import hashlib
 import hmac
+from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -60,6 +61,14 @@ class Settings(BaseSettings):
     
     # Runtime environment; test doubles (mock LLM provider, fake embeddings) require "test"
     environment: str = "development"
+
+    # Agent runtime implementation (AGENT_RUNTIME)
+    agent_runtime: Literal["langgraph"] = "langgraph"
+
+    # Hard time budget (seconds) for one agent run, retries included (AGENT_DEADLINE_SECONDS)
+    agent_deadline_seconds: float = 300.0
+    # HTTP timeout (seconds) of one provider request, so the runtime retry can act (PROVIDER_REQUEST_TIMEOUT_SECONDS)
+    provider_request_timeout_seconds: float = 60.0
 
     # Embedding configuration
     embedding_provider: str = "huggingface"  # "fake" is only honoured when environment == "test"

@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
-from conduit.rag import Document
+from apex.rag import Document
 
 from apex.storage.vector_store import ApexVectorStore
 

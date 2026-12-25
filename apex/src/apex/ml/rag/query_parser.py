@@ -4,8 +4,7 @@ import json
 import logging
 from dataclasses import dataclass, field
 
-from conduit.core.protocols import ChatModel
-from conduit.schema.messages import Message
+from apex.runtime import ChatMessage, ModelClient
 
 logger = logging.getLogger(__name__)
 
@@ -32,8 +31,8 @@ class ParsedQuery:
 class QueryParser:
     """Extracts metadata filters from a user query using an LLM."""
 
-    def __init__(self, model: ChatModel) -> None:
-        self._model = model
+    def __init__(self, client: ModelClient) -> None:
+        self._client = client
 
     async def parse(self, query: str) -> ParsedQuery:
         """Extract metadata filters and cleaned query from user input.
@@ -42,13 +41,13 @@ class QueryParser:
         Falls back to (no filters, original query) on any error.
         """
         try:
-            response = await self._model.chat(
+            response = await self._client.complete(
                 [
-                    Message(role="system", content=_SYSTEM_PROMPT),
-                    Message(role="user", content=query),
+                    ChatMessage(role="system", content=_SYSTEM_PROMPT),
+                    ChatMessage(role="user", content=query),
                 ]
             )
-            raw = response.extract_content().strip()
+            raw = response.text.strip()
             # Strip markdown code fences if present
             if raw.startswith("```"):
                 raw = raw.split("```")[1]
