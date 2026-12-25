@@ -19,3 +19,15 @@ Current retrieval is vector-only (`search_mode: vector`); 36 chunks, 51 question
   }
 }
 ```
+
+## Hybrid vs vector
+
+TBD — needs pgvector and the real embedding model (not run here, no invented numbers):
+
+```
+cd apex && poetry run python -m apex.evals.retrieval --store pgvector --search-mode vector
+cd apex && poetry run python -m apex.evals.retrieval --store pgvector --search-mode hybrid
+```
+
+Also compare the `english` text-search config against `simple` for product codes and names
+(`FTS_CONFIG` in `storage/pgvector_store.py` and the migration `a7c1e4f2b9d3`).

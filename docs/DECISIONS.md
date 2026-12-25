@@ -922,3 +922,24 @@ pattern) is simpler and correct. `min_judge_score` is therefore a post-fetch fil
 - *New `ExportJob` ORM model* — no state to persist; export is fire-and-forget per request.
 - *Separate `/fine-tuning/export` prefix* — `POST /evaluation/export` is the natural home since
   the data comes entirely from the evaluation pipeline; avoids a detached route namespace.
+
+## 2026-12-25 — E4-T4: hybrid search (full-text + vector, RRF)
+
+**What:** Migration `a7c1e4f2b9d3` adds `vector_embeddings.content_tsv`
+(`GENERATED ALWAYS AS (to_tsvector('english', content)) STORED`) with a GIN index.
+`PgVectorStore.hybrid_search_with_score` runs a `websearch_to_tsquery` query and the cosine query
+(same JSONB `metadata @>` scope, OR-ed per KB for multi-KB), and merges them with the pure
+`apex.rag.reciprocal_rank_fusion` (k=60). `SEARCH_MODE=vector|hybrid` (default `vector`) is read by
+`ApexVectorStore`; the memory store keeps vector-only search and logs once when hybrid is requested.
+The retrieval harness takes `--search-mode`.
+
+**Why:** exact terms (product codes, names) are weak spots of embeddings; full-text catches them
+with no extra service. Default stays `vector` until the harness has been run with the real model
+(operator decision); hybrid-vs-vector numbers in BASELINE.md are TBD.
+
+**Caveats:** adding a stored generated column rewrites `vector_embeddings` under a lock — plan a
+window on large installs. `english` vs `simple` config is untested against the harness.
+
+**Alternatives rejected:** a tsvector on `documents` (includes processing/failed rows, not what is
+searched); an org parameter (the vector table has no org column; org scoping stays in the API
+layer); SQL-side RRF (the pure Python function is unit-testable).

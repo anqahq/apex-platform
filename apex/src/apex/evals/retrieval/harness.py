@@ -11,7 +11,6 @@ from apex.ml.rag.embeddings import EmbeddingServiceLike
 from apex.rag import Document
 from apex.storage.vector_store import ApexVectorStore
 
-SEARCH_MODE = "vector"
 TOP_K = 10
 
 
@@ -44,7 +43,7 @@ async def rank(
     k: int = TOP_K,
 ) -> list[str]:
     query = await embedder.embedding_model.embed_query(question)
-    hits = await store.search_with_score(query, k=k, knowledge_base_id=knowledge_base_id)
+    hits = await store.search_with_score(query, k=k, knowledge_base_id=knowledge_base_id, query_text=question)
     return [chunk_key(d.metadata["source"], d.metadata["chunk_index"]) for d, _ in hits]
 
 
@@ -62,7 +61,7 @@ async def evaluate(
     rankings = [(await rank(store, embedder, kb_id, q), rel) for q, rel in pairs]
     return {
         **(describe or {}),
-        "search_mode": SEARCH_MODE,
+        "search_mode": store.search_mode,
         "chunks": chunks,
         "questions": len(pairs),
         "metrics": {name: round(v, 4) for name, v in summarize(rankings).items()},
