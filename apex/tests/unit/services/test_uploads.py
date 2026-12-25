@@ -64,9 +64,18 @@ async def test_extract_document_mime_rejected_before_read() -> None:
 
 
 async def test_extract_document_parse_value_error_is_validation() -> None:
-    with patch.object(uploads, "parse_file", AsyncMock(side_effect=ValueError("bad"))):
-        with pytest.raises(ValidationError, match="bad"):
+    with patch.object(uploads, "parse_file", AsyncMock(side_effect=ValueError("pypdf internal"))):
+        with pytest.raises(ValidationError, match="Could not parse file") as exc:
             await uploads.extract_document(_file(), MB)
+    assert "pypdf" not in exc.value.message
+
+
+async def test_extract_document_rejects_declared_size_before_read() -> None:
+    f = _file()
+    f.size = MB + 1
+    with pytest.raises(PayloadTooLargeError):
+        await uploads.extract_document(f, MB)
+    f.read.assert_not_awaited()
 
 
 async def test_extract_document_unexpected_error_is_generic() -> None:

@@ -4,12 +4,21 @@ import logging
 from typing import Optional
 from uuid import UUID
 
+from apex.core.exceptions import ValidationError
 from apex.models.tool import Tool
 from apex.repositories.knowledge_repository import KnowledgeBaseRepository
 from apex.repositories.tool_repository import ToolRepository
-from apex.services.api_tool_service import validate_api_tool_config
+from apex.services.api_tool_service import validate_api_tool_config as _validate_api_tool_config
 
 logger = logging.getLogger(__name__)
+
+
+def validate_api_tool_config(config: dict) -> None:
+    """Raise ValidationError (400) with the validator's deliberate message."""
+    try:
+        _validate_api_tool_config(config)
+    except ValueError as e:
+        raise ValidationError(str(e)) from e
 
 
 class ToolService:
@@ -97,12 +106,12 @@ class ToolService:
         """
         existing = await self.tool_repo.get_by_name(name, organization_id)
         if existing:
-            raise ValueError(f"Tool with name '{name}' already exists")
+            raise ValidationError(f"Tool with name '{name}' already exists")
 
         if knowledge_base_id is not None:
             kb = await self.knowledge_base_repo.get(knowledge_base_id)
             if not kb or kb.organization_id != organization_id:
-                raise ValueError("Knowledge base not found or does not belong to organization")
+                raise ValidationError("Knowledge base not found or does not belong to organization")
 
         if tool_type == "api":
             validate_api_tool_config(config or {})
@@ -147,7 +156,7 @@ class ToolService:
             if name != tool.name:
                 existing = await self.tool_repo.get_by_name(name, organization_id)
                 if existing:
-                    raise ValueError(f"Tool with name '{name}' already exists")
+                    raise ValidationError(f"Tool with name '{name}' already exists")
             update_data["name"] = name
         if description is not None:
             update_data["description"] = description

@@ -21,6 +21,16 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
+## 2026-12-25 · E6-T10: review findings — no secrets in logs, no internal text, auth hardening, upload limits
+
+**What:** (1) The 422 handler logs only `loc:type` per error and returns `detail` (loc/msg/type, no `input`/`ctx`/`url`) plus `request_id`; the raw body is no longer printed, logged or echoed. (2) Services raise `ValidationError` (same 400 and text) instead of `ValueError` for deliberate messages (chat, tool, model-ref, schedule); routes drop `except ValueError: detail=str(e)` (chat routes re-raise `DomainError` before the generic 500). Webhook test failure returns a generic 502 + request id; detail is logged redacted. Uploads return "Could not parse file '<name>'." and log the parser text. (3) `redact_secrets` keeps canonical UUIDs and masks `scheme://user:pass@host`; the DSN scrubber is one function (`redact_url_credentials`) shared with `job_policy.sanitize_error`; `core/database.py` logs redacted text; provider/runtime errors log without traceback (`log_exc_info`). (4) JWT: require `exp`/`iat`/`sub`, 30 s leeway, tz-aware timestamps. Login verifies an unknown email against a random dummy hash. (5) `to_asyncpg_url` normalises `postgresql://`/`postgres://` for Alembic. (6) Uploads: per-file declared `size` is checked before reading, PDF pages capped (`MAX_PDF_PAGES`, 500), pypdf runs in `asyncio.to_thread`. (7) Suite compare overall averages the 2-decimal per-item values again (E6-T4 promise). (8) compose passes `LANGSMITH_TRACING` from `.env`; CORS exposes `X-Request-ID`; dev group `pytest ^9.0.3`, `pytest-asyncio ^1.3.0` (0.24 caps pytest <9).
+
+**Why:** A failed login wrote plaintext passwords to the logs; exception text (hosts, parser internals) reached clients; UUIDs were redacted from logs; token and timing gaps; huge/many-page PDFs.
+
+**Left as is:** E6-T9's phone regex still ignores unseparated 10-digit runs: deliberate (IDs/order numbers were false positives), see the E6-T9 entry.
+
+**Alternatives rejected:** Keeping `ValueError` and sanitising in routes (cannot tell deliberate from accidental ValueErrors); rejecting over-long PDFs instead of truncating.
+
 ## 2026-12-25 — Dependabot re-enabled: monthly grouped updates, majors as tasks
 
 **What:** `.github/dependabot.yml` turns version updates back on after the E6-T7 upgrade chains: monthly, one minor/patch group per ecosystem (pip, npm, actions, docker), low PR limits, 7-day cooldown on new releases, majors ignored (done as their own tasks), grouped security updates for pip and npm.

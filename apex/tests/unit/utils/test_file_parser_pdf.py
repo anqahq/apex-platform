@@ -76,3 +76,30 @@ async def test_truncated_pdf_fails_cleanly() -> None:
     pdf = build_pdf(["Hello"])
     with pytest.raises(ValueError, match="Failed to parse PDF"):
         await parse_pdf_file(pdf[: len(pdf) // 2])
+
+
+@pytest.mark.asyncio
+async def test_pdf_pages_capped_and_parsed_off_the_event_loop() -> None:
+    import threading
+    from unittest.mock import patch
+
+    seen: list[threading.Thread] = []
+    original = pypdf.PdfReader
+
+    class Spy(original):  # type: ignore[misc, valid-type]
+        def __init__(self, *a, **k):
+            seen.append(threading.current_thread())
+            super().__init__(*a, **k)
+
+    pdf = build_pdf([f"page{i}" for i in range(5)])
+    with patch.object(pypdf, "PdfReader", Spy):
+        text = await parse_pdf_file(pdf, max_pages=2)
+    assert "page1" in text and "page2" not in text
+    assert seen and seen[0] is not threading.main_thread()
+
+
+@pytest.mark.asyncio
+async def test_pdf_error_message_has_no_parser_detail() -> None:
+    with pytest.raises(ValueError) as exc:
+        await parse_pdf_file(b"not a pdf at all")
+    assert str(exc.value) == "Failed to parse PDF file."

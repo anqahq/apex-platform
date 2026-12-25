@@ -55,10 +55,7 @@ async def create_schedule(
 ):
     organization_id = UUID(user_data["org_id"])
     await _resolve_agent(agent_id, organization_id, db)
-    try:
-        return await svc.create(agent_id, organization_id, body)
-    except ValueError as e:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+    return await svc.create(agent_id, organization_id, body)
 
 
 @router.get("/{agent_id}/schedules/{schedule_id}", response_model=ScheduleResponse)
@@ -92,8 +89,6 @@ async def update_schedule(
         return await svc.update(schedule_id, organization_id, body)
     except LookupError:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Schedule not found")
-    except ValueError as e:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
 
 @router.delete("/{agent_id}/schedules/{schedule_id}", status_code=status.HTTP_204_NO_CONTENT)

@@ -95,12 +95,15 @@ def _delta(new: float | None, baseline: float | None) -> float | None:
 
 
 def overall_scores(rows: list[CompareRow]) -> tuple[float | None, float | None, float | None]:
-    """(baseline_overall, new_overall, delta) over rows that have both scores."""
+    """(baseline_overall, new_overall, delta) over rows that have both scores.
+
+    Averages the per-item values as the API shows them (rounded to 2 places), as the old route did.
+    """
     scored = [r for r in rows if r.baseline is not None and r.new is not None]
     if not scored:
         return None, None, None
-    baseline = round(sum(r.baseline or 0.0 for r in scored) / len(scored), 2)
-    new = round(sum(r.new or 0.0 for r in scored) / len(scored), 2)
+    baseline = round(sum(round(r.baseline or 0.0, 2) for r in scored) / len(scored), 2)
+    new = round(sum(round(r.new or 0.0, 2) for r in scored) / len(scored), 2)
     return baseline, new, _delta(new, baseline)
 
 

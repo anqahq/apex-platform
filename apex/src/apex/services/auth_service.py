@@ -17,6 +17,7 @@ from apex.core.exceptions import (
 from apex.core.security import (
     create_access_token,
     get_password_hash,
+    DUMMY_PASSWORD_HASH,
     verify_and_update_password,
 )
 from apex.models.sso import SsoConfig
@@ -147,8 +148,8 @@ class AuthService:
         await self.throttle.check(email)
 
         user = await self.users.get_by_email(email)
-        password_ok, upgraded_hash = (
-            verify_and_update_password(password, user.password_hash) if user else (False, None)
+        password_ok, upgraded_hash = verify_and_update_password(
+            password, user.password_hash if user else DUMMY_PASSWORD_HASH
         )
         if not user or not password_ok:
             await self.throttle.record_failure(email)
