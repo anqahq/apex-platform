@@ -5,15 +5,38 @@ vector storage. Swapping to another backend (e.g. Qdrant) only requires
 a new class implementing the same interface and a config change.
 """
 
+import json
 import logging
 import uuid
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-from apex.rag import Document
+from apex.rag import Document, reciprocal_rank_fusion
 
 logger = logging.getLogger(__name__)
+
+# Must match the generated column in migration a7c1e4f2b9d3.
+FTS_CONFIG = "english"
+FTS_COLUMN = "content_tsv"
+
+
+def _row_to_document(row) -> Document:
+    meta = row["metadata"] or {}
+    if not isinstance(meta, dict):
+        meta = dict(meta) if meta else {}
+    return Document(
+        content=row["content"], metadata={str(k): str(v) for k, v in meta.items()}
+    )
+
+
+def _filters_clause(filters: list[dict]) -> tuple[str, dict]:
+    """OR of JSONB containment clauses; every dict is one bound JSON parameter."""
+    if not filters:
+        return "", {}
+    params = {f"mf{i}": json.dumps(f) for i, f in enumerate(filters)}
+    clauses = [f"metadata @> CAST(:{name} AS jsonb)" for name in params]
+    return "(" + " OR ".join(clauses) + ")", params
 
 
 def _embedding_to_pg(embedding: list[float]) -> str:
@@ -154,6 +177,44 @@ class PgVectorStore:
             doc = Document(content=row["content"], metadata=meta_str)
             out.append((doc, float(row["similarity"])))
         return out
+
+    async def hybrid_search_with_score(
+        self,
+        query_embedding: list[float],
+        query_text: str,
+        *,
+        k: int = 5,
+        filters: list[dict] | None = None,
+        rrf_k: int = 60,
+        candidates: int | None = None,
+    ) -> list[tuple[Document, float]]:
+        """Full-text (websearch_to_tsquery) + vector candidates merged with RRF.
+
+        ``filters`` are OR-ed JSONB containment filters (one per knowledge base).
+        Returned score is the RRF score.
+        """
+        n = candidates or max(k * 4, 20)
+        scope, params = _filters_clause(filters or [])
+        params = {**params, "q": _embedding_to_pg(query_embedding), "n": n, "qt": query_text}
+        tsquery = f"websearch_to_tsquery('{FTS_CONFIG}', :qt)"
+        fts_where = f"{FTS_COLUMN} @@ {tsquery}" + (f" AND {scope}" if scope else "")
+        vec_where = f"WHERE {scope}" if scope else ""
+        select = f"SELECT id, content, metadata FROM {self._table}"
+        fts_sql = text(
+            f"{select} WHERE {fts_where} "
+            f"ORDER BY ts_rank_cd({FTS_COLUMN}, {tsquery}) DESC, id LIMIT :n"
+        )
+        vec_sql = text(
+            f"{select} {vec_where} ORDER BY embedding <=> CAST(:q AS vector), id LIMIT :n"
+        )
+        async with self._session_factory() as session:
+            fts_rows = (await session.execute(fts_sql, params)).mappings().all()
+            vec_rows = (await session.execute(vec_sql, params)).mappings().all()
+        by_id = {str(r["id"]): r for r in [*vec_rows, *fts_rows]}
+        fused = reciprocal_rank_fusion(
+            [[str(r["id"]) for r in fts_rows], [str(r["id"]) for r in vec_rows]], k=rrf_k
+        )
+        return [(_row_to_document(by_id[str(i)]), score) for i, score in fused[:k]]
 
     async def delete(self, ids: list[str]) -> bool:
         if not ids:

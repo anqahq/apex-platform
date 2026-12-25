@@ -4,7 +4,6 @@ from uuid import UUID
 
 from fastapi import (
     APIRouter,
-    BackgroundTasks,
     Depends,
     File,
     Form,
@@ -32,9 +31,9 @@ from apex.api.v1.schemas.knowledge import (
 from apex.api.v1.schemas.tools import ToolResponse, ToolUpdate
 from apex.core.audit_actions import Action
 from apex.core.config import settings
+from apex.jobs.enqueue import enqueue_embed_documents
 from apex.models.knowledge import KnowledgeBase
 from apex.services.audit_logger import AuditLogger, get_audit_logger
-from apex.services.document_ingestion_tasks import finalize_document_embeddings_task
 from apex.services.knowledge_service import KnowledgeService
 from apex.services.uploads import extract_documents
 
@@ -81,7 +80,6 @@ async def _ingest(
     message: str,
     audit_extra: dict,
     knowledge_service: KnowledgeService,
-    background_tasks: BackgroundTasks,
     audit: AuditLogger,
     user_data: dict,
     request: Request,
@@ -92,8 +90,8 @@ async def _ingest(
         documents,
         chunk_size,
         chunk_overlap,
-        lambda kb_id, ids: background_tasks.add_task(
-            finalize_document_embeddings_task, kb_id, ids
+        lambda kb_id, ids: enqueue_embed_documents(
+            knowledge_service.doc_repo.session, kb_id, ids, kb.organization_id
         ),
     )
     if not created:
@@ -262,7 +260,6 @@ async def upload_documents(
     kb: OwnedKnowledgeBase,
     request: Request,
     upload_request: DocumentUploadRequest,
-    background_tasks: BackgroundTasks,
     knowledge_service: KnowledgeServiceDep,
     user_data: dict = Depends(get_current_principal),
     audit: AuditLogger = Depends(get_audit_logger),
@@ -280,7 +277,6 @@ async def upload_documents(
         "Queued {count} chunk(s) for embedding",
         {},
         knowledge_service,
-        background_tasks,
         audit,
         user_data,
         request,
@@ -299,7 +295,6 @@ async def upload_documents(
 async def upload_files(
     kb: OwnedKnowledgeBase,
     request: Request,
-    background_tasks: BackgroundTasks,
     knowledge_service: KnowledgeServiceDep,
     files: list[UploadFile] = File(...),
     chunk_size: int = Form(1000),
@@ -319,7 +314,6 @@ async def upload_files(
         "Queued {count} chunk(s) from " + f"{len(files)} file(s) for embedding",
         {"files": len(files)},
         knowledge_service,
-        background_tasks,
         audit,
         user_data,
         request,
