@@ -8,7 +8,6 @@ from datetime import datetime
 from typing import Any, Optional
 from uuid import UUID, uuid4
 
-from apex.interceptors import LLMMessageLoggingInterceptor
 from apex.models.connection import Connection
 from apex.repositories.audit_log_repository import AuditLogRepository
 from apex.services.guardrail_service import GuardrailService
@@ -28,10 +27,14 @@ from apex.services.model_factory import (
     is_keyless_provider,
 )
 from apex.storage.conversation_state_store import ConversationStateStore
-from conduit.agent import make_agent
-from conduit.schema.messages import ImageBlock, ImageSource, Message as ConduitMessage, TextBlock
-from conduit.schema.options import ChatOptions
-from conduit.schema.responses import ToolCall as ConduitToolCall
+from apex.runtime import (
+    AgentRuntime,
+    ChatMessage,
+    ModelSpec,
+    RunRequest,
+    user_content,
+)
+from apex.runtime.conduit_adapter import ConduitRuntime, tool_spec_from_conduit
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +58,7 @@ class ChatService:
         audit_log_repo: AuditLogRepository | None = None,
         webhook_service=None,
         quota_service=None,
+        runtime: AgentRuntime | None = None,
     ):
         """Initialize chat service.
 
@@ -80,6 +84,7 @@ class ChatService:
         self.audit_log_repo = audit_log_repo
         self.webhook_service = webhook_service
         self.quota_service = quota_service
+        self.runtime = runtime
 
     def _resolve_api_key(self, connection: Connection) -> str | None:
         """Resolve API key for a connection. Returns None for keyless providers."""
@@ -112,82 +117,40 @@ class ChatService:
 
         return api_key
 
-    def _create_model(
+    def _model_spec(
         self, connection: Connection, runtime_id: str, model_config: dict[str, Any] | None = None
-    ):
-        """Create a Conduit model instance from Connection + ModelRef runtime id."""
+    ) -> ModelSpec:
+        """Build a ModelSpec from Connection + ModelRef runtime id."""
         provider = (connection.provider or "").lower()
         conn_type = (connection.connection_type or "").lower()
         api_key = self._resolve_api_key(connection)
         config = connection.config or {}
-        return create_conduit_model(
+        return ModelSpec(
             provider=conn_type if is_keyless_provider(conn_type) else provider,
             model_id=runtime_id,
             api_key=api_key,
             base_url=connection.base_url,
             api_version=config.get("api_version"),
-            config=model_config,
+            config=model_config or {},
         )
 
-    @staticmethod
-    def _stored_messages_to_conduit(messages: list[dict[str, Any]]) -> list[ConduitMessage]:
-        """Convert stored message dicts to conduit Message list."""
-        out: list[ConduitMessage] = []
-        for m in messages:
-            role = m.get("role", "user")
-            content = m.get("content", "")
-            if isinstance(content, list):
-                content = content  # Conduit allows list (content blocks)
-            tool_calls_raw = m.get("tool_calls")
-            tool_calls = (
-                [ConduitToolCall(**tc) for tc in tool_calls_raw]
-                if isinstance(tool_calls_raw, list) and tool_calls_raw
-                else None
-            )
-            out.append(
-                ConduitMessage(
-                    role=role,
-                    content=content,
-                    name=m.get("name"),
-                    tool_call_id=m.get("tool_call_id"),
-                    tool_calls=tool_calls,
-                )
-            )
-        return out
+    def _create_model(
+        self, connection: Connection, runtime_id: str, model_config: dict[str, Any] | None = None
+    ):
+        """Create a Conduit model for guardrails/tools (still Conduit-typed until T3)."""
+        spec = self._model_spec(connection, runtime_id, model_config)
+        return create_conduit_model(
+            provider=spec.provider,
+            model_id=spec.model_id,
+            api_key=spec.api_key,
+            base_url=spec.base_url,
+            api_version=spec.api_version,
+            config=spec.config,
+        )
 
-    @staticmethod
-    def _conduit_message_to_stored(msg: ConduitMessage) -> dict[str, Any]:
-        """Convert conduit Message to stored dict (JSON-serializable)."""
-        d: dict[str, Any] = {"role": msg.role, "content": msg.content}
-        if msg.name is not None:
-            d["name"] = msg.name
-        if msg.tool_call_id is not None:
-            d["tool_call_id"] = msg.tool_call_id
-        if msg.tool_calls is not None:
-            d["tool_calls"] = [
-                tc.model_dump() if hasattr(tc, "model_dump") else tc
-                for tc in msg.tool_calls
-            ]
-        return d
-
-    @staticmethod
-    def _build_user_content(message: str, attachments: list[dict]) -> str | list:
-        if not attachments:
-            return message
-        blocks: list = [TextBlock(text=message)]
-        for att in attachments:
-            media_type = att.get("media_type", "")
-            if media_type.startswith("image/") or media_type == "application/pdf":
-                blocks.append(
-                    ImageBlock(
-                        source=ImageSource(
-                            type="base64",
-                            data=att["data"],
-                            media_type=media_type,
-                        )
-                    )
-                )
-        return blocks
+    def _runtime_for(self, model) -> AgentRuntime:
+        """Injected runtime, else a Conduit runtime sharing ``model`` with guardrails and tools."""
+        return self.runtime or ConduitRuntime(model_factory=lambda _spec: model)
 
     async def chat(
         self,
@@ -220,11 +183,11 @@ class ChatService:
         """
         # Load conversation state when continuing a conversation
         state: ConversationState | None = None
-        initial_messages: list[ConduitMessage] = []
+        initial_messages: list[ChatMessage] = []
         if conversation_id and self.conversation_state_store:
             state = await self.conversation_state_store.get(principal, conversation_id)
             if state and state.messages:
-                initial_messages = self._stored_messages_to_conduit(state.messages)
+                initial_messages = [ChatMessage.from_stored(m) for m in state.messages]
 
         # Get agent with tools
         agent = await self.agent_repo.get_with_tools(agent_id)
@@ -252,6 +215,11 @@ class ChatService:
         try:
             if not agent.model_ref or not agent.model_ref.connection:
                 raise ValueError("Agent has no model_ref/connection configured")
+            model_spec = self._model_spec(
+                connection=agent.model_ref.connection,
+                runtime_id=agent.model_ref.runtime_id,
+                model_config=agent.model_ref.config,
+            )
             model = self._create_model(
                 connection=agent.model_ref.connection,
                 runtime_id=agent.model_ref.runtime_id,
@@ -373,22 +341,9 @@ class ChatService:
                 except Exception as e:
                     logger.warning("Failed to load API tool %s: %s", tool_model.name, e)
 
-        # Create chat options
-        chat_opts = ChatOptions()
-        if agent.temperature is not None:
-            chat_opts.temperature = agent.temperature
-        if agent.max_tokens is not None:
-            chat_opts.max_tokens = agent.max_tokens
+        tool_specs = [tool_spec_from_conduit(t) for t in conduit_tools]
 
-        # Interceptor to log messages exchanged with the LLM (DEBUG for full exchange)
-        llm_logger = logging.getLogger("apex.services.chat_service.llm")
-        llm_logging_interceptor = LLMMessageLoggingInterceptor(
-            logger=llm_logger,
-            log_level=logging.DEBUG,
-            content_max_len=500,
-        )
-
-        # Create agent and invoke
+        # Run the agent through the runtime
         _invoke_start = time.monotonic()
         _invoke_error: Exception | None = None
         try:
@@ -396,20 +351,21 @@ class ChatService:
                 "Sending to LLM: %s",
                 user_message[:300] + "..." if len(user_message) > 300 else user_message,
             )
-            async with model:
-                agent_instance = make_agent(
-                    model=model,
-                    tools=conduit_tools,
-                    system_message=agent.system_message,
-                    max_iterations=agent.max_iterations,
-                    chat_opts=chat_opts,
-                    interceptors=[llm_logging_interceptor],
-                )
-                user_content = self._build_user_content(user_message, attachments or [])
-                result = await agent_instance.ainvoke(
-                    user_content,  # type: ignore[arg-type]  # multimodal content blocks
-                    initial_messages=initial_messages if initial_messages else None,
-                )
+            request = RunRequest(
+                model=model_spec,
+                messages=[
+                    *initial_messages,
+                    ChatMessage(
+                        role="user", content=user_content(user_message, attachments or [])
+                    ),
+                ],
+                tools=tool_specs,
+                system_message=agent.system_message,
+                temperature=agent.temperature,
+                max_tokens=agent.max_tokens,
+                max_iterations=agent.max_iterations,
+            )
+            result = await self._runtime_for(model).run(request)
         except Exception as e:
             _invoke_error = e
             logger.error(f"Agent invocation failed: {e}")
@@ -434,7 +390,7 @@ class ChatService:
             raise ValueError(f"Agent execution failed: {str(e)}")
 
         # Extract response content
-        response_content = result.response.extract_content()
+        response_content = result.text
         logger.info(
             "LLM response received: %s",
             response_content[:300] + "..." if len(response_content) > 300 else response_content,
@@ -476,33 +432,27 @@ class ChatService:
                 )
 
         # Convert tool calls to response format, including the result each tool returned
-        tool_calls_response = None
-        if result.tool_calls_made:
-            tool_result_map: dict[str, str] = {
-                msg.tool_call_id: (msg.content if isinstance(msg.content, str) else str(msg.content))
-                for msg in result.messages
-                if msg.role == "tool" and msg.tool_call_id
-            }
-            tool_calls_response = [
+        tool_calls_response = (
+            [
                 {
-                    "id": tool_call.id,
-                    "name": tool_call.function.name,
-                    "arguments": tool_call.function.arguments,
-                    "result": tool_result_map.get(tool_call.id),
+                    "id": tc.id,
+                    "name": tc.name,
+                    "arguments": tc.arguments,
+                    "result": tc.result,
                 }
-                for tool_call in result.tool_calls_made
+                for tc in result.tool_calls
             ]
+            or None
+        )
 
-        # Build usage response
-        usage_response = None
-        if result.response.usage:
-            usage_response = {
-                "input_tokens": result.response.usage.input_tokens,
-                "output_tokens": result.response.usage.output_tokens,
-                "total_tokens": result.response.usage.total_tokens,
-                "cache_read_tokens": result.response.usage.cache_read_tokens,
-                "cache_creation_tokens": result.response.usage.cache_creation_tokens,
-            }
+        # Build usage response (sum over all model calls of this request)
+        usage_response = {
+            "input_tokens": result.usage.input_tokens,
+            "output_tokens": result.usage.output_tokens,
+            "total_tokens": result.usage.total_tokens,
+            "cache_read_tokens": result.usage.cache_read_tokens,
+            "cache_creation_tokens": result.usage.cache_creation_tokens,
+        }
 
         # Generate message ID and timestamp
         message_id = str(uuid4())
@@ -512,12 +462,9 @@ class ChatService:
         if conversation_id and self.conversation_state_store:
             now = datetime.utcnow().isoformat() + "Z"
             # New messages from this turn: new user message + assistant/tool messages from result
-            num_prior = len(initial_messages)
-            new_from_result = result.messages[(num_prior + 2) :]  # skip system, prior, new user
+            new_from_result = result.messages[len(request.messages) :]
             new_user_dict = {"role": "user", "content": user_message}
-            new_stored = [new_user_dict] + [
-                self._conduit_message_to_stored(m) for m in new_from_result
-            ]
+            new_stored = [new_user_dict] + [m.to_stored() for m in new_from_result]
             if state is None:
                 state = ConversationState(
                     messages=[],
@@ -537,20 +484,16 @@ class ChatService:
 
         if self.chat_event_repo:
             try:
-                tool_names_used = (
-                    [tc.function.name for tc in result.tool_calls_made]
-                    if result.tool_calls_made
-                    else []
-                )
+                tool_names_used = [tc.name for tc in result.tool_calls]
                 await self.chat_event_repo.record(
                     organization_id=organization_id,
                     agent_id=agent_id,
                     conversation_id=str(conversation_id) if conversation_id else None,
                     source=source,
                     token_id=token_id,
-                    input_tokens=result.response.usage.input_tokens if result.response.usage else None,
-                    output_tokens=result.response.usage.output_tokens if result.response.usage else None,
-                    total_tokens=result.response.usage.total_tokens if result.response.usage else None,
+                    input_tokens=result.usage.input_tokens,
+                    output_tokens=result.usage.output_tokens,
+                    total_tokens=result.usage.total_tokens,
                     tool_names=tool_names_used,
                     duration_ms=int((time.monotonic() - _invoke_start) * 1000),
                     success=True,
@@ -558,9 +501,8 @@ class ChatService:
             except Exception:
                 pass
 
-        if self.quota_service and result.response.usage:
-            tokens = result.response.usage.total_tokens or 0
-            await self.quota_service.record(organization_id, tokens)
+        if self.quota_service:
+            await self.quota_service.record(organization_id, result.usage.total_tokens)
 
         if self.webhook_service:
             asyncio.create_task(self.webhook_service.fire_event(
