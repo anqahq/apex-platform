@@ -925,3 +925,9 @@ pattern) is simpler and correct. `min_judge_score` is therefore a post-fetch fil
 - *New `ExportJob` ORM model* — no state to persist; export is fire-and-forget per request.
 - *Separate `/fine-tuning/export` prefix* — `POST /evaluation/export` is the natural home since
   the data comes entirely from the evaluation pipeline; avoids a detached route namespace.
+
+## 2026-12-25 — E6-T7E: portal lockfile refresh (dev/build tools)
+- **What**: `npm audit fix` (no --force) in `portal/`; added override `@typescript-eslint/typescript-estree > minimatch ^10.2.4` (lint, type-check, build pass).
+- **Why**: clear cross-spawn, js-yaml, glob, brace-expansion, flatted, picomatch, browserslist, nanoid, source-map-js, lodash, postcss (top-level) alerts; minimatch 9.x has no patched release.
+- **Remaining**: vite 5.4.21 (latest 5.x; fixes need >=6.4.6, separate task) and its esbuild 0.21.5; next's nested postcss 8.4.31 (needs next 16); zod 3 (fix needs zod 4, breaking).
+- **Rejected**: `--force` (vite 8, next 16, zod 4 majors).
