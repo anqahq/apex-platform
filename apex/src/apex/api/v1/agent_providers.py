@@ -8,18 +8,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from apex.api.dependencies import get_current_principal
 from apex.api.v1.evaluation_providers import get_org_id
-from apex.core.config import settings
 from apex.core.database import get_db
-from apex.jobs.enqueue import webhook_delivery_enqueuer
 from apex.repositories.agent_public_token_repository import AgentPublicTokenRepository
 from apex.repositories.agent_repository import AgentRepository
 from apex.repositories.agent_version_repository import AgentVersionRepository
 from apex.repositories.model_ref_repository import ModelRefRepository
 from apex.repositories.tool_repository import AgentToolRepository, ToolRepository
-from apex.repositories.webhook_repository import WebhookDeliveryRepository, WebhookRepository
 from apex.services.agent_public_token_service import AgentPublicTokenService
 from apex.services.agent_service import AgentService
 from apex.services.webhook_service import WebhookService
+from apex.services.webhook_wiring import build_webhook_service
 
 
 def get_agent_service(db: AsyncSession = Depends(get_db)) -> AgentService:
@@ -33,12 +31,7 @@ def get_agent_service(db: AsyncSession = Depends(get_db)) -> AgentService:
 
 
 def get_webhook_service(db: AsyncSession = Depends(get_db)) -> WebhookService:
-    return WebhookService(
-        webhook_repo=WebhookRepository(db),
-        delivery_repo=WebhookDeliveryRepository(db),
-        enqueue=webhook_delivery_enqueuer(db),
-        enabled="webhooks" in settings.features,
-    )
+    return build_webhook_service(db)
 
 
 def get_public_token_service(db: AsyncSession = Depends(get_db)) -> AgentPublicTokenService:

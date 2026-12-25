@@ -89,7 +89,7 @@ async def main() -> None:
     from apex.jobs.worker import run_worker
 
     setup_logging(debug=settings.debug, log_level=settings.log_level)
-    logger.info("Job worker starting")
+    logger.info("Job worker starting (features: %s)", ", ".join(sorted(settings.features)) or "none")
     await warn_on_embedding_model_mismatch(AsyncSessionLocal, settings.embedding_model)
 
     provider = setup_telemetry_safely(None, engine, settings, instrument_db=False)

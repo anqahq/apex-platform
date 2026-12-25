@@ -29,7 +29,8 @@ class WebhookService:
         webhook_repo: WebhookRepository,
         delivery_repo: WebhookDeliveryRepository,
         enqueue: Callable[[UUID], Awaitable[None]] | None = None,
-        enabled: bool = True,
+        *,
+        enabled: bool,
     ) -> None:
         self.enabled = enabled
         self.webhook_repo = webhook_repo
@@ -60,6 +61,9 @@ class WebhookService:
 
         Called by the webhook worker for both initial deliveries and retries.
         """
+        if not self.enabled:
+            logger.info("webhooks disabled — leaving delivery %s pending", delivery_id)
+            return
         try:
             await self._deliver(delivery_id)
         except Exception:

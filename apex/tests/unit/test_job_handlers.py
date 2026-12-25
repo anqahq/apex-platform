@@ -89,7 +89,7 @@ async def test_webhook_service_uses_injected_enqueue():
     webhook_repo.list_enabled_for_event.return_value = [webhook]
     delivery_repo.create_delivery.return_value = delivery
     enqueue = AsyncMock()
-    svc = WebhookService(webhook_repo, delivery_repo, enqueue=enqueue)
+    svc = WebhookService(webhook_repo, delivery_repo, enqueue=enqueue, enabled=True)
     await svc.fire_event(uuid4(), "agent.updated", {})
     enqueue.assert_awaited_once_with(delivery.id)
     delivery_repo.get.assert_not_awaited()

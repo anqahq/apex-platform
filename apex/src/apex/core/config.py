@@ -5,8 +5,9 @@ import hmac
 from typing import Literal
 
 from pydantic import SecretStr
-from apex.core.features import DEFAULT_FEATURES, parse_features
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from apex.core.features import DEFAULT_FEATURES, parse_features
 
 _LICENSE_HMAC_KEY = b"apex-license-v1"
 
