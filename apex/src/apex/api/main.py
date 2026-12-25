@@ -78,6 +78,7 @@ async def lifespan(app: FastAPI):
     logger.info("=" * 80)
     logger.info("APEX API STARTING UP")
     logger.info("=" * 80)
+    logger.info("Enabled features: %s", ", ".join(sorted(settings.features)) or "(none)")
     
     from apex.ml.rag.openai_compatible_embeddings import EmbeddingDimensionError
 

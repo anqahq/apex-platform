@@ -21,6 +21,14 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
+## 2026-12-25 — Switch-off semantics of the feature switches (E7-T3)
+
+**What:** (1) Webhooks off: every `WebhookService` is built by `build_webhook_service` (`services/webhook_wiring.py`), which reads `settings.features`; `enabled` has no default any more. `fire_event` is a no-op (no events, rows or jobs, also from chat and quota) and `deliver` does not POST: the delivery row stays `pending`. The retry sweep now also claims `pending` rows older than 10 minutes, so they are sent once the switch is on again. (2) SSO off: orgs with `force_sso` stay blocked from password login (fail closed); the message says SSO is disabled on this server and to contact the administrator, instead of pointing at a 404 route. (3) Custom roles off: `RoleService.resolve_permissions` counts only built-in (`is_system`) roles, falling back to `membership.role` when none remain; custom assignments stay in the database and count again when the switch is on. (4) Schedules: `stamp` computes `next_run_at` from now, so after the switch was off for days a schedule runs once, not once per missed slot. (5) Agent versioning off: only the `/versions` routes are 404; snapshots are still written on update, so history has no gap. Also: `parse_features` is cached (unknown names warn once), and `PUT /orgs/{id}/retention` requires `org:manage`.
+
+**Why:** A switch that is off must not leave side effects or silently weaken security settings the org chose.
+
+**Alternative rejected:** letting `force_sso` orgs log in with a password while SSO is off (weakens an org security setting); ignoring custom-role grants only in the router (grants kept working).
+
 ## 2026-12-25 — Remove fine-tuning export, experiments, playbooks and placeholders (E7-T2/T4)
 
 **What:** Deleted `POST /evaluation/export` (route, schema, `FineTuningExportService`), the unmounted experiments and playbooks routes/schemas/services/repositories/models, `ml/fine_tuning/`, `ml/experimentation/`, the placeholders `ml/agent/agent_factory.py` and `agent_executor.py`, `storage/model_storage.py`, their tests, the portal `training` and `experiments` pages, `ExportPanel`, the three API clients and the dead `API_ENDPOINTS` keys, and the `playbooks:*`/`fine_tuning:*`/`experiments:*` permission strings. README, PROJECT_STATE, architecture, api, CLAUDE.md and portal structure doc now describe the cut scope; switched features are marked optional with their `APEX_FEATURES` name. `PHASE_3_8_IMPL.md` moved to `planning/archive/`. No Alembic migration: no migration creates these tables and the models were never imported into `models/__init__.py`.

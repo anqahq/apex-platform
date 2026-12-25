@@ -50,7 +50,12 @@ def org_summaries(memberships: list[MembershipRow]) -> list[dict]:
     return [{"id": str(o.id), "name": o.name, "role": m.role} for m, o in memberships]
 
 
-def sso_required_message(slug: str) -> str:
+def sso_required_message(slug: str, *, sso_enabled: bool = True) -> str:
+    if not sso_enabled:
+        return (
+            "Single sign-on is required for this organisation but is disabled on this server. "
+            "Contact your administrator."
+        )
     return f"This organization requires SSO. Use /api/v1/auth/saml/{slug}/login"
 
 
@@ -166,7 +171,9 @@ class AuthService:
 
         first = await self.memberships.first_active(user.id)
         if first and await self.sso_configs.get_forced(first[1].id):
-            raise ForbiddenError(sso_required_message(first[1].slug))
+            raise ForbiddenError(
+                sso_required_message(first[1].slug, sso_enabled="sso" in settings.features)
+            )
 
         memberships = await self.memberships.list_active(user.id)
         if not memberships:

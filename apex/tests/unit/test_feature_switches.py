@@ -26,6 +26,7 @@ def test_parse_trims_and_lowercases():
 
 
 def test_parse_unknown_is_warned_and_ignored(caplog):
+    parse_features.cache_clear()
     with caplog.at_level(logging.WARNING):
         assert parse_features("webhooks,bogus") == {"webhooks"}
     assert "bogus" in caplog.text
