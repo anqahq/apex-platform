@@ -1,0 +1,56 @@
+"""Dependencies for the agents routes."""
+
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import Depends
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from apex.api.dependencies import get_current_principal
+from apex.api.v1.evaluation_providers import get_org_id
+from apex.core.database import get_db
+from apex.jobs.enqueue import webhook_delivery_enqueuer
+from apex.repositories.agent_public_token_repository import AgentPublicTokenRepository
+from apex.repositories.agent_repository import AgentRepository
+from apex.repositories.agent_version_repository import AgentVersionRepository
+from apex.repositories.model_ref_repository import ModelRefRepository
+from apex.repositories.tool_repository import AgentToolRepository, ToolRepository
+from apex.repositories.webhook_repository import WebhookDeliveryRepository, WebhookRepository
+from apex.services.agent_public_token_service import AgentPublicTokenService
+from apex.services.agent_service import AgentService
+from apex.services.webhook_service import WebhookService
+
+
+def get_agent_service(db: AsyncSession = Depends(get_db)) -> AgentService:
+    return AgentService(
+        agent_repo=AgentRepository(db),
+        tool_repo=ToolRepository(db),
+        agent_tool_repo=AgentToolRepository(db),
+        model_ref_repo=ModelRefRepository(db),
+        version_repo=AgentVersionRepository(db),
+    )
+
+
+def get_webhook_service(db: AsyncSession = Depends(get_db)) -> WebhookService:
+    return WebhookService(
+        webhook_repo=WebhookRepository(db),
+        delivery_repo=WebhookDeliveryRepository(db),
+        enqueue=webhook_delivery_enqueuer(db),
+    )
+
+
+def get_public_token_service(db: AsyncSession = Depends(get_db)) -> AgentPublicTokenService:
+    return AgentPublicTokenService(AgentRepository(db), AgentPublicTokenRepository(db))
+
+
+def get_user_id(principal: dict = Depends(get_current_principal)) -> UUID | None:
+    sub = principal.get("sub")
+    return UUID(sub) if sub else None
+
+
+AgentServiceDep = Annotated[AgentService, Depends(get_agent_service)]
+WebhookServiceDep = Annotated[WebhookService, Depends(get_webhook_service)]
+PublicTokenServiceDep = Annotated[AgentPublicTokenService, Depends(get_public_token_service)]
+Principal = Annotated[dict, Depends(get_current_principal)]
+OrgId = Annotated[UUID, Depends(get_org_id)]
+UserId = Annotated[UUID | None, Depends(get_user_id)]

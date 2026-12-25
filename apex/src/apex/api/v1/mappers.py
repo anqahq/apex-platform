@@ -3,6 +3,12 @@
 from datetime import datetime
 from uuid import UUID
 
+from apex.api.v1.schemas.agents import (
+    AgentResponse,
+    AgentVersionResponse,
+    PublicTokenResponse,
+    ToolInfo,
+)
 from apex.api.v1.schemas.auth import (
     OrganizationInfo,
     SsoConfigResponse,
@@ -239,4 +245,84 @@ def sso_config_response(cfg: SsoConfig) -> SsoConfigResponse:
         attribute_mapping=cfg.attribute_mapping,
         enabled=cfg.enabled,
         force_sso=cfg.force_sso,
+    )
+
+
+def _model_ref_info(agent) -> dict | None:
+    model_ref = getattr(agent, "model_ref", None)
+    connection = getattr(model_ref, "connection", None)
+    if model_ref is None or connection is None:
+        return None
+    return {
+        "id": model_ref.id,
+        "name": model_ref.name,
+        "runtime_id": model_ref.runtime_id,
+        "connection": {
+            "id": connection.id,
+            "name": connection.name,
+            "provider": connection.provider,
+            "connection_type": connection.connection_type,
+        },
+    }
+
+
+def agent_response(agent) -> AgentResponse:
+    return AgentResponse(
+        id=agent.id,
+        name=agent.name,
+        description=agent.description,
+        model_ref_id=agent.model_ref_id,
+        model_ref=_model_ref_info(agent),  # type: ignore[arg-type]
+        system_message=agent.system_message,
+        max_iterations=agent.max_iterations,
+        temperature=agent.temperature,
+        max_tokens=agent.max_tokens,
+        config=agent.config,
+        is_default=agent.is_default,
+        organization_id=agent.organization_id,
+        tools=[
+            ToolInfo(
+                id=at.tool.id,
+                name=at.tool.name,
+                description=at.tool.description,
+                tool_type=at.tool.tool_type,
+            )
+            for at in agent.agent_tools
+        ],
+        knowledge_base_ids=[
+            at.tool.knowledge_base_id
+            for at in agent.agent_tools
+            if at.tool.knowledge_base_id is not None
+        ],
+        self_querying_enabled=agent.self_querying_enabled,
+        accepted_mime_types=agent.accepted_mime_types,
+        created_at=_iso(agent.created_at),
+        updated_at=_iso(agent.updated_at),
+    )
+
+
+def agent_version_response(v) -> AgentVersionResponse:
+    return AgentVersionResponse(
+        id=v.id,
+        agent_id=v.agent_id,
+        version_number=v.version_number,
+        created_by_user_id=v.created_by_user_id,
+        config=v.config,
+        note=v.note,
+        created_at=_iso(v.created_at),
+    )
+
+
+def public_token_response(token) -> PublicTokenResponse:
+    return PublicTokenResponse(
+        id=token.id,
+        agent_id=token.agent_id,
+        name=token.name,
+        token_prefix=token.token_prefix,
+        allowed_origins=token.allowed_origins or [],
+        rate_limit_per_min=token.rate_limit_per_min,
+        enabled=token.enabled,
+        last_used_at=_iso(token.last_used_at) if token.last_used_at else None,
+        revoked_at=_iso(token.revoked_at) if token.revoked_at else None,
+        created_at=_iso(token.created_at),
     )
