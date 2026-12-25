@@ -40,7 +40,7 @@ def _make_svc(webhook, delivery):
     delivery_repo = AsyncMock()
     webhook_repo.get.return_value = webhook
     delivery_repo.get.return_value = delivery
-    svc = WebhookService(webhook_repo=webhook_repo, delivery_repo=delivery_repo, redis=None)
+    svc = WebhookService(webhook_repo=webhook_repo, delivery_repo=delivery_repo)
     return svc, webhook_repo, delivery_repo
 
 
@@ -120,7 +120,7 @@ async def test_deliver_third_failure_disables_webhook():
     # Second call to get (inside _handle_failure fresh check) returns updated count
     webhook_repo.get.side_effect = [webhook, fresh_webhook]
 
-    svc = WebhookService(webhook_repo=webhook_repo, delivery_repo=delivery_repo, redis=None)
+    svc = WebhookService(webhook_repo=webhook_repo, delivery_repo=delivery_repo)
 
     mock_resp = MagicMock()
     mock_resp.is_success = False
@@ -152,7 +152,7 @@ async def test_fire_event_no_subscribers_creates_no_deliveries():
     delivery_repo = AsyncMock()
     webhook_repo.list_enabled_for_event.return_value = []
 
-    svc = WebhookService(webhook_repo=webhook_repo, delivery_repo=delivery_repo, redis=None)
+    svc = WebhookService(webhook_repo=webhook_repo, delivery_repo=delivery_repo)
     await svc.fire_event(uuid4(), "agent.updated", {"agent_id": str(uuid4())})
 
     delivery_repo.create_delivery.assert_not_awaited()
@@ -185,7 +185,7 @@ async def test_fire_event_with_subscriber_creates_delivery():
         mock_client.post.return_value = mock_resp
         mock_client_cls.return_value = mock_client
 
-        svc = WebhookService(webhook_repo=webhook_repo, delivery_repo=delivery_repo, redis=None)
+        svc = WebhookService(webhook_repo=webhook_repo, delivery_repo=delivery_repo)
         await svc.fire_event(webhook.organization_id, "agent.updated", {"agent_id": str(uuid4())})
 
     delivery_repo.create_delivery.assert_awaited_once()

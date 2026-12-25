@@ -23,6 +23,7 @@ from apex.repositories.model_ref_repository import ModelRefRepository
 from apex.repositories.tool_repository import AgentToolRepository, ToolRepository
 from apex.repositories.webhook_repository import WebhookDeliveryRepository, WebhookRepository
 from apex.services.agent_service import AgentService
+from apex.jobs.enqueue import webhook_delivery_enqueuer
 from apex.services.webhook_service import WebhookService
 
 logger = logging.getLogger(__name__)
@@ -44,11 +45,10 @@ def get_agent_service(db: AsyncSession = Depends(get_db)) -> AgentService:
 
 
 def get_webhook_service(request: Request, db: AsyncSession = Depends(get_db)) -> WebhookService | None:
-    redis = getattr(request.app.state, "redis", None)
     return WebhookService(
         webhook_repo=WebhookRepository(db),
         delivery_repo=WebhookDeliveryRepository(db),
-        redis=redis,
+        enqueue=webhook_delivery_enqueuer(db),
     )
 
 

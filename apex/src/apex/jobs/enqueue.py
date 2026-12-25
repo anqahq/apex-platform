@@ -1,0 +1,35 @@
+"""Enqueue helpers bound to a session: the job row joins the caller's transaction."""
+
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable
+from uuid import UUID
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from apex.repositories.job_repository import JobRepository
+
+EVALUATION_RUN = "evaluation_run"
+WEBHOOK_DELIVERY = "webhook_delivery"
+WEBHOOK_RETRY_SWEEP = "webhook_retry_sweep"
+
+# Crash recovery only: failed runs are marked failed by the handler, not retried.
+EVALUATION_MAX_ATTEMPTS = 3
+
+
+async def enqueue_evaluation_run(
+    session: AsyncSession, run_id: UUID, organization_id: UUID | None = None
+) -> None:
+    await JobRepository(session).enqueue(
+        EVALUATION_RUN,
+        {"run_id": str(run_id)},
+        organization_id=organization_id,
+        max_attempts=EVALUATION_MAX_ATTEMPTS,
+    )
+
+
+def webhook_delivery_enqueuer(session: AsyncSession) -> Callable[[UUID], Awaitable[None]]:
+    async def enqueue(delivery_id: UUID) -> None:
+        await JobRepository(session).enqueue(WEBHOOK_DELIVERY, {"delivery_id": str(delivery_id)})
+
+    return enqueue

@@ -21,6 +21,14 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
+## 2026-12-25 · Evaluation runs and webhook deliveries move to the job table (E5-T3)
+
+**What:** Job types `evaluation_run` (`{run_id}`, `max_attempts=3`, crash recovery only), `webhook_delivery` (`{delivery_id}`) and periodic `webhook_retry_sweep` (30 s, below the 60 s first backoff) with handlers in `apex/jobs/handlers.py`. Routes enqueue via `JobRepository.enqueue` in the run's own transaction (the suite route no longer commits first and enqueues after) and the "Redis unavailable" 503 is gone for run creation. `WebhookService` takes an injected `enqueue` (inline delivery stays when `None`); the delivery row and its job share the request transaction. A re-claimed evaluation job (attempt > 1) resets a `running` run to `pending` before `process_evaluation_job` (which still marks failures `failed`, so the job succeeds and failed runs are not retried). Deleted `queue.py` and `webhook_worker.py` (and its compose service); `apex.worker` now runs the job worker plus the daily retention check. E2 evaluation contract test asserts the queued `jobs` row and runs it through the registry.
+
+**Why:** At-most-once Redis lists lost jobs on crash and on commit-then-enqueue races; the table gives atomic enqueue and lease-based recovery.
+
+**Alternatives rejected:** retrying failed evaluation runs through the job (would re-bill judge calls); keeping a Redis enqueue path for webhooks (two queues).
+
 ## 2026-12-25 · Single job worker with a handler registry (E5-T2)
 
 **What:** New `apex/jobs/` package: `JobContext` (session factory, settings, attempt, `runtime_factory`, `extend_lease()`), `build_handlers(**handlers)` returning a plain `dict[str, Handler]` from injected dependencies, a `PERIODIC_JOBS` table of `(job_type, interval)` enqueued idempotently by the worker (pure `due_periodic_types`, plus a `periodic:<type>` dedupe key against concurrent workers), and the loop in `jobs/worker.py` (release expired leases → enqueue periodic → claim → run → `complete`/`fail`). Shutdown uses an `asyncio.Event` set from `loop.add_signal_handler`; no `load_dotenv`. A heartbeat file `/tmp/apex-worker-heartbeat` is touched every loop; compose healthcheck (T3B) should check its age, e.g. `test $(( $(date +%s) - $(stat -c %Y /tmp/apex-worker-heartbeat) )) -lt 60`. `JobRepository` gained `extend_lease` and `last_created_at`.
