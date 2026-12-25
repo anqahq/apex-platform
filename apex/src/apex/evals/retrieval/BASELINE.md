@@ -31,3 +31,12 @@ cd apex && poetry run python -m apex.evals.retrieval --store pgvector --search-m
 
 Also compare the `english` text-search config against `simple` for product codes and names
 (`FTS_CONFIG` in `storage/pgvector_store.py` and the migration `a7c1e4f2b9d3`).
+
+## bge-small vs MiniLM (T3)
+
+TBD: not measured. The worker could not run both models (no model download/TEI), so no numbers are invented; the operator runs the harness against the `embeddings` service and fills this in.
+
+| model | recall@1 | recall@5 | mrr |
+|---|---|---|---|
+| all-MiniLM-L6-v2 | 0.902 (above) | 0.9608 (above) | 0.9293 (above) |
+| BAAI/bge-small-en-v1.5 | TBD | TBD | TBD |
