@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional, Sequence
 from uuid import UUID
 
-from sqlalchemy import select, text
+from sqlalchemy import select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -139,3 +139,21 @@ class JobRepository(BaseRepository[Job]):
         for job in jobs:
             await self.fail(job, "lease expired", now)
         return len(jobs)
+
+    async def extend_lease(
+        self, job_id: UUID, worker_id: str, lease_seconds: int, now: Optional[datetime] = None
+    ) -> bool:
+        """Push ``locked_until`` forward while the job is still running for ``worker_id``."""
+        result = await self.session.execute(
+            update(Job)
+            .where(Job.id == job_id, Job.status == job_policy.RUNNING, Job.locked_by == worker_id)
+            .values(locked_until=(now or _utcnow()) + timedelta(seconds=lease_seconds))
+        )
+        await self.session.flush()
+        return bool(result.rowcount)  # type: ignore[attr-defined]
+
+    async def last_created_at(self, type: str) -> Optional[datetime]:
+        result = await self.session.execute(
+            select(Job.created_at).where(Job.type == type).order_by(Job.created_at.desc()).limit(1)
+        )
+        return result.scalar_one_or_none()

@@ -21,6 +21,14 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
+## 2026-12-25 · Single job worker with a handler registry (E5-T2)
+
+**What:** New `apex/jobs/` package: `JobContext` (session factory, settings, attempt, `runtime_factory`, `extend_lease()`), `build_handlers(**handlers)` returning a plain `dict[str, Handler]` from injected dependencies, a `PERIODIC_JOBS` table of `(job_type, interval)` enqueued idempotently by the worker (pure `due_periodic_types`, plus a `periodic:<type>` dedupe key against concurrent workers), and the loop in `jobs/worker.py` (release expired leases → enqueue periodic → claim → run → `complete`/`fail`). Shutdown uses an `asyncio.Event` set from `loop.add_signal_handler`; no `load_dotenv`. A heartbeat file `/tmp/apex-worker-heartbeat` is touched every loop; compose healthcheck (T3B) should check its age, e.g. `test $(( $(date +%s) - $(stat -c %Y /tmp/apex-worker-heartbeat) )) -lt 60`. `JobRepository` gained `extend_lease` and `last_created_at`.
+
+**Why:** One process for all job types, failures retried/dead-lettered through the DB, no module-level shutdown flag or `.env` overriding container env.
+
+**Alternatives rejected:** module-global handler registry (hidden state, hard to test); an HTTP health endpoint (extra port for a non-HTTP process); relying only on the dedupe key for periodic jobs (it only covers active jobs, so a fast job would re-enqueue every loop).
+
 ## 2026-12-25 · Postgres job table and `JobRepository` (E5-T1)
 
 **What:** New `jobs` table (migration `a5e1b0c7d001`, index on `(status, run_after)`, partial unique index on `(type, dedupe_key)` for queued/running jobs) and `JobRepository` (`enqueue`, `claim` with `FOR UPDATE SKIP LOCKED`, `complete`, `fail`, `release_expired_leases`). Retry/dead decision, exponential backoff (30 s doubling, cap 1 h) and lease-expiry predicate are pure functions in `services/job_policy.py`. `enqueue` only flushes in the caller's session, so the job commits with the work's data; `enqueue(dedupe_key=...)` uses `ON CONFLICT DO NOTHING` and returns the existing active job. An expired lease counts as a failed attempt (so crash loops end `dead`).
