@@ -14,12 +14,14 @@ import signal
 from collections.abc import Callable
 from uuid import UUID
 
+from opentelemetry.trace import Tracer
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from apex.core.config import settings
 from apex.core.error_safety import redact_secrets, safe_error_message
-from apex.core.database import AsyncSessionLocal, close_db
+from apex.core.database import AsyncSessionLocal, close_db, engine
+from apex.core.telemetry import setup_telemetry_safely, shutdown_provider
 from apex.repositories.evaluation_repository import (
     EvaluationRunRepository,
     EvaluationScoreRepository,
@@ -27,6 +29,7 @@ from apex.repositories.evaluation_repository import (
 )
 from apex.runtime.contract import AgentRuntime
 from apex.runtime.factory import build_runtime
+from apex.runtime.tracing import tracer_from
 from apex.services.evaluation_service import EvaluationService
 from apex.storage.conversation_state_store import build_conversation_state_store
 from apex.services.embedding_model_check import warn_on_embedding_model_mismatch
@@ -75,6 +78,11 @@ async def process_evaluation_job(
                 await session.rollback()
 
 
+def traced_runtime_factory(tracer: Tracer) -> Callable[[], AgentRuntime]:
+    """Runtime factory whose runtimes emit their spans through ``tracer``."""
+    return lambda: build_runtime(tracer=tracer)
+
+
 async def main() -> None:
     """Run the job worker (all job types, periodic ones included) incl. schedules and retention."""
     from apex.jobs.handlers import build_default_handlers
@@ -84,6 +92,8 @@ async def main() -> None:
     logger.info("Job worker starting")
     await warn_on_embedding_model_mismatch(AsyncSessionLocal, settings.embedding_model)
 
+    provider = setup_telemetry_safely(None, engine, settings, instrument_db=False)
+    tracer = tracer_from(provider)
     redis = Redis.from_url(settings.redis_url, encoding="utf-8", decode_responses=True)
     shutdown = asyncio.Event()
     loop = asyncio.get_running_loop()
@@ -92,14 +102,15 @@ async def main() -> None:
 
     try:
         await run_worker(
-            handlers=build_default_handlers(redis),
+            handlers=build_default_handlers(redis, tracer),
             session_factory=AsyncSessionLocal,
             settings=settings,
-            runtime_factory=build_runtime,
+            runtime_factory=traced_runtime_factory(tracer),
             shutdown=shutdown,
         )
     finally:
         shutdown.set()
+        await shutdown_provider(provider)
         await redis.aclose()
         await close_db()
         logger.info("Job worker stopped")

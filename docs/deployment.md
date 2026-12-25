@@ -66,7 +66,60 @@ install; without it the provider fails with a message naming the extra.
 
 See `.env.example` for the full list with comments.
 
+## Tracing (OpenTelemetry, optional)
+
+Tracing is **off by default**: with no endpoint set nothing is installed and nothing is exported. Traces are sent only to the OTLP/HTTP endpoint you set.
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | unset (off) | OTLP/HTTP collector base URL, e.g. `http://otel-collector:4318` (`/v1/traces` is appended) |
+| `OTEL_SERVICE_NAME` | `apex-api` (compose sets `apex-worker` for the worker) | `service.name` resource attribute |
+| `OTEL_SAMPLE_RATIO` | `1.0` | Fraction of new traces sampled (0.0–1.0); an incoming `traceparent` sampling flag is ignored, so callers cannot force tracing |
+
+Spans cover incoming requests, database queries and outgoing httpx calls; the worker traces its jobs (runtime spans, outgoing httpx calls) but not its database polling. The generic OTLP export is scrubbed before it leaves the process: SQL is reduced to the operation and first table (`SELECT users`, no literals or parameters), exception events keep only `exception.type` (no message, no stack trace, no span status text), and URL attributes lose userinfo, query string and fragment. Request/response bodies and headers are not recorded; `/health*` and `/ready` are not traced. Both compose files pass the `OTEL_*` and `LANGFUSE_*` variables from `.env` to `apex` and `apex-worker`. Exporters time out after 10 s and shutdown waits at most 5 s. If tracing setup fails (for example a malformed endpoint) Apex logs the error type and runs untraced.
+
 ---
+
+## Observability (optional)
+
+Apex sends **nothing** to Langfuse (or anywhere else) unless `LANGFUSE_HOST`, `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` are all set. Only the LLM spans (`apex.chat`, `apex.run`, `gen_ai.chat`, `apex.tool`) are exported there, never DB/HTTP spans, prompts or completions. Basic auth over plain `http://` is refused unless the host is `localhost`/`127.0.0.1`/`::1` or `host.docker.internal` (an ERROR is logged and the Langfuse export stays disabled); use `https://`. If the host is not local (`localhost`/`127.0.0.1`), Apex logs one WARNING at startup that traces leave the host. It works independently of `OTEL_EXPORTER_OTLP_ENDPOINT`.
+
+`docker-compose.observability.yml` is an extra file, never part of the default stack. It runs Langfuse v3 (web, worker) with its own Postgres, ClickHouse, Redis and MinIO (images pinned; it does not touch Apex's Postgres/Redis). Ports bind to `127.0.0.1` only; web UI on `http://localhost:3100`. It refuses to start unless every secret is set.
+
+1. Generate the secrets (put them in `.env` next to `docker-compose.yml`; see `.env.example`):
+
+   ```bash
+   for v in POSTGRES_PASSWORD CLICKHOUSE_PASSWORD REDIS_PASSWORD MINIO_PASSWORD SALT; do echo "LANGFUSE_$v=$(openssl rand -hex 16)"; done >> .env
+   echo "LANGFUSE_ENCRYPTION_KEY=$(openssl rand -hex 32)" >> .env
+   echo "LANGFUSE_NEXTAUTH_SECRET=$(openssl rand -base64 32)" >> .env
+   ```
+
+2. Start Langfuse only (add `-f` files to your usual command; this does not restart Apex):
+
+   ```bash
+   docker compose -f docker-compose.yml -f docker-compose.observability.yml up -d \
+     langfuse-web langfuse-worker
+   ```
+
+3. Open `http://localhost:3100`, sign up, create an organization and a project, then *Settings → API Keys → Create new API key*. Afterwards close sign-up: `echo "LANGFUSE_AUTH_DISABLE_SIGNUP=true" >> .env` and re-run the `up -d langfuse-web langfuse-worker` command (Langfuse `AUTH_DISABLE_SIGNUP`).
+4. Set the keys in `.env` and recreate Apex:
+
+   ```bash
+   echo "LANGFUSE_HOST=http://host.docker.internal:3100" >> .env   # or the URL Apex can reach
+   echo "LANGFUSE_PUBLIC_KEY=pk-lf-..." >> .env
+   echo "LANGFUSE_SECRET_KEY=sk-lf-..." >> .env
+   docker compose up -d apex
+   ```
+
+   Apex runs in the default compose network, so `localhost` inside its container is not Langfuse; use a host address it can reach (on Linux add `extra_hosts: host.docker.internal:host-gateway` or use the host IP). `host.docker.internal` counts as a non-local host for the startup warning.
+
+Langfuse's own product telemetry is disabled in the compose file (`TELEMETRY_ENABLED=false`). To expose the UI beyond localhost, put it behind your reverse proxy with TLS.
+
+---
+
+## Health checks
+
+`/health/live` answers 200 as long as the process runs (use it to decide a restart); `/health/ready` also checks the dependencies and answers 503 while one is not usable: `db`, `migrations` (database revision equals the migration heads; both use one connection, cached for 2 s), `redis` (`n/a` when no client is configured) and `startup`. `embedding` is reported in the body but never fails readiness (`n/a` while the model has not loaded; it is retried lazily), so the worker, which waits for a healthy API, can start (use it to decide whether to send traffic). Docker uses `/health/ready` for the API: the `HEALTHCHECK` in `apex/Dockerfile` and the `apex` service in both compose files. The `apex-worker` service has no HTTP port; its compose healthcheck checks the worker heartbeat (`apex.jobs.worker.heartbeat_age`), which overrides the image-level API probe. The older `/health` endpoint still works (the CI docker workflow uses it).
 
 ## Production checklist
 
@@ -122,6 +175,50 @@ cd apex && poetry run alembic revision --autogenerate -m "description"
 ```
 
 ---
+
+## Backup and restore
+
+`scripts/backup.sh` writes `backups/apex-<UTC timestamp>.dump` (`pg_dump --format=custom`;
+a directory the script creates gets mode 700, files mode 600; `backups/` is git-ignored) and keeps the newest
+`BACKUP_KEEP` files (default 7). `scripts/restore.sh --yes <file>` verifies the dump with
+`pg_restore --list`, creates the `vector` extension if missing and restores with
+`pg_restore --clean --if-exists --no-owner --single-transaction --exit-on-error` (all or nothing; stop the API and worker first). Nothing is uploaded off-host.
+
+Both scripts use the bundled stack (`docker compose exec -T postgres ...`, user
+`${POSTGRES_USER:-postgres}`, db `${POSTGRES_DB:-apex_db}`) unless `BACKUP_DATABASE_URL`
+is set (libpq URL such as `postgresql://user@host:5432/apex_db`, no `+asyncpg`). Then local
+`pg_dump`/`pg_restore`/`psql` are used; give the password through `PGPASSWORD` or
+`~/.pgpass` (the scripts reject URLs with a password so it never lands on a command line).
+
+### Restore drill
+
+```bash
+scripts/backup.sh
+docker compose stop apex apex-worker
+docker compose exec -T postgres psql -U "${POSTGRES_USER:-postgres}" -d postgres \
+  -c "DROP DATABASE ${POSTGRES_DB:-apex_db} WITH (FORCE)" \
+  -c "CREATE DATABASE ${POSTGRES_DB:-apex_db}"
+scripts/restore.sh --yes backups/apex-<timestamp>.dump
+docker compose start apex apex-worker
+curl -f http://localhost:8000/health/ready
+# then log in through the portal / POST /api/v1/auth/login with an existing user
+```
+
+For an external database, drop/recreate the database with your own `psql` and run the same
+two scripts with `BACKUP_DATABASE_URL` exported.
+
+### What is (not) backed up
+
+- Redis is not backed up. It holds only counters and short-lived tokens; losing it logs
+  users out and resets rate limits.
+- Uploaded files: uploads are validated and parsed to text in memory
+  (`services/uploads.py`, `routes/knowledge.py`, limited by `settings.max_upload_size_mb`)
+  and the extracted content is stored in Postgres; `storage/file_storage.py` is an
+  empty stub. No uploaded files live outside the database, so the dump covers them. Re-check
+  this if you add file storage.
+- Dumps contain credentials and tokens stored in the database (connection API keys, user
+  password hashes, tokens). Protect them (file permissions, disk access) and encrypt them
+  before moving them anywhere; that is the operator's responsibility.
 
 ### Upgrade notes
 

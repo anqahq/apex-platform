@@ -4,6 +4,7 @@ import hashlib
 import hmac
 from typing import Literal
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _LICENSE_HMAC_KEY = b"apex-license-v1"
@@ -59,6 +60,16 @@ class Settings(BaseSettings):
     debug: bool = False
     # Log level: DEBUG, INFO, WARNING, ERROR (set LOG_LEVEL=DEBUG in Docker to see all logs)
     log_level: str = "INFO"
+
+    # OpenTelemetry tracing: off unless an OTLP/HTTP endpoint is set (OTEL_EXPORTER_OTLP_ENDPOINT)
+    otel_exporter_otlp_endpoint: str | None = None
+    otel_service_name: str = "apex-api"
+    otel_sample_ratio: float = 1.0
+
+    # Optional Langfuse export of the LLM spans (OTLP/HTTP); nothing is sent unless all three are set
+    langfuse_host: str | None = None
+    langfuse_public_key: str | None = None
+    langfuse_secret_key: SecretStr | None = None
     
     # Runtime environment; test doubles (mock LLM provider, fake embeddings) require "test"
     environment: str = "development"

@@ -21,6 +21,48 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
+## 2026-12-25 · E8 review fixes: tracing wiring, OTLP privacy, readiness, atomic restore (E8-T5)
+**Commit:** pending
+**What:** Compose passes `OTEL_*`/`LANGFUSE_*` (+ `host.docker.internal` host-gateway) to `apex` and `apex-worker` in both files; the worker builds runtimes with its tracer. The generic OTLP export goes through `ScrubbingSpanProcessor` (SQL reduced to operation+table, exception events keep only the type, span status text dropped, URL userinfo/query/fragment stripped). Sampler is a plain `TraceIdRatioBased` (remote `traceparent` flags ignored). `setup_telemetry_safely` never raises; provider shutdown runs in a thread with a 5 s bound; OTLP exporters get a 10 s timeout. `/health/ready`: `embedding` is informational (`n/a`), db+migrations share one connection and a 2 s cache. The worker does **not** instrument SQLAlchemy at all (not even inside job spans): its 2 s poll would otherwise export a SQL root trace per poll; job-level spans come from the runtime/httpx. `LANGFUSE_SECRET_KEY` is a `SecretStr`; Basic auth over `http://` is refused except for local hosts and `host.docker.internal`. Langfuse Redis password via env; `AUTH_DISABLE_SIGNUP` documented. `restore.sh` runs `pg_restore --single-transaction --exit-on-error`; `backup.sh` verifies the temp dump with `pg_restore --list` before the atomic `mv`, only chmods a directory it created and rejects `?password=`. A real-Postgres drill test covers backup -> drop -> restore.
+**Why:** the documented tracing steps did nothing, OTLP spans could carry SQL parameters, credentials and tokens, a missing embedding model blocked the worker start, and a failed restore left a half-restored database.
+**Alternatives rejected:** scrubbing via a custom exporter wrapper (processor is the documented extension point and also covers the Langfuse copy); `ParentBased(..., remote_parent_*=ALWAYS_OFF)` (would drop traces of legitimately sampled internal callers; ratio per trace id is simpler); instrumenting SQLAlchemy in the worker only inside job spans (extra code for little value).
+
+## 2026-12-25 · Log correlation and Docker health checks (E8-T1B, E8-T3B)
+**Commit:** pending
+**What:** `TraceContextFilter` adds hex `trace_id`/`span_id` to log records (only with a valid current span); `JsonFormatter` whitelists them. `request_id_middleware` uses the server span's trace id as request id when tracing is on and no sane `X-Request-ID` came in (E6 rule unchanged: a sane incoming id is honoured; tracing off keeps the UUID). The worker now sets up tracing (opt-in as for the API) and passes its tracer to the schedule tick's `ChatService`. API healthchecks (Dockerfile, both compose files) probe `/health/ready`; worker keeps E5's heartbeat check, which overrides the image HEALTHCHECK.
+**Why:** one id across log line, error body and trace; unhealthy workers came from the image-level API probe.
+**Alternatives rejected:** trace id always overriding an incoming `X-Request-ID` (breaks E6 client-supplied ids; the trace id is still in `trace_id`); `/health/live` for Docker (would report healthy with a dead DB).
+
+## 2026-12-25 · Optional self-hosted Langfuse via OTLP (E8-T2B)
+**Commit:** pending
+**What:** `docker-compose.observability.yml` (extra `-f` file; Langfuse v3 web+worker, own Postgres/ClickHouse/Redis/MinIO, pinned tags, every secret `:?`-required, only web and MinIO bound to 127.0.0.1, vendor telemetry off). Settings `LANGFUSE_HOST/PUBLIC_KEY/SECRET_KEY` (unset); `langfuse_exporter_config` maps them to `{host}/api/public/otel` + Basic auth; `build_tracer_provider` adds a second processor behind `LLMSpanFilter` (only `apex.chat|run|tool`, `gen_ai.chat`). One WARNING if the host is not local. Docs in `deployment.md`.
+**Why:** token/latency/tool view in a free self-hosted UI without a Langfuse SDK; nothing is sent unless all three values are set, and DB/HTTP spans (SQL text) never go to Langfuse.
+**Alternatives rejected:** Langfuse SDK callback (extra dependency, second tracing path); reusing Apex's Postgres/Redis (coupling, and Langfuse needs its own ClickHouse/Redis settings anyway); Langfuse's upstream compose file as-is (default secrets, ports on all interfaces).
+
+## 2026-12-25 · LLM tracing spans in the runtime (E8-T2)
+**Commit:** pending
+**What:** `apex.chat` (ChatService; org/agent/conversation ids, request usage = response usage), `apex.run` (RunResult usage, iterations), `gen_ai.chat` per model call in `_Caller` (model, provider, tokens, latency, attempts, error type), `apex.tool` per tool call (name, success). Pure attribute builders in `runtime/tracing.py`; attribute names from OTel GenAI plus Langfuse (`langfuse.session.id`, `langfuse.trace.tags`, `langfuse.observation.type`, ...). The tracer is injected into `build_runtime`/`LangGraphRuntime`/`ChatService` (default no-op); the chat route takes it from `app.state.tracer_provider`.
+**Why:** latency/token/tool visibility with no Langfuse SDK and no global state; nothing is emitted unless E8-T1 tracing is on. No prompts, completions, tool args/results or URLs go into spans; errors record the exception type only (messages can echo user text).
+**Alternatives rejected:** langchain callback/OpenInference auto-instrumentation (captures content by default, extra dependency); global `trace.get_tracer` at module level (hidden state).
+
+## 2026-12-25 · OpenTelemetry tracing for API, DB and httpx, off by default (E8-T1)
+**Commit:** pending
+**What:** `apex/core/telemetry.py` (`build_tracer_provider`, `setup_telemetry`, `shutdown_telemetry`), settings `OTEL_EXPORTER_OTLP_ENDPOINT` / `OTEL_SERVICE_NAME` / `OTEL_SAMPLE_RATIO`, FastAPI + SQLAlchemy + httpx instrumentation; `/health*` and `/ready` excluded; SQL statements but no bound parameters, bodies or headers.
+**Why:** latency visibility per request across DB and outgoing HTTP with a self-hosted collector. With no endpoint nothing is installed, so no data leaves the host unless opted in. The provider is passed to each instrumentor instead of set globally, so tests and the app never share hidden state. Installed at import time in `main.py` because Starlette forbids adding middleware inside lifespan.
+**Alternatives rejected:** `opentelemetry-instrument` auto-instrumentation wrapper (enables everything, global, harder to guarantee off-by-default); SQLCommenter (would leak trace context into SQL text).
+
+## 2026-12-25 · Real health and readiness endpoints (E8-T3)
+**Commit:** pending
+**What:** `apex/api/health.py`: `GET /health/live` (no dependencies) and `GET /health/ready` (db, redis, embedding, migrations, startup checks run concurrently, 2 s each; 200 `ok` / 503 `unavailable`, values `ok|error|n/a`, no exception text in the body, errors logged by type). Migration heads are read once in the lifespan from `apex/migrations` and compared with `alembic_version`. `/health` and `/ready` unchanged.
+**Why:** `/ready` was only a startup flag; orchestrators need to know whether DB, migrations and the embedding model are actually usable.
+**Alternatives rejected:** making `/ready` an alias (its `ready`/`starting` bodies differ from the new shape); computing heads per request (disk reads on every probe).
+
+## 2026-12-25 · Backup/restore scripts and restore drill (E8-T4)
+**Commit:** pending
+**What:** `scripts/backup.sh` / `scripts/restore.sh` (pg_dump custom format, retention, `--yes` guard, `pg_restore --list` check), bundled-stack or `BACKUP_DATABASE_URL` mode, documented drill in `docs/deployment.md`, fake-binary unit tests.
+**Why:** no backup tooling existed; one Postgres dump now covers all durable state (Redis only holds counters/short-lived tokens). URLs with embedded passwords are rejected so secrets never appear on a command line.
+**Alternatives rejected:** off-host upload/encryption built into the script (data leaves the host, key management is the operator's); `pg_dumpall` (needs superuser, restores more than Apex).
+
 ## 2026-12-25 · Dependency audit findings cleared (pip-audit + osv-scanner)
 
 **What:** `poetry.lock`: `httpx2`/`httpcore2` 2.18.2, `filelock` 4.7.0, `setuptools` 84.2.1, `fsspec` 2026.9.0 (via `poetry update`, no pin needed). `local-embeddings` extra: `torch` 2.16.0 (cpu index on linux/win), `sentence-transformers >=5.6.0`, and `transformers >=5.10.0,<6` as an optional dep in the extra, so it resolves to a stable release (5.27.1) instead of 5.0.0rc3. Portal: `postcss ^8.5.23` with an `overrides` entry (`$postcss`) that also replaces the 8.4.31 copy bundled by next; `minimatch` override `^11.0.8`; `vite` 5 -> 6.4.6 (also brings esbuild 0.25).

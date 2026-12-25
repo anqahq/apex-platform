@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from opentelemetry.trace import Tracer
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from apex.repositories.agent_repository import AgentRepository
@@ -31,6 +32,7 @@ def build_chat_service(
     conversation_state_store: Any = None,
     guardrail_service: GuardrailService | None = None,
     redis: Any = None,
+    tracer: Tracer | None = None,
 ) -> ChatService:
     rag_tool_service = RAGToolService(
         tool_repository=ToolRepository(db),
@@ -63,4 +65,5 @@ def build_chat_service(
         webhook_service=webhook_service,
         quota_service=quota_service,
         runtime=runtime,
+        tracer=tracer,
     )

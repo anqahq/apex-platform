@@ -4,6 +4,8 @@ import json
 import logging
 import sys
 
+from opentelemetry import trace
+
 
 class RequestIdFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
@@ -11,6 +13,17 @@ class RequestIdFilter(logging.Filter):
             from apex.api.middleware import request_id_var
 
             record.request_id = request_id_var.get()
+        return True
+
+
+class TraceContextFilter(logging.Filter):
+    """Adds hex ``trace_id``/``span_id`` of the current span; nothing when there is none."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        ctx = trace.get_current_span().get_span_context()
+        if ctx.is_valid:
+            record.trace_id = trace.format_trace_id(ctx.trace_id)
+            record.span_id = trace.format_span_id(ctx.span_id)
         return True
 
 
@@ -23,7 +36,7 @@ class JsonFormatter(logging.Formatter):
             "msg": record.getMessage(),
         }
         for key in ("method", "path", "client", "agent_id", "org_id",
-                    "error_type", "error_message", "request_id"):
+                    "error_type", "error_message", "request_id", "trace_id", "span_id"):
             if hasattr(record, key):
                 d[key] = getattr(record, key)
         if record.exc_info:
@@ -66,6 +79,7 @@ def setup_logging(
         formatter = JsonFormatter()
     handler.setFormatter(formatter)
     handler.addFilter(RequestIdFilter())
+    handler.addFilter(TraceContextFilter())
 
     root_logger.setLevel(level)
     root_logger.addHandler(handler)

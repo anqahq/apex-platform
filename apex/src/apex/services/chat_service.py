@@ -7,6 +7,8 @@ from datetime import datetime
 from typing import Any, Optional
 from uuid import UUID, uuid4
 
+from opentelemetry.trace import Span, Tracer
+
 from apex.models.connection import Connection
 from apex.repositories.audit_log_repository import AuditLogRepository
 from apex.services.guardrail_service import GuardrailService
@@ -35,6 +37,14 @@ from apex.runtime import (
     user_content,
 )
 from apex.runtime.factory import build_runtime
+from apex.runtime.tracing import (
+    CHAT_SPAN,
+    chat_attributes,
+    noop_tracer,
+    record_error,
+    set_attributes,
+    usage_attributes,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -59,6 +69,7 @@ class ChatService:
         webhook_service=None,
         quota_service=None,
         runtime: AgentRuntime | None = None,
+        tracer: Tracer | None = None,
     ):
         """Initialize chat service.
 
@@ -84,7 +95,8 @@ class ChatService:
         self.audit_log_repo = audit_log_repo
         self.webhook_service = webhook_service
         self.quota_service = quota_service
-        self.runtime: AgentRuntime = runtime or build_runtime()
+        self.tracer: Tracer = tracer or noop_tracer()
+        self.runtime: AgentRuntime = runtime or build_runtime(tracer=self.tracer)
 
     def _model_spec(
         self, connection: Connection, runtime_id: str, model_config: dict[str, Any] | None = None
@@ -121,21 +133,31 @@ class ChatService:
         token_id: Optional[UUID] = None,
     ):
         """Chat with an agent; see ``_chat``. Owns the scoped model client for the request."""
-        async with AsyncExitStack() as stack:
-            return await self._chat(
-                stack,
-                agent_id,
-                user_message,
-                organization_id,
-                principal,
-                conversation_id=conversation_id,
-                attachments=attachments,
-                source=source,
-                token_id=token_id,
-            )
+        with self.tracer.start_as_current_span(
+            CHAT_SPAN, record_exception=False, set_status_on_exception=False
+        ) as span:
+            async with AsyncExitStack() as stack:
+                set_attributes(span, chat_attributes(organization_id, agent_id, conversation_id))
+                try:
+                    return await self._chat(
+                        span,
+                        stack,
+                        agent_id,
+                        user_message,
+                        organization_id,
+                        principal,
+                        conversation_id=conversation_id,
+                        attachments=attachments,
+                        source=source,
+                        token_id=token_id,
+                    )
+                except BaseException as e:
+                    record_error(span, e)
+                    raise
 
     async def _chat(
         self,
+        span: Span,
         stack: AsyncExitStack,
         agent_id: UUID,
         user_message: str,
@@ -426,6 +448,7 @@ class ChatService:
         # Usage = sum over all model calls of this request: the agent loop plus nested
         # calls (RAG generation, guardrails, PII scans) made through the request's client
         usage = Usage.aggregate([result.usage, client.usage()])
+        set_attributes(span, usage_attributes(usage))
         usage_response = {
             "input_tokens": usage.input_tokens,
             "output_tokens": usage.output_tokens,

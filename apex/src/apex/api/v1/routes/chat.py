@@ -19,7 +19,7 @@ from apex.api.v1.schemas.chat import (
 )
 from apex.core.database import get_db
 from apex.runtime import AgentRuntime
-from apex.runtime.factory import get_agent_runtime
+from apex.runtime.factory import get_agent_runtime, get_tracer
 from apex.services.chat_service import ChatService
 from apex.services.chat_wiring import build_chat_service
 from apex.services.guardrail_service import GuardrailService
@@ -62,6 +62,7 @@ def get_chat_service(
         conversation_state_store=conversation_state_store,
         guardrail_service=guardrail_service,
         redis=getattr(request.app.state, "redis", None),
+        tracer=get_tracer(request),
     )
 
 
