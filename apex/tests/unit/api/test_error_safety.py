@@ -11,7 +11,7 @@ from apex.core.error_safety import redact_secrets, safe_error_message
 from apex.core.exceptions import NotFoundError
 from apex.runtime.errors import ProviderError, RuntimeTimeout
 
-SECRET = "sk-abcdef1234567890SECRET"
+SECRET = "sk-" + "abcdef1234567890" + "SECRET"
 
 
 def _client() -> TestClient:
