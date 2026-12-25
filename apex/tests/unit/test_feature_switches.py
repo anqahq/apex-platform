@@ -5,6 +5,10 @@ from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 
 from apex.api.dependencies import require_feature
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+from apex.api.providers import get_auth_service
 from apex.api.v1.routes.meta import router as meta_router
 from apex.core.config import Settings, settings
 from apex.core.features import DEFAULT_FEATURES, KNOWN_FEATURES, parse_features
@@ -46,6 +50,9 @@ def _app() -> FastAPI:
         return {"ok": True}
 
     app.include_router(meta_router, prefix="/api/v1")
+    app.dependency_overrides[get_auth_service] = lambda: SimpleNamespace(
+        signup_open=AsyncMock(return_value=True)
+    )
     return app
 
 
@@ -67,7 +74,7 @@ def test_meta_features_sorted_and_public(monkeypatch):
     monkeypatch.setattr(settings, "apex_features", "webhooks,retention,bogus")
     resp = TestClient(_app()).get("/api/v1/meta/features")
     assert resp.status_code == 200
-    assert resp.json() == {"features": ["retention", "webhooks"]}
+    assert resp.json() == {"features": ["retention", "webhooks"], "signup_open": True}
 
 
 @pytest.mark.parametrize(

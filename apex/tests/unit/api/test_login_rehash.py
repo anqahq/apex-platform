@@ -39,6 +39,7 @@ async def _login(user, password):
         role_service=role_service,
         refresh_tokens=tokens,
         throttle=throttle,
+        allow_signup=True,
     )
     return await service.login("a@b.c", password), session, throttle
 

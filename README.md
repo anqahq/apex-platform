@@ -32,7 +32,7 @@ Provider API keys (OpenAI, Anthropic, Groq, OpenRouter, Azure OpenAI) can be pas
 
 The `.env.example` values for `SECRET_KEY` and `POSTGRES_PASSWORD` are placeholders; change them before any real use. The first start downloads the embedding model (`BAAI/bge-small-en-v1.5`, up to ~2 min) into the `embeddings` service; uploads made before it is ready are embedded once it is up.
 
-Open **http://localhost:3000** → register → create a connection and model ref → create an agent → chat.
+Open **http://localhost:3000** → register (the first account becomes the owner; sign-up is then closed by default in Docker, so invite others from the portal, or set `APEX_ALLOW_SIGNUP=true` for a public service) → create a connection and model ref → create an agent → chat.
 
 Full deployment guide: [docs/deployment.md](docs/deployment.md)
 

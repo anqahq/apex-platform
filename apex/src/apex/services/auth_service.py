@@ -14,6 +14,7 @@ from apex.core.exceptions import (
     ProcessingError,
     ValidationError,
 )
+from apex.core.signup import SIGNUP_CLOSED_MESSAGE
 from apex.core.security import (
     create_access_token,
     get_password_hash,
@@ -75,7 +76,9 @@ class AuthService:
         role_service: RoleService,
         refresh_tokens: RefreshTokenStore,
         throttle: LoginThrottle,
+        allow_signup: bool,
     ):
+        self.allow_signup = allow_signup
         self.session = session
         self.users = users
         self.memberships = memberships
@@ -115,9 +118,20 @@ class AuthService:
         refresh = await self.refresh_tokens.issue(str(user.id), str(organization.id), member.role)
         return await self._open_session(user, organization, member, orgs, refresh)
 
+    async def signup_open(self) -> bool:
+        return self.allow_signup or not await self.users.any_exists()
+
+    async def _require_signup_open(self) -> None:
+        if self.allow_signup:
+            return
+        await self.users.lock_signup()
+        if await self.users.any_exists():
+            raise ForbiddenError(SIGNUP_CLOSED_MESSAGE)
+
     async def register(
         self, email: str, name: str | None, password: str, organization_name: str | None
     ) -> AuthSession:
+        await self._require_signup_open()
         if await self.users.get_by_email(email):
             raise ValidationError("Email already registered")
 

@@ -3,6 +3,7 @@
 import { useState } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
+import { useFeatures } from "@/lib/hooks/useFeatures"
 import { useAuth } from "@/lib/hooks/useAuth"
 import { useAuthStore } from "@/lib/store/authStore"
 import { postAuthPathForRole } from "@/lib/auth/roles"
@@ -13,6 +14,7 @@ import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle }
 export default function LoginPage() {
   const router = useRouter()
   const { login } = useAuth()
+  const { signupOpen } = useFeatures()
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
   const [error, setError] = useState("")
@@ -82,12 +84,14 @@ export default function LoginPage() {
               {isLoading ? "Logging in..." : "Login"}
             </Button>
             <div className="flex flex-col gap-2 text-center text-sm text-muted-foreground">
-              <p>
-                Don&apos;t have an account?{" "}
-                <Link href="/register" className="text-primary hover:underline">
-                  Register
-                </Link>
-              </p>
+              {signupOpen && (
+                <p>
+                  Don&apos;t have an account?{" "}
+                  <Link href="/register" className="text-primary hover:underline">
+                    Create account
+                  </Link>
+                </p>
+              )}
               <p>
                 Invited by your team?{" "}
                 <Link href="/accept-invite" className="text-primary hover:underline">

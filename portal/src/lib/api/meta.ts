@@ -10,6 +10,7 @@ export type FeatureName =
 
 export interface FeaturesResponse {
   features: string[]
+  signup_open: boolean
 }
 
 export const metaApi = {

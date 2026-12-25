@@ -93,10 +93,16 @@ def test_every_feature_dependency_route_is_in_the_list():
 
 
 def test_meta_features_is_unauthenticated(monkeypatch, client):
+    from apex.api.main import app
+    from apex.api.providers import get_auth_service
+
     monkeypatch.setattr(settings, "apex_features", "webhooks")
+    monkeypatch.setitem(
+        app.dependency_overrides, get_auth_service, lambda: SimpleNamespace(signup_open=AsyncMock(return_value=False))
+    )
     resp = client.get("/api/v1/meta/features")
     assert resp.status_code == 200
-    assert resp.json() == {"features": ["webhooks"]}
+    assert resp.json() == {"features": ["webhooks"], "signup_open": False}
 
 
 @pytest.mark.asyncio
@@ -185,6 +191,7 @@ async def _forced_login(monkeypatch, features):
         session=MagicMock(commit=AsyncMock()), users=users, memberships=memberships,
         sso_configs=sso, role_repo=MagicMock(), role_service=MagicMock(),
         refresh_tokens=MagicMock(), throttle=throttle,
+        allow_signup=True,
     )
     with pytest.raises(ForbiddenError) as exc:
         await service.login("a@b.c", password)

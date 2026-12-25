@@ -4,7 +4,7 @@ import hashlib
 import hmac
 from typing import Literal
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from apex.core.features import DEFAULT_FEATURES, parse_features
@@ -82,6 +82,9 @@ class Settings(BaseSettings):
     
     # Runtime environment; test doubles (mock LLM provider, fake embeddings) require "test"
     environment: str = "development"
+
+    # Open self-registration (APEX_ALLOW_SIGNUP); unset = on in development/test, off elsewhere
+    allow_signup: bool | None = Field(default=None, validation_alias="APEX_ALLOW_SIGNUP")
 
     # Agent runtime implementation (AGENT_RUNTIME)
     agent_runtime: Literal["langgraph"] = "langgraph"

@@ -132,6 +132,7 @@ services:
       # Conversation state: "postgres" (default) or "memory" (single-process dev/tests only)
       CONVERSATION_STATE_BACKEND: ${CONVERSATION_STATE_BACKEND:-postgres}
       APEX_FEATURES: ${APEX_FEATURES-retention}
+      APEX_ALLOW_SIGNUP: ${APEX_ALLOW_SIGNUP:-false}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
       CONVERSATION_STATE_TTL_SECONDS: ${CONVERSATION_STATE_TTL_SECONDS:-86400}
     ports:
@@ -179,6 +180,7 @@ services:
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
       CONVERSATION_STATE_TTL_SECONDS: ${CONVERSATION_STATE_TTL_SECONDS:-86400}
       APEX_FEATURES: ${APEX_FEATURES-retention}
+      APEX_ALLOW_SIGNUP: ${APEX_ALLOW_SIGNUP:-false}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       DEBUG: ${DEBUG:-false}
       # Provider key policy (see docs/deployment.md): keys pasted in the portal need the encryption key
