@@ -17,6 +17,7 @@ from uuid import UUID
 from apex.core.config import settings
 from apex.core.database import AsyncSessionLocal, close_db
 from apex.ml.rag.embeddings import create_embedding_service_from_settings
+from apex.repositories.embedding_meta_repository import EmbeddingMetaRepository
 from apex.repositories.knowledge_repository import KnowledgeBaseRepository
 from apex.services.reembed_service import iter_knowledge_base_ids, reembed_knowledge_base
 from apex.storage.vector_store import create_vector_store
@@ -45,6 +46,9 @@ async def run(kb_id: UUID | None, all_kbs: bool) -> int:
             result = await reembed_knowledge_base(session, target, vector_store, embedding_service)
             print(f"kb={target} chunks={result['chunks']} ready={result['ready']}")
             failed += result["chunks"] - result["ready"]
+        if all_kbs and not failed:
+            await EmbeddingMetaRepository(session).set_model(settings.embedding_model)
+            await session.commit()
     await close_db()
     return 1 if failed else 0
 

@@ -10,6 +10,7 @@ from apex.core.exceptions import NotFoundError
 from apex.ml.rag.embeddings import EmbeddingServiceLike
 from apex.rag import Document as VectorDocument
 from apex.rag import split_document
+from apex.repositories.embedding_meta_repository import EmbeddingMetaRepository
 from apex.repositories.knowledge_repository import (
     DocumentRepository,
     KnowledgeBaseRepository,
@@ -48,6 +49,8 @@ class KnowledgeService:
         vector_store: ApexVectorStore,
         embedding_service: EmbeddingServiceLike,
         tool_repo: ToolRepository,
+        embedding_meta_repo: Optional[EmbeddingMetaRepository] = None,
+        embedding_model_id: str = "",
     ):
         """Initialize knowledge service.
 
@@ -63,6 +66,8 @@ class KnowledgeService:
         self.vector_store = vector_store
         self.embedding_service = embedding_service
         self.tool_repo = tool_repo
+        self.embedding_meta_repo = embedding_meta_repo
+        self.embedding_model_id = embedding_model_id
 
     def _generate_slug(self, name: str) -> str:
         """Generate URL-friendly slug from name.
@@ -432,6 +437,9 @@ class KnowledgeService:
                     status=DOCUMENT_STATUS_READY,
                     status_message=None,
                 )
+
+            if self.embedding_meta_repo and self.embedding_model_id:
+                await self.embedding_meta_repo.record_model_if_absent(self.embedding_model_id)
 
             logger.info(
                 "Finalized %s embeddings for KB %s",

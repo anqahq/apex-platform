@@ -11,6 +11,7 @@ from uuid import UUID
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from apex.core.config import settings
 from apex.jobs.context import Handler, JobContext
 from apex.jobs.enqueue import (
     CONVERSATION_STATE_CLEANUP,
@@ -26,6 +27,7 @@ from apex import retention_worker
 from apex.jobs.registry import build_handlers
 from apex.repositories.schedule_repository import ScheduleRepository
 from apex.services.schedule_service import ScheduledRun, ScheduleService
+from apex.repositories.embedding_meta_repository import EmbeddingMetaRepository
 from apex.repositories.job_repository import JobRepository
 from apex.repositories.knowledge_repository import DocumentRepository, KnowledgeBaseRepository
 from apex.repositories.tool_repository import ToolRepository
@@ -96,6 +98,8 @@ def default_knowledge_service_builder(get_deps: WorkerDeps | None = None) -> Kno
             tool_repo=ToolRepository(session),
             vector_store=deps["vector_store"],
             embedding_service=deps["embedding"],
+            embedding_meta_repo=EmbeddingMetaRepository(session),
+            embedding_model_id=settings.embedding_model,
         )
 
     return build

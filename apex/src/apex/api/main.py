@@ -80,7 +80,6 @@ async def lifespan(app: FastAPI):
             create_embedding_service_from_settings,
             probe_embedding_dimension,
         )
-        from apex.ml.rag.openai_compatible_embeddings import EmbeddingDimensionError
         from apex.storage.vector_store import create_vector_store
         
         # Preload embedding service
@@ -118,7 +117,10 @@ async def lifespan(app: FastAPI):
 
     # Conversation state store (postgres or memory, per CONVERSATION_STATE_BACKEND)
     from apex.core.database import AsyncSessionLocal
+    from apex.services.embedding_model_check import warn_on_embedding_model_mismatch
     from apex.storage.conversation_state_store import build_conversation_state_store
+
+    await warn_on_embedding_model_mismatch(AsyncSessionLocal, settings.embedding_model)
 
     app.state.conversation_state_store = build_conversation_state_store(
         settings.conversation_state_backend,

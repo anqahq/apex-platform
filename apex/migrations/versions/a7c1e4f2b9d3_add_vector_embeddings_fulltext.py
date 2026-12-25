@@ -4,9 +4,10 @@ Revision ID: a7c1e4f2b9d3
 Revises: c3d8e5f1a002
 Create Date: 2026-12-26 00:00:00.000000
 
-WARNING: adding a STORED generated column rewrites the whole table under an
-ACCESS EXCLUSIVE lock, and the GIN build then scans it again. Fine for small
-installs; on large ones schedule a maintenance window.
+WARNING: adding a STORED generated column rewrites the whole vector_embeddings
+table under an ACCESS EXCLUSIVE lock (all reads and writes, i.e. search and
+embedding, block until it finishes), and the GIN build then scans it again.
+Fine for small installs; on large tables plan downtime (stop the API and worker).
 
 The text-search config ('english') must match apex.storage.pgvector_store.FTS_CONFIG.
 """
