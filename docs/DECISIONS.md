@@ -21,6 +21,14 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
+## 2026-12-27 · AgentRuntime contract (E3-T1)
+
+**What:** New `apex/runtime/` package: `ChatMessage` (multimodal blocks, tool calls, `tool_call_id`, stored-dict round-trip), `ToolSpec`, `ModelSpec`, `RunRequest`/`RunResult` (tool-call records, iterations, `Usage` summed over all calls via `Usage.aggregate`), `AgentRuntime` protocol (`run`, `complete`, scoped `client(spec)` async context manager) and `RuntimeTimeout`/`MaxIterationsExceeded`/`ProviderError(retryable)`. The `mock` provider (test env, scripted replies) is documented as part of `ModelSpec` behaviour.
+
+**Why:** One Apex-owned interface lets Conduit and LangGraph adapters pass the same contract tests. The scoped `client` owns open/close, so the `# type: ignore[attr-defined]` on `async with <model>` become unnecessary once callers adopt it.
+
+**Alternatives rejected:** re-exporting Conduit types (keeps the dependency); making `Usage` fields all optional (quota code would need None checks everywhere; only cache fields are optional).
+
 ## 2026-12-26 · Knowledge contract test seeds a second KB to prove isolation (E2-T9)
 
 **What:** `test_contract_knowledge_journey.py` now also creates KB B in a second org holding a chunk with the same exact phrase as KB A's target. It asserts that searches in KB A never return B's chunk (before and after deleting a KB A document), and that after deleting KB A, a search in KB B (API and store, filtered) still returns B's chunk. The journey runs inside try/finally that deletes both KBs (and thus their vectors) even if an assertion fails midway.
