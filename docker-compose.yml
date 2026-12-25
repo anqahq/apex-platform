@@ -63,8 +63,8 @@ services:
       # Embedding model configuration
       EMBEDDING_MODEL: ${EMBEDDING_MODEL:-all-MiniLM-L6-v2}
       EMBEDDING_BATCH_SIZE: ${EMBEDDING_BATCH_SIZE:-32}
-      # Conversation state: "redis" (default in Docker) or "memory" (single-process dev only)
-      CONVERSATION_STATE_BACKEND: ${CONVERSATION_STATE_BACKEND:-redis}
+      # Conversation state: "postgres" (default) or "memory" (single-process dev/tests only)
+      CONVERSATION_STATE_BACKEND: ${CONVERSATION_STATE_BACKEND:-postgres}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
       CONVERSATION_STATE_TTL_SECONDS: ${CONVERSATION_STATE_TTL_SECONDS:-86400}
     ports:

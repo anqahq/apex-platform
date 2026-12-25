@@ -9,7 +9,6 @@ import os
 import uuid
 from datetime import datetime, timedelta, timezone
 
-import fakeredis.aioredis as fakeredis
 import pytest
 from httpx import AsyncClient
 
@@ -134,7 +133,6 @@ async def test_worker_deletes_old_chat_events_keeps_new():
     from apex.retention_worker import run_once
     from apex.repositories.retention_repository import RetentionPolicyRepository
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
 
     async with AsyncSessionLocal() as session:
         org = Organization(name=f"ret-worker-{uuid.uuid4()}", slug=f"rw-{uuid.uuid4()}")
@@ -172,7 +170,7 @@ async def test_worker_deletes_old_chat_events_keeps_new():
         await session.commit()
 
     async with AsyncSessionLocal() as session:
-        await run_once(session, redis)
+        await run_once(session)
 
     async with AsyncSessionLocal() as session:
         from sqlalchemy import select
@@ -193,7 +191,6 @@ async def test_worker_idempotent_second_run():
     from apex.retention_worker import run_once
     from apex.repositories.retention_repository import RetentionPolicyRepository
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
     now = datetime.now(timezone.utc)
 
     async with AsyncSessionLocal() as session:
@@ -218,10 +215,10 @@ async def test_worker_idempotent_second_run():
         await session.commit()
 
     async with AsyncSessionLocal() as session:
-        result1 = await run_once(session, redis)
+        result1 = await run_once(session)
 
     async with AsyncSessionLocal() as session:
-        result2 = await run_once(session, redis)
+        result2 = await run_once(session)
 
     assert result1[org.id]["chat_events"] >= 1
     assert result2[org.id]["chat_events"] == 0
@@ -237,7 +234,6 @@ async def test_worker_org_isolation():
     from apex.repositories.retention_repository import RetentionPolicyRepository
     from sqlalchemy import select
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
     now = datetime.now(timezone.utc)
 
     async with AsyncSessionLocal() as session:
@@ -266,7 +262,7 @@ async def test_worker_org_isolation():
         event_b_id = event_b.id
 
     async with AsyncSessionLocal() as session:
-        await run_once(session, redis)
+        await run_once(session)
 
     async with AsyncSessionLocal() as session:
         still_there = (

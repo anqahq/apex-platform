@@ -15,7 +15,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from apex.jobs.context import HandlerRegistry, JobContext
-from apex.jobs.enqueue import RETENTION_PURGE, SCHEDULE_TICK, WEBHOOK_RETRY_SWEEP
+from apex.jobs.enqueue import CONVERSATION_STATE_CLEANUP, RETENTION_PURGE, SCHEDULE_TICK, WEBHOOK_RETRY_SWEEP
 from apex.jobs.registry import PeriodicJob, utc_day_key, due_periodic_types, validate_periodic
 from apex.repositories.job_repository import JobRepository
 from apex.runtime.contract import AgentRuntime
@@ -31,6 +31,7 @@ POLL_INTERVAL = 2.0
 PERIODIC_JOBS: tuple[PeriodicJob, ...] = (
     PeriodicJob(WEBHOOK_RETRY_SWEEP, timedelta(seconds=30)),
     PeriodicJob(SCHEDULE_TICK, timedelta(seconds=30)),
+    PeriodicJob(CONVERSATION_STATE_CLEANUP, timedelta(hours=1)),
     PeriodicJob(RETENTION_PURGE, timedelta(days=1), dedupe_key=utc_day_key(RETENTION_PURGE)),
 )
 

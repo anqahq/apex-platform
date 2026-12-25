@@ -14,6 +14,7 @@ WEBHOOK_DELIVERY = "webhook_delivery"
 WEBHOOK_RETRY_SWEEP = "webhook_retry_sweep"
 SCHEDULE_TICK = "schedule_tick"
 RETENTION_PURGE = "retention_purge"
+CONVERSATION_STATE_CLEANUP = "conversation_state_cleanup"
 
 # Crash recovery only: failed runs are marked failed by the handler, not retried.
 EVALUATION_MAX_ATTEMPTS = 3

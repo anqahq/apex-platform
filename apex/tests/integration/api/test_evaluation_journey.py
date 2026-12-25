@@ -22,13 +22,12 @@ JUDGE_REPLY = json.dumps({"scores": JUDGE_SCORES, "comment": "ok"})
 
 @pytest_asyncio.fixture
 async def redis(monkeypatch):
-    """In-memory Redis on the app (conversation state + run enqueue); no server needed."""
+    """In-memory Redis and conversation state store on the app; no server needed."""
     from apex.api.main import app
-    from apex.core.config import settings
-    from apex.storage.conversation_state_store import ConversationStateStore
+    from apex.storage.conversation_state_store import MemoryConversationStateStore
 
     client = fakeredis.FakeRedis(decode_responses=True)
-    store = ConversationStateStore(client, ttl_seconds=settings.conversation_state_ttl_seconds)
+    store = MemoryConversationStateStore()
     monkeypatch.setattr(app.state, "redis", client, raising=False)
     monkeypatch.setattr(app.state, "conversation_state_store", store, raising=False)
     yield client

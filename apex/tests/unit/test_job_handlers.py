@@ -61,7 +61,6 @@ async def test_first_attempt_run_is_not_reset():
 @pytest.mark.asyncio
 async def test_evaluation_handler_resets_then_processes():
     run_id = uuid4()
-    redis = object()
     calls = []
     ctx = _ctx(MagicMock(), attempt=2)
     process = AsyncMock(side_effect=lambda *a, **k: calls.append("process"))
@@ -69,11 +68,11 @@ async def test_evaluation_handler_resets_then_processes():
     with patch.object(handlers, "reset_reclaimed_run", reset), patch(
         "apex.worker.process_evaluation_job", process
     ):
-        await handlers.make_evaluation_handler(redis)({"run_id": str(run_id)}, ctx)
+        await handlers.make_evaluation_handler()({"run_id": str(run_id)}, ctx)
     assert calls == ["reset", "process"]
     reset.assert_awaited_once_with(ctx.session_factory, run_id, 2)
     process.assert_awaited_once_with(
-        run_id, redis, ctx.session_factory, runtime_factory=ctx.runtime_factory
+        run_id, ctx.session_factory, runtime_factory=ctx.runtime_factory
     )
 
 
@@ -111,7 +110,8 @@ def test_default_registry_and_periodic_sweep_interval():
 
     registry = handlers.build_default_handlers(object())
     assert set(registry) == {
-        "evaluation_run", "webhook_delivery", "webhook_retry_sweep", "schedule_tick", "retention_purge"
+        "evaluation_run", "webhook_delivery", "webhook_retry_sweep", "schedule_tick", "retention_purge",
+        "conversation_state_cleanup",
     }
     validate_periodic(PERIODIC_JOBS, registry)
     sweep = next(p for p in PERIODIC_JOBS if p.job_type == "webhook_retry_sweep")

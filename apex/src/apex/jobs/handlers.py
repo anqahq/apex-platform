@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from apex.jobs.context import Handler, JobContext
 from apex.jobs.enqueue import (
+    CONVERSATION_STATE_CLEANUP,
     RETENTION_PURGE,
     SCHEDULE_TICK,
     WEBHOOK_RETRY_SWEEP,
@@ -26,6 +27,7 @@ from apex.repositories.evaluation_repository import EvaluationRunRepository
 from apex.repositories.webhook_repository import WebhookDeliveryRepository, WebhookRepository
 from apex.services.chat_wiring import build_chat_service
 from apex.services.webhook_service import WebhookService
+from apex.storage.conversation_state_store import PostgresConversationStateStore
 
 logger = logging.getLogger(__name__)
 
@@ -51,8 +53,8 @@ async def reset_reclaimed_run(
         return True
 
 
-def make_evaluation_handler(redis: Redis) -> Handler:
-    """``evaluation_run`` handler; ``redis`` only feeds the conversation state store (until E5-T4)."""
+def make_evaluation_handler() -> Handler:
+    """``evaluation_run`` handler."""
 
     async def handle(payload: dict, ctx: JobContext) -> None:
         from apex.worker import process_evaluation_job
@@ -61,7 +63,7 @@ def make_evaluation_handler(redis: Redis) -> Handler:
         if await reset_reclaimed_run(ctx.session_factory, run_id, ctx.attempt):
             logger.warning("Evaluation run %s was running after a crash; re-running", run_id)
         await process_evaluation_job(
-            run_id, redis, ctx.session_factory, runtime_factory=ctx.runtime_factory
+            run_id, ctx.session_factory, runtime_factory=ctx.runtime_factory
         )
 
     return handle
@@ -117,14 +119,22 @@ def make_schedule_tick_handler(build_chat: ChatServiceBuilder) -> Handler:
     return handle
 
 
-def make_retention_handler(redis: Redis) -> Handler:
-    """``redis`` only feeds conversation-state purging (until E5-T4)."""
-
+def make_retention_handler() -> Handler:
     async def handle(payload: dict, ctx: JobContext) -> None:
         async with ctx.session_factory() as session:
-            await retention_worker.run_once(session, redis)
+            await retention_worker.run_once(session)
 
     return handle
+
+
+async def conversation_state_cleanup_handler(payload: dict, ctx: JobContext) -> None:
+    """Physically delete conversation state past its TTL (reads already treat it as missing)."""
+    store = PostgresConversationStateStore(
+        ctx.session_factory, ctx.settings.conversation_state_ttl_seconds
+    )
+    deleted = await store.delete_expired()
+    if deleted:
+        logger.info("Deleted %d expired conversation state row(s)", deleted)
 
 
 def default_chat_service_builder(redis: Redis) -> ChatServiceBuilder:
@@ -151,11 +161,12 @@ def default_chat_service_builder(redis: Redis) -> ChatServiceBuilder:
 
 def build_default_handlers(redis: Redis) -> dict[str, Handler]:
     return build_handlers(
-        evaluation_run=make_evaluation_handler(redis),
+        evaluation_run=make_evaluation_handler(),
         webhook_delivery=webhook_delivery_handler,
         **{
             WEBHOOK_RETRY_SWEEP: webhook_retry_sweep_handler,
             SCHEDULE_TICK: make_schedule_tick_handler(default_chat_service_builder(redis)),
-            RETENTION_PURGE: make_retention_handler(redis),
+            RETENTION_PURGE: make_retention_handler(),
+            CONVERSATION_STATE_CLEANUP: conversation_state_cleanup_handler,
         },
     )
