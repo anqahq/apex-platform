@@ -21,6 +21,14 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
+## 2026-12-25 — Dependabot re-enabled: monthly grouped updates, majors as tasks
+
+**What:** `.github/dependabot.yml` turns version updates back on after the E6-T7 upgrade chains: monthly, one minor/patch group per ecosystem (pip, npm, actions, docker), low PR limits, 7-day cooldown on new releases, majors ignored (done as their own tasks), grouped security updates for pip and npm.
+
+**Why:** the E6-T7 triage (345 alerts) is worked off; without updates the alerts come back. Monthly groups keep CI runs low (every PR runs the full CI).
+
+**Alternative rejected:** weekly schedule with limit 5 (the triage report's proposal) — up to several CI runs a week per ecosystem.
+
 ## 2026-12-25 — E6-T5B: thin agents routes
 **What:** `routes/agents.py` (631 → ~300 lines) imports no repositories and has no SQL. Dependency builders moved to `api/v1/agent_providers.py` (`AgentServiceDep`, `WebhookServiceDep`, `PublicTokenServiceDep`, `OrgId`, `UserId`, `Principal`); ORM→response functions `agent_response`, `agent_version_response`, `public_token_response` in `api/v1/mappers.py`; default-agent lookup and set-default (`AgentRepository.get_default/set_default`, `AgentService.get_default_agent/set_default_agent/list_agents_with_tools`) and new `AgentPublicTokenService` replace the inline queries. Route `HTTPException`s became `NotFoundError`/`ValidationError` with identical status and message (service `ValueError`s are wrapped as `ValidationError(str(e))`, still 400); error bodies now also carry `request_id`. Endpoint paths and success shapes unchanged.
 **Why:** E1 pattern; handlers validate, delegate, map.
