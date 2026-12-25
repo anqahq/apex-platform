@@ -117,6 +117,100 @@ or legacy rows, and would couple schemas to runtime settings).
 **Why:** One DB driver (asyncpg) to maintain and ship; no libpq/binary wheel.
 
 **Alternatives rejected:** psycopg 3 as the sync driver (still a second driver).
+## 2026-12-25 — E4-T8: feature-review fixes (KB scope, external-db embedding, embed job, model change)
+- **What**:
+  - *Scope*: `ApexVectorStore` builds every filter with `_scoped_filter` (scope applied last; `knowledge_base_id`/`organization_id`/`document_id` dropped from LLM `metadata_filters`) and raises `ValueError` for an empty scope (vector, hybrid, multi-KB with no ids). `AgentService._sync_kb_tools` now requires each KB to belong to the caller's org (it used to create a tool for any KB id). Other paths checked: knowledge routes (`OwnedKnowledgeBase`), `ToolService.create_tool` (KB org check), chat/RAG tools (KB ids come from the agent's tools, which are org-scoped), eval harness (own KB id).
+  - *Deploy*: `docker-compose.external-db.yml` gets the `embeddings` TEI service and the embedding env block on API and worker. Default `embedding_provider` is now `openai_compatible` (model `BAAI/bge-small-en-v1.5`, base URL `http://localhost:8080/v1`), matching compose; `local` still works with the `local-embeddings` extra and fails with an explicit message otherwise.
+  - *Embed job*: transient errors (transport, timeout, 5xx/408/425/429, lost DB connection; `services/embedding_errors.py`) are re-raised so the queue retries; permanent errors and the final attempt mark documents `failed`. The handler marks still-`processing` documents `failed` on the final attempt even for setup errors, and a missing KB marks them `failed`. Vector ids are `uuid5(document row id, chunk_index)`, so a retry upserts instead of duplicating. `status_message` is a generic text per error class (detail is logged). The worker shares one embedding service + vector store (`lazy_worker_deps`) across handlers.
+  - *Model change*: `embedding_meta` table (migration `b4e9a1c7d205`) records the model of stored vectors (first successful embed; `reembed --all` overwrites). API and worker log a warning at startup on mismatch, naming `python -m apex.cli.reembed`.
+  - *Nits*: `rag_mode` validated in `ToolCreate`/`ToolUpdate` (422); duplicate import removed; scikit-learn/numpy are already main deps and `poetry.lock` content-hash matches `pyproject.toml`; lock-rewrite warning for `a7c1e4f2b9d3` documented.
+- **Why**: A prompt-injected self-querying filter could read another org's KB; the external-db stack could not embed; TEI cold starts permanently failed uploads; retries duplicated vectors; a silent embedding-space change after the default model switch.
+- **Rejected**: keeping `local` as default with a startup check (the image never has the extra, so compose-first default is `openai_compatible`); a per-KB model column (the model is global config, one row suffices); failing startup on model mismatch (would block rollouts that re-embed afterwards).
+
+## 2026-12-25 — E4-T7: documents are embedded by the worker (`embed_documents` job), not the API process
+- **What**: Upload enqueues an `embed_documents` job (`jobs/enqueue.py::enqueue_embed_documents`) in the same transaction as the chunk rows; `KnowledgeService.ingest_documents` takes an async `enqueue_embedding` callback and commits once. The handler (`jobs/handlers.py::make_embed_documents_handler`) wraps `finalize_embeddings_for_documents`; `document_ingestion_tasks.py` and the `BackgroundTasks` parameters are gone. `documents.status` lifecycle unchanged. `sentence-transformers`/`torch` are now an optional `local-embeddings` extra (lazy import in `HuggingFaceProvider`), so the API image no longer installs torch; the default compose setup uses `openai_compatible` (TEI). The knowledge contract test and `kb_with_docs` fixture run the registered handler via the job repository instead of polling a background task.
+- **Why**: A crash between commit and the in-process task left chunks `processing` forever; model loading/embedding belongs in the one worker process; the image drops ~GB of torch and the critical sentence-transformers alert.
+- **Rejected**: keeping BackgroundTasks as a fast path (two code paths, no crash safety); deleting the local provider entirely (still useful for offline dev via the extra).
+
+## 2026-12-25 — E4-T6: retrieval-only knowledge tool (`rag_mode`), default unchanged
+
+**What:** `tool.config["rag_mode"] = "generate" | "retrieve"` (read in `rag_tool_service.py` next to
+`rag_template`; the merged `search_knowledge_bases` tool takes the first non-empty value among its
+tools). `retrieve` returns JSON `{"passages": [{document, chunk_id, score, content}]}` and makes no
+`AnswerChain` call. `generate` is unchanged (answer + `[Sources: ...]`) and **stays the default**;
+the E2 chat contract test is untouched. The optional `QueryParser` model call stays in `retrieve`
+mode (it only builds metadata filters, off by default). Unknown values raise `ValueError`.
+Harness: `python -m apex.evals.retrieval --rag-modes --agent-provider P --agent-model M [--judge-*]`
+(`evals/retrieval/rag_modes.py`) runs the labeled questions through both modes (tool call + agent
+final answer, LLM yes/no judge against the gold chunk) and reports accuracy, mean latency and total
+tokens from `ModelClient.usage()` (agent+tool only, judge excluded).
+
+**Why:** the tool's own generation is a second model call per lookup; passing passages lets the
+agent answer itself. **Usage effect:** usage is summed over all model calls of a request (E3-T10),
+so `retrieve` lowers a request's `usage` and quota consumption by the generation call.
+
+**Comparison (operator-run, real model not available to the worker):**
+
+| mode | accuracy | mean latency (s) | total tokens |
+|------|----------|------------------|--------------|
+| generate | TBD | TBD | TBD |
+| retrieve | TBD | TBD | TBD |
+
+Default is unchanged pending these numbers; flip it (and update the chat contract test replies to
+`[tool_call, final answer]`) only after they are recorded.
+
+**Alternatives rejected:** flipping the default now (no numbers); dropping generate mode (needed
+for comparison); a global setting instead of per-tool config.
+
+## 2026-12-25 — E4-T5: optional reranker (off by default)
+
+**What:** `apex.rag.rerank` (`TEIReranker` → TEI `POST /rerank`, pure `rerank_results`). `ApexVectorStore` takes an optional `reranker`: when set and a `query_text` is given it fetches `max(k, RERANK_TOP_N)` fused candidates, reranks the top N by cross-encoder score and returns `k` (tail keeps fused order). Any reranker error (HTTP, timeout, malformed response) logs a warning and returns the fused order; search never fails. Settings `RERANKER_ENABLED=false`, `RERANKER_BASE_URL`, `RERANKER_MODEL=BAAI/bge-reranker-base`, `RERANK_TOP_N=20`. Compose service `reranker` is under profile `reranker` (not started by default; `apex` does not depend on it), so docker-smoke is unaffected. Harness: `--rerank` flag.
+**Why:** cross-encoders can improve top-k precision at no API cost. **Default stays off** because rerank-vs-no-rerank harness numbers (BASELINE.md "Reranker vs no reranker") are TBD: they need the real embedding model and a running reranker, which could not be run here; per the operator decision no default flips on numbers we cannot produce. An operator-run comparison should justify enabling it.
+**Alternatives rejected:** Reranking inside `PgVectorStore` (would not cover the memory store or the multi-KB merge); in-process cross-encoder (re-adds torch/sentence-transformers to the image); failing the search on reranker errors (an optional step must not reduce availability).
+
+## 2026-12-25 — E4-T4: hybrid search (full-text + vector, RRF)
+
+**What:** Migration `a7c1e4f2b9d3` adds `vector_embeddings.content_tsv`
+(`GENERATED ALWAYS AS (to_tsvector('english', content)) STORED`) with a GIN index.
+`PgVectorStore.hybrid_search_with_score` runs a `websearch_to_tsquery` query and the cosine query
+(same JSONB `metadata @>` scope, OR-ed per KB for multi-KB), and merges them with the pure
+`apex.rag.reciprocal_rank_fusion` (k=60). `SEARCH_MODE=vector|hybrid` (default `vector`) is read by
+`ApexVectorStore`; the memory store keeps vector-only search and logs once when hybrid is requested.
+The retrieval harness takes `--search-mode`.
+
+**Why:** exact terms (product codes, names) are weak spots of embeddings; full-text catches them
+with no extra service. Default stays `vector` until the harness has been run with the real model
+(operator decision); hybrid-vs-vector numbers in BASELINE.md are TBD.
+
+**Caveats:** adding a stored generated column rewrites `vector_embeddings` under a lock — plan a
+window on large installs. `english` vs `simple` config is untested against the harness.
+
+**Alternatives rejected:** a tsvector on `documents` (includes processing/failed rows, not what is
+searched); an org parameter (the vector table has no org column; org scoping stays in the API
+layer); SQL-side RRF (the pure Python function is unit-testable).
+
+
+
+## 2026-12-25 — E4-T3: self-hosted embedding service (TEI + bge-small), re-embed CLI
+
+**What:** `docker-compose.yml` gets an `embeddings` service (`ghcr.io/huggingface/text-embeddings-inference:cpu-1.10`, `BAAI/bge-small-en-v1.5`, 384 dims, `embeddings_cache` volume, `/health` check). Compose and `.env.example` default to `EMBEDDING_PROVIDER=openai_compatible` at `http://embeddings:8080/v1` (TEI serves `/v1/embeddings`, verified in its `router/src/http/server.rs`). `EMBEDDING_QUERY_PREFIX` (bge instruction) is applied by `EmbeddingModel.embed_query` only, never to documents. `python -m apex.cli.reembed --kb <id>|--all` deletes a KB's old vectors, resets its `documents` rows to `processing` (committed), then re-embeds; failures leave rows `failed`. The settings default stays `local` (tests, non-compose runs).
+
+**Why:** free, one model load shared by API and workers, no sentence-transformers in the request path. bge-small and MiniLM are both 384-dim so no migration, but vector spaces differ: re-embedding existing KBs is a required one-time operator step. `apex` has no `depends_on` on `embeddings` so `docker-smoke` and `/health` never wait for the model download (T2 makes startup tolerate an unreachable service).
+
+**Alternatives rejected:** Ollama (TEI has the OpenAI route, so no fallback needed); `depends_on: service_healthy` (blocks smoke on a download); a data-preserving migration (no real tenants); prefix baked into the client default (would corrupt non-bge models).
+
+## 2026-12-25 · Labeled retrieval eval set and recall@k harness (E4-T1)
+
+**What:** New package `apex.evals.retrieval` (`python -m apex.evals.retrieval [--store memory|pgvector] [--embedding configured|fake] [--write-baseline]`): 12-document synthetic corpus (36 chunks, exact codes/names plus paraphrases), 51 questions labelled by stable chunk keys `source#chunk_index`, recall@1, recall@5 and MRR printed as JSON with embedding model, provider, store and `search_mode`. `--write-baseline` refuses `--embedding fake`. The pgvector run is a `retrieval_eval` pytest marker (`tests/integration/evals`), excluded from the default run via `addopts`. `BASELINE.md` holds the real all-MiniLM-L6-v2 numbers on the memory store. No defaults changed.
+
+**Why:** Every E4 retrieval change must be accepted on numbers. Labels use chunk keys because vector ids are random UUIDs per ingest. The harness ingests through the same embedding service and `ApexVectorStore.add_documents(..., knowledge_base_id=...)` as `finalize_embeddings_for_documents`, without needing a database.
+
+**Alternatives rejected:** Labelling by vector id (changes every ingest); driving `KnowledgeService` itself (needs Postgres, not available on the worker box or for a fast local run); allowing baselines from fake embeddings (hash vectors say nothing about recall).
+
+## 2026-12-25 — E4-T2: OpenAI-compatible embedding backend
+**What:** `EMBEDDING_PROVIDER=openai_compatible` calls `POST {EMBEDDING_BASE_URL}/embeddings` (optional `EMBEDDING_API_KEY`, `EMBEDDING_QUERY_PREFIX` reserved for T3) with batching, timeout and retry on transport errors/408/429/5xx. `local` is the new default name; `huggingface` stays an alias. Every response is length-checked against `EMBEDDING_DIMENSION`; the API lifespan probes once: a mismatch fails startup, an unreachable service only logs a warning and is retried lazily. `create_embedding_service_from_settings` is now cached per settings, so uploads/worker reuse one instance.
+**Why:** Self-hosted embeddings without the in-process model; wrong-length vectors would corrupt pgvector; `/health` and docker-smoke must not depend on the embedding container.
+**Rejected:** failing startup on any probe error (couples API readiness to the embedding service); a new app-state-only instance (upload tasks run outside requests).
 
 ## 2026-12-25 — gitleaks on pull requests scans only the PR's commits
 

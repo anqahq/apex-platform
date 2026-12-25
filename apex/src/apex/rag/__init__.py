@@ -2,6 +2,7 @@
 
 from apex.rag.document import Document
 from apex.rag.embeddings import Embeddable, EmbeddingModel
+from apex.rag.fusion import RRF_K, reciprocal_rank_fusion
 from apex.rag.retrieval import (
     DEFAULT_TEMPLATE,
     RetrievalResult,
@@ -15,6 +16,6 @@ from apex.rag.stores import MemoryVectorStore, VectorStore, cosine_similarity
 
 __all__ = [
     "DEFAULT_TEMPLATE", "Document", "Embeddable", "EmbeddingModel", "MemoryVectorStore",
-    "RetrievalResult", "Retriever", "VectorRetriever", "VectorStore", "build_prompt",
-    "cosine_similarity", "format_context", "split_document", "split_text",
+    "RRF_K", "RetrievalResult", "Retriever", "VectorRetriever", "VectorStore", "build_prompt",
+    "cosine_similarity", "format_context", "reciprocal_rank_fusion", "split_document", "split_text",
 ]

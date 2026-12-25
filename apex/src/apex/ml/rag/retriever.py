@@ -47,6 +47,7 @@ class KnowledgeBaseRetriever(VectorRetriever):
             k=k,
             knowledge_base_id=self.knowledge_base_id,
             metadata_filters=metadata_filters,
+            query_text=query,
         )
         return [
             RetrievalResult(document=doc, score=score)
@@ -82,6 +83,7 @@ class MultiKnowledgeBaseRetriever(VectorRetriever):
             k=k,
             knowledge_base_ids=self.knowledge_base_ids,
             metadata_filters=metadata_filters,
+            query_text=query,
         )
         return [
             RetrievalResult(document=doc, score=score)
