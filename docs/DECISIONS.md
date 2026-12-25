@@ -21,6 +21,36 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
+## 2026-12-25 — E4-T6: retrieval-only knowledge tool (`rag_mode`), default unchanged
+
+**What:** `tool.config["rag_mode"] = "generate" | "retrieve"` (read in `rag_tool_service.py` next to
+`rag_template`; the merged `search_knowledge_bases` tool takes the first non-empty value among its
+tools). `retrieve` returns JSON `{"passages": [{document, chunk_id, score, content}]}` and makes no
+`AnswerChain` call. `generate` is unchanged (answer + `[Sources: ...]`) and **stays the default**;
+the E2 chat contract test is untouched. The optional `QueryParser` model call stays in `retrieve`
+mode (it only builds metadata filters, off by default). Unknown values raise `ValueError`.
+Harness: `python -m apex.evals.retrieval --rag-modes --agent-provider P --agent-model M [--judge-*]`
+(`evals/retrieval/rag_modes.py`) runs the labeled questions through both modes (tool call + agent
+final answer, LLM yes/no judge against the gold chunk) and reports accuracy, mean latency and total
+tokens from `ModelClient.usage()` (agent+tool only, judge excluded).
+
+**Why:** the tool's own generation is a second model call per lookup; passing passages lets the
+agent answer itself. **Usage effect:** usage is summed over all model calls of a request (E3-T10),
+so `retrieve` lowers a request's `usage` and quota consumption by the generation call.
+
+**Comparison (operator-run, real model not available to the worker):**
+
+| mode | accuracy | mean latency (s) | total tokens |
+|------|----------|------------------|--------------|
+| generate | TBD | TBD | TBD |
+| retrieve | TBD | TBD | TBD |
+
+Default is unchanged pending these numbers; flip it (and update the chat contract test replies to
+`[tool_call, final answer]`) only after they are recorded.
+
+**Alternatives rejected:** flipping the default now (no numbers); dropping generate mode (needed
+for comparison); a global setting instead of per-tool config.
+
 ## 2026-12-25 — E4-T4: hybrid search (full-text + vector, RRF)
 
 **What:** Migration `a7c1e4f2b9d3` adds `vector_embeddings.content_tsv`
