@@ -71,9 +71,15 @@ class Settings(BaseSettings):
     provider_request_timeout_seconds: float = 60.0
 
     # Embedding configuration
-    embedding_provider: str = "huggingface"  # "fake" is only honoured when environment == "test"
+    # "local" (alias "huggingface") | "openai_compatible"; "fake" is only honoured when environment == "test"
+    embedding_provider: str = "local"
     embedding_model: str = "all-MiniLM-L6-v2"
     embedding_batch_size: int = 32
+    # openai_compatible backend: POST {embedding_base_url}/embeddings (EMBEDDING_BASE_URL, EMBEDDING_API_KEY)
+    embedding_base_url: str = ""
+    embedding_api_key: str = ""
+    # Prepended to search queries (used by retrieval)
+    embedding_query_prefix: str = ""
 
     # Conversation state backend: "memory" (in-process dict, no deps) or "redis" (persistent, requires Redis)
     conversation_state_backend: str = "memory"
