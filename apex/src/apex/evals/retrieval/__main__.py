@@ -25,7 +25,7 @@ def baseline_text(report: dict[str, Any]) -> str:
     )
 
 
-async def run(store_kind: str, embedding: str) -> dict[str, Any]:
+async def run(store_kind: str, embedding: str, search_mode: str = "vector") -> dict[str, Any]:
     from apex.core.config import settings
     from apex.storage.vector_store import ApexVectorStore
 
@@ -54,7 +54,7 @@ async def run(store_kind: str, embedding: str) -> dict[str, Any]:
         backend = MemoryVectorStore()
     try:
         return await evaluate(
-            ApexVectorStore(backend),
+            ApexVectorStore(backend, search_mode=search_mode),
             embedder,
             describe={"embedding_model": model, "embedding_provider": provider, "store": store_kind},
         )
@@ -68,10 +68,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="apex.evals.retrieval")
     parser.add_argument("--store", choices=["memory", "pgvector"], default="memory")
     parser.add_argument("--embedding", choices=["configured", "fake"], default="configured")
+    parser.add_argument("--search-mode", choices=["vector", "hybrid"], default="vector")
     parser.add_argument("--write-baseline", action="store_true")
     args = parser.parse_args(argv)
     check_args(args.embedding, args.write_baseline)
-    report = asyncio.run(run(args.store, args.embedding))
+    report = asyncio.run(run(args.store, args.embedding, args.search_mode))
     print(json.dumps(report, indent=2))
     if args.write_baseline:
         BASELINE.write_text(baseline_text(report))

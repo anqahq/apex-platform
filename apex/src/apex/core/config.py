@@ -121,6 +121,8 @@ class Settings(BaseSettings):
     embedding_dimension: int = 384
     # Table name for pgvector store (easy to change if migrating to another schema)
     vector_embeddings_table: str = "vector_embeddings"
+    # Retrieval: "vector" (cosine only) or "hybrid" (full-text + vector, RRF; pgvector only)
+    search_mode: str = "vector"
 
     model_config = SettingsConfigDict(
         env_file=".env",

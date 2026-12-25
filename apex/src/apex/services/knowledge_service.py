@@ -210,7 +210,7 @@ class KnowledgeService:
         """Embed the query and return the top-k (document, score) pairs."""
         query_embedding = (await self.embedding_service.embed(query))["embeddings"][0]
         return await self.vector_store.search_with_score(
-            query_embedding, k=k, knowledge_base_id=knowledge_base_id
+            query_embedding, k=k, knowledge_base_id=knowledge_base_id, query_text=query
         )
 
     async def delete_documents(

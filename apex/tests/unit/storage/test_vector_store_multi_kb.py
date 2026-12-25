@@ -51,5 +51,5 @@ async def test_search_with_score_for_knowledge_bases_single_delegates() -> None:
     assert len(out) == 1
     assert out[0][0].content == "only"
     store.search_with_score.assert_awaited_once_with(
-        qe, k=5, knowledge_base_id=kb, metadata_filters=None
+        qe, k=5, knowledge_base_id=kb, metadata_filters=None, query_text=None
     )

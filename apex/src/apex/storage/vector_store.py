@@ -6,6 +6,7 @@ and switching VECTOR_STORE_TYPE.
 """
 
 import logging
+from functools import lru_cache
 from typing import Optional
 from uuid import UUID
 
@@ -13,6 +14,14 @@ from apex.core.config import settings
 from apex.rag import Document, MemoryVectorStore, VectorStore
 
 logger = logging.getLogger(__name__)
+
+
+@lru_cache(maxsize=None)
+def _warn_hybrid_unsupported(store_name: str) -> None:
+    logger.warning(
+        "search_mode=hybrid requested but %s has no full-text search; using vector search",
+        store_name,
+    )
 
 
 def create_vector_store() -> "ApexVectorStore":
@@ -42,13 +51,14 @@ def create_vector_store() -> "ApexVectorStore":
 class ApexVectorStore:
     """Wrapper around vector store with knowledge base filtering."""
 
-    def __init__(self, vector_store: VectorStore):
+    def __init__(self, vector_store: VectorStore, search_mode: Optional[str] = None):
         """Initialize vector store wrapper.
 
         Args:
             vector_store: Underlying vector store implementation
         """
         self.store = vector_store
+        self.search_mode = (search_mode or settings.search_mode or "vector").strip().lower()
         logger.info("Initialized Apex vector store")
 
     async def add_documents(
@@ -106,6 +116,7 @@ class ApexVectorStore:
         k: int = 5,
         knowledge_base_id: Optional[UUID] = None,
         metadata_filters: Optional[dict] = None,
+        query_text: Optional[str] = None,
     ) -> list[tuple[Document, float]]:
         """Search for similar documents with scores.
 
@@ -114,6 +125,7 @@ class ApexVectorStore:
             k: Number of results to return
             knowledge_base_id: Optional knowledge base ID for filtering
             metadata_filters: Optional additional metadata key/value filters
+            query_text: Raw query; enables full-text matching when search_mode is hybrid
 
         Returns:
             List of (document, score) tuples
@@ -124,9 +136,21 @@ class ApexVectorStore:
         if metadata_filters:
             filter_dict.update(metadata_filters)
 
+        if query_text and self._use_hybrid():
+            return await self.store.hybrid_search_with_score(  # type: ignore[attr-defined]
+                query_embedding, query_text, k=k, filters=[filter_dict]
+            )
         return await self.store.similarity_search_with_score(
             query_embedding, k=k, filter=filter_dict or None
         )
+
+    def _use_hybrid(self) -> bool:
+        if self.search_mode != "hybrid":
+            return False
+        if hasattr(self.store, "hybrid_search_with_score"):
+            return True
+        _warn_hybrid_unsupported(type(self.store).__name__)
+        return False
 
     async def search_with_score_for_knowledge_bases(
         self,
@@ -135,6 +159,7 @@ class ApexVectorStore:
         k: int,
         knowledge_base_ids: list[UUID],
         metadata_filters: Optional[dict] = None,
+        query_text: Optional[str] = None,
     ) -> list[tuple[Document, float]]:
         """Top-k similarity search across multiple knowledge bases (merged, global ranking).
 
@@ -142,7 +167,11 @@ class ApexVectorStore:
         """
         if not knowledge_base_ids:
             return await self.search_with_score(
-                query_embedding, k=k, knowledge_base_id=None, metadata_filters=metadata_filters
+                query_embedding,
+                k=k,
+                knowledge_base_id=None,
+                metadata_filters=metadata_filters,
+                query_text=query_text,
             )
         unique_ids = list(dict.fromkeys(knowledge_base_ids))
         if len(unique_ids) == 1:
@@ -151,6 +180,17 @@ class ApexVectorStore:
                 k=k,
                 knowledge_base_id=unique_ids[0],
                 metadata_filters=metadata_filters,
+                query_text=query_text,
+            )
+        if query_text and self._use_hybrid():
+            return await self.store.hybrid_search_with_score(  # type: ignore[attr-defined]
+                query_embedding,
+                query_text,
+                k=k,
+                filters=[
+                    {"knowledge_base_id": str(kb_id), **(metadata_filters or {})}
+                    for kb_id in unique_ids
+                ],
             )
         per_base = max(k // len(unique_ids) + 3, 5)
         merged: list[tuple[Document, float]] = []

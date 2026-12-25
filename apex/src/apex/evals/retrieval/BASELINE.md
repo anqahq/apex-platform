@@ -20,6 +20,18 @@ Current retrieval is vector-only (`search_mode: vector`); 36 chunks, 51 question
 }
 ```
 
+## Hybrid vs vector
+
+TBD — needs pgvector and the real embedding model (not run here, no invented numbers):
+
+```
+cd apex && poetry run python -m apex.evals.retrieval --store pgvector --search-mode vector
+cd apex && poetry run python -m apex.evals.retrieval --store pgvector --search-mode hybrid
+```
+
+Also compare the `english` text-search config against `simple` for product codes and names
+(`FTS_CONFIG` in `storage/pgvector_store.py` and the migration `a7c1e4f2b9d3`).
+
 ## bge-small vs MiniLM (T3)
 
 TBD: not measured. The worker could not run both models (no model download/TEI), so no numbers are invented; the operator runs the harness against the `embeddings` service and fills this in.

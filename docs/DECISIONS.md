@@ -21,6 +21,29 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
+## 2026-12-25 — E4-T4: hybrid search (full-text + vector, RRF)
+
+**What:** Migration `a7c1e4f2b9d3` adds `vector_embeddings.content_tsv`
+(`GENERATED ALWAYS AS (to_tsvector('english', content)) STORED`) with a GIN index.
+`PgVectorStore.hybrid_search_with_score` runs a `websearch_to_tsquery` query and the cosine query
+(same JSONB `metadata @>` scope, OR-ed per KB for multi-KB), and merges them with the pure
+`apex.rag.reciprocal_rank_fusion` (k=60). `SEARCH_MODE=vector|hybrid` (default `vector`) is read by
+`ApexVectorStore`; the memory store keeps vector-only search and logs once when hybrid is requested.
+The retrieval harness takes `--search-mode`.
+
+**Why:** exact terms (product codes, names) are weak spots of embeddings; full-text catches them
+with no extra service. Default stays `vector` until the harness has been run with the real model
+(operator decision); hybrid-vs-vector numbers in BASELINE.md are TBD.
+
+**Caveats:** adding a stored generated column rewrites `vector_embeddings` under a lock — plan a
+window on large installs. `english` vs `simple` config is untested against the harness.
+
+**Alternatives rejected:** a tsvector on `documents` (includes processing/failed rows, not what is
+searched); an org parameter (the vector table has no org column; org scoping stays in the API
+layer); SQL-side RRF (the pure Python function is unit-testable).
+
+
+
 ## 2026-12-25 — E4-T3: self-hosted embedding service (TEI + bge-small), re-embed CLI
 
 **What:** `docker-compose.yml` gets an `embeddings` service (`ghcr.io/huggingface/text-embeddings-inference:cpu-1.10`, `BAAI/bge-small-en-v1.5`, 384 dims, `embeddings_cache` volume, `/health` check). Compose and `.env.example` default to `EMBEDDING_PROVIDER=openai_compatible` at `http://embeddings:8080/v1` (TEI serves `/v1/embeddings`, verified in its `router/src/http/server.rs`). `EMBEDDING_QUERY_PREFIX` (bge instruction) is applied by `EmbeddingModel.embed_query` only, never to documents. `python -m apex.cli.reembed --kb <id>|--all` deletes a KB's old vectors, resets its `documents` rows to `processing` (committed), then re-embeds; failures leave rows `failed`. The settings default stays `local` (tests, non-compose runs).
