@@ -1,4 +1,4 @@
-"""Recursive text splitter (same chunking behaviour Apex ingested with via Conduit)."""
+"""Recursive text splitter (same chunking behaviour Apex ingested with before the LLM library swap)."""
 
 from __future__ import annotations
 

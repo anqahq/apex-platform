@@ -1,6 +1,6 @@
-"""Chunk output must stay byte-identical to what Conduit's RecursiveSplitter produced.
+"""Chunk output must stay byte-identical to what the previous library's splitter produced.
 
-The fixture was generated with Conduit's ``RecursiveSplitter`` before it was removed.
+The fixture was generated with the previous library's splitter before it was removed.
 """
 
 import json
@@ -18,7 +18,7 @@ CASES = json.loads(
 @pytest.mark.parametrize(
     "case", CASES, ids=lambda c: f"{c['name']}-{c['chunk_size']}-{c['chunk_overlap']}"
 )
-def test_split_text_matches_conduit_output(case: dict) -> None:
+def test_split_text_matches_golden_output(case: dict) -> None:
     chunks = split_text(
         case["text"], chunk_size=case["chunk_size"], chunk_overlap=case["chunk_overlap"]
     )
