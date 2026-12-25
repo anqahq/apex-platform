@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Combobox } from "@/components/ui/combobox"
+import { ModelPicker } from "@/components/connections/ModelPicker"
 
 const schema = z.object({
   connection_id: z.string().min(1, "Select a connection"),
@@ -137,7 +138,14 @@ export default function ModelsPage() {
 
             <div className="space-y-2">
               <Label htmlFor="runtime_id">runtime_id</Label>
-              <Input id="runtime_id" placeholder='e.g., "gpt-4o-mini" or "llama-3.3-70b-versatile"' {...register("runtime_id")} />
+              <ModelPicker
+                id="runtime_id"
+                key={selectedConnectionId}
+                connectionId={selectedConnectionId || undefined}
+                value={watch("runtime_id")}
+                onChange={(v) => setValue("runtime_id", v, { shouldValidate: true })}
+                placeholder='e.g., "gpt-4o-mini" or "llama-3.3-70b-versatile"'
+              />
               {errors.runtime_id && <p className="text-sm text-destructive">{errors.runtime_id.message}</p>}
               <p className="text-xs text-muted-foreground">
                 This is the identifier your runtime expects (vendor model id or self-hosted model name).

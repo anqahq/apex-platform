@@ -9,6 +9,7 @@ import { agentsApi } from "@/lib/api/agents"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { CheckCircle2, ChevronLeft, ChevronRight, Circle, Loader2 } from "lucide-react"
+import { ConnectionForm } from "@/components/connections/ConnectionForm"
 import { usePermissions } from "@/lib/hooks/usePermissions"
 import type { Connection } from "@/lib/types/model"
 import type { KnowledgeBase } from "@/lib/types/knowledge"
@@ -27,6 +28,7 @@ function canOpenStep(stepIndex: number, done: boolean[]): boolean {
 export function OnboardingWizard() {
   const { hasPermission } = usePermissions()
   const canInvite = hasPermission("org:members")
+  const canManageConnections = hasPermission("connections:manage")
 
   const [activeStep, setActiveStep] = useState(0)
   const [step5Ack, setStep5Ack] = useState(false)
@@ -78,9 +80,9 @@ export function OnboardingWizard() {
     () => [
       {
         num: 1,
-        title: "Connect your LLM",
+        title: "Connect a model provider",
         description:
-          "Add an OpenAI, Anthropic, Groq, Ollama, or Azure connection so your assistant has a model to run on.",
+          "Pick a provider and paste its API key so your assistant has a model to run on.",
         href: "/connections",
         cta: "Add connection",
       },
@@ -247,6 +249,14 @@ export function OnboardingWizard() {
                 Finish the earlier steps first — this step depends on them.
               </p>
             ) : null}
+            {activeStep === 0 && canManageConnections && !done[0] ? (
+              <ConnectionForm mode="create" onSaved={goNext} />
+            ) : null}
+            {activeStep === 0 && canManageConnections && done[0] ? (
+              <p className="text-sm text-green-700 dark:text-green-400">
+                A model provider is connected. Manage keys on the Connections page.
+              </p>
+            ) : null}
             {activeStep === 4 && canInvite && !step5Ack ? (
               <div className="flex flex-wrap gap-2">
                 <Button asChild>
@@ -280,7 +290,7 @@ export function OnboardingWizard() {
                 </Button>
               ) : null}
             </div>
-            {steps[activeStep].href && !done[activeStep] ? (
+            {steps[activeStep].href && !done[activeStep] && !(activeStep === 0 && canManageConnections) ? (
               <Button size="sm" asChild className="w-full sm:w-auto">
                 <Link href={steps[activeStep].href!}>{steps[activeStep].cta}</Link>
               </Button>

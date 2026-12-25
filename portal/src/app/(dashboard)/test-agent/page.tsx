@@ -378,6 +378,18 @@ export default function TestAgentPage() {
                           <span className="text-xs font-medium text-destructive">Error</span>
                         </div>
                         <div className="break-words text-sm">{m.content}</div>
+                        {m.content.includes("was rejected by the provider") && (
+                          <Link
+                            href={
+                              agent.model_ref?.connection?.id
+                                ? `/connections?replace=${agent.model_ref.connection.id}`
+                                : "/connections"
+                            }
+                            className="inline-block text-sm font-medium text-primary underline"
+                          >
+                            Go to the connection to replace the key
+                          </Link>
+                        )}
                         {Boolean(m.errorRaw) && (
                           <details className="mt-1">
                             <summary className="cursor-pointer text-[11px] text-muted-foreground hover:text-foreground">
