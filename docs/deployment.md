@@ -117,6 +117,10 @@ Langfuse's own product telemetry is disabled in the compose file (`TELEMETRY_ENA
 
 ---
 
+## Health checks
+
+`/health/live` answers 200 as long as the process runs (use it to decide a restart); `/health/ready` also checks the dependencies (database, Redis, migrations) and answers 503 while they are not usable (use it to decide whether to send traffic). Docker uses `/health/ready` for the API: the `HEALTHCHECK` in `apex/Dockerfile` and the `apex` service in both compose files. The `apex-worker` service has no HTTP port; its compose healthcheck checks the worker heartbeat (`apex.jobs.worker.heartbeat_age`), which overrides the image-level API probe. The older `/health` endpoint still works (the CI docker workflow uses it).
+
 ## Production checklist
 
 - [ ] `SECRET_KEY` is a randomly generated value (not the placeholder)
@@ -196,7 +200,7 @@ docker compose exec -T postgres psql -U "${POSTGRES_USER:-postgres}" -d postgres
   -c "CREATE DATABASE ${POSTGRES_DB:-apex_db}"
 scripts/restore.sh --yes backups/apex-<timestamp>.dump
 docker compose start apex apex-worker
-curl -f http://localhost:8000/health
+curl -f http://localhost:8000/health/ready
 # then log in through the portal / POST /api/v1/auth/login with an existing user
 ```
 
