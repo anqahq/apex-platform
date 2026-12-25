@@ -2,6 +2,8 @@
 
 from typing import Any
 
+import pytest
+
 from apex.runtime import (
     ChatMessage,
     MaxIterationsExceeded,
