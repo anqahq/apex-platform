@@ -56,6 +56,8 @@ from apex.repositories.evaluation_repository import (
     TestSuiteRepository,
 )
 from apex.repositories.model_ref_repository import ModelRefRepository
+from apex.runtime import AgentRuntime
+from apex.runtime.factory import get_agent_runtime
 from apex.services.evaluation_service import EvaluationService
 from apex.services.weak_spot_service import WeakSpotService
 from apex.storage.conversation_state_store import ConversationStateStore
@@ -462,6 +464,7 @@ async def create_evaluation_run(
     db: AsyncSession = Depends(get_db),
     user_data: dict = Depends(get_current_principal),
     audit: AuditLogger = Depends(get_audit_logger),
+    runtime: AgentRuntime = Depends(get_agent_runtime),
 ):
     """
     Create an evaluation run, enqueue it for the worker, and return run_id.
@@ -517,6 +520,7 @@ async def create_evaluation_run(
         run_repo=run_repo,
         score_repo=score_repo,
         conversation_state_store=store,
+        runtime=runtime,
     )
     run = await svc.create_run(
         name=body.name,
@@ -859,6 +863,7 @@ async def run_test_suite(
     request: Request,
     db: AsyncSession = Depends(get_db),
     user_data: dict = Depends(get_current_principal),
+    runtime: AgentRuntime = Depends(get_agent_runtime),
 ):
     """Trigger a batch evaluation run for a test suite."""
     organization_id = UUID(user_data["org_id"])
@@ -883,7 +888,12 @@ async def run_test_suite(
     run_repo = EvaluationRunRepository(db)
     score_repo = EvaluationScoreRepository(db)
     store = ConversationStateStore(redis, ttl_seconds=settings.conversation_state_ttl_seconds)
-    svc = EvaluationService(run_repo=run_repo, score_repo=score_repo, conversation_state_store=store)
+    svc = EvaluationService(
+        run_repo=run_repo,
+        score_repo=score_repo,
+        conversation_state_store=store,
+        runtime=runtime,
+    )
 
     scope_payload = {"items": [{"saved_conversation_id": str(s)} for s in suite.saved_conversation_ids]}
     run = await svc.create_run(

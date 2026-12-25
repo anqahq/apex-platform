@@ -21,6 +21,14 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
+## 2026-12-31 · LangGraph provider models, AGENT_RUNTIME selector, scripted fake (E3-T4B)
+
+**What:** `runtime/langchain_models.py::build_chat_model(ModelSpec)` builds `langchain-openai` (openai, openai_compatible/ollama with keyless placeholder key and default `http://localhost:11434/v1`, Azure with `api_version` default `2024-02-01`), `langchain-anthropic` and `langchain-groq` chat models (SDK retries off: the runtime owns retry/deadline). Test-only `mock` provider = `ScriptedChatModel`, replaying `config["replies"]` one per call, cycling, text or `{"tool_call": ...}`, `Usage(10, 5, 15)` per call; `LangGraphRuntime` shares one scripted model per script per runtime, as the Conduit adapter does, so the KB tool's nested call consumes the same script. `AGENT_RUNTIME=conduit|langgraph` (default `conduit`) is read by `runtime.factory.build_runtime`; `get_agent_runtime` is the FastAPI dependency injected into `get_chat_service` and the evaluation routes, and workers call `build_runtime()`. Guardrail/PII/RAG tools get their model client from the injected runtime via `ChatService`. A two-runtime unit contract suite (plain, tool call, usage sum, max iterations) checks the swap without Postgres.
+
+**Why:** The swap must be checkable per runtime before Conduit is removed (T5); a fresh runtime per request avoids global state.
+
+**Rejected:** A module-level runtime singleton (hidden global, shared mock scripts across requests); a `mock` provider in the real provider builders (would leak test doubles outside `environment == "test"`).
+
 ## 2026-12-31 · LangGraph runtime adapter: graph, tool loop, usage, retry (E3-T4)
 
 **What:** `runtime/langgraph_adapter.py::LangGraphRuntime` implements `AgentRuntime` with a LangGraph `StateGraph` (model node -> tools node -> loop) over `langchain-core` chat models (`langgraph` 1.3.6 and `langchain-core` 1.9.6 added to `apex/pyproject.toml`). The cap is `max_iterations` model calls, then `MaxIterationsExceeded` (same as Conduit's loop). Usage is read from `AIMessage.usage_metadata` of every model call, including `input_token_details.cache_read/cache_creation`, and summed with `Usage.aggregate`. Tool failures are returned to the model as a tool message (`Error executing tool: ...`, `Error: Tool 'x' not found`), as the Conduit loop does. Retry (429, 5xx, timeouts; backoff, `Retry-After`, bounded by the remaining deadline) and the total deadline (`asyncio.timeout` -> `RuntimeTimeout`) match the Conduit adapter. `RetryPolicy`/`backoff_delay` moved to `runtime/retry.py` so both adapters share them. The chat model factory is injected; provider models and the runtime switch come in T4B.

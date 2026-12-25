@@ -24,6 +24,7 @@ from apex.ml.rag.embeddings import create_embedding_service_from_settings
 from apex.repositories.agent_repository import AgentRepository
 from apex.repositories.schedule_repository import ScheduleRepository
 from apex.repositories.tool_repository import AgentToolRepository, ToolRepository
+from apex.runtime.factory import build_runtime
 from apex.services.chat_service import ChatService
 from apex.services.rag_tool_service import RAGToolService
 from apex.services.schedule_service import ScheduleService
@@ -57,6 +58,7 @@ def _build_chat_service(session, vector_store, embedding_service) -> ChatService
         conversation_state_store=None,
         chat_event_repo=None,
         guardrail_service=None,
+        runtime=build_runtime(),
     )
 
 

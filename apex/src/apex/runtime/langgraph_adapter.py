@@ -2,7 +2,7 @@
 
 A tool-calling graph (model node -> tools node -> loop) over ``langchain-core`` chat
 models. LangChain/LangGraph types never leave this module. Provider model
-construction is supplied through ``model_factory`` (wired up in E3-T4B).
+construction is supplied through ``model_factory`` (``langchain_models.build_chat_model``).
 """
 
 from __future__ import annotations
@@ -356,11 +356,22 @@ class LangGraphRuntime:
         self._retry = retry or RetryPolicy()
         self._default_deadline = default_deadline
         self._sleep = sleep
+        self._scripted: dict[tuple[str, str], BaseChatModel] = {}
+
+    def _model_for(self, spec: ModelSpec) -> BaseChatModel:
+        """Build the model; ``mock`` scripts are shared per runtime so one script spans
+        the agent loop and nested calls (tools, guardrails) of the same request."""
+        if spec.provider.lower() != "mock":
+            return self._model_factory(spec)
+        key = (spec.model_id, json.dumps(spec.config.get("replies"), sort_keys=True, default=str))
+        if key not in self._scripted:
+            self._scripted[key] = self._model_factory(spec)
+        return self._scripted[key]
 
     @asynccontextmanager
     async def client(self, spec: ModelSpec) -> AsyncIterator[ModelClient]:
         validate_model_spec(spec)
-        yield _LangGraphClient(self._model_factory(spec), self._retry, self._sleep)
+        yield _LangGraphClient(self._model_for(spec), self._retry, self._sleep)
 
     async def complete(
         self,
@@ -393,7 +404,7 @@ class LangGraphRuntime:
 
     async def _run(self, request: RunRequest, remaining: Callable[[], float]) -> RunResult:
         validate_model_spec(request.model)
-        model = self._model_factory(request.model)
+        model = self._model_for(request.model)
         if request.tools:
             bound: Any = model.bind_tools([to_lc_tool(t) for t in request.tools])
         else:
