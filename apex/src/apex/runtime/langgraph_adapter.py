@@ -17,6 +17,9 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Annotated, Any, TypedDict
 
+import anthropic
+import groq
+import openai
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import (
     AIMessage,
@@ -159,6 +162,18 @@ def usage_of(message: AIMessage) -> Usage | None:
     )
 
 
+_CONNECTION_ERRORS = (
+    openai.APIConnectionError,
+    anthropic.APIConnectionError,
+    groq.APIConnectionError,
+)
+"""SDK connection failures, including ``APITimeoutError`` (a subclass); no status code."""
+
+
+def _is_timeout(error: BaseException) -> bool:
+    return isinstance(error, (TimeoutError, *_CONNECTION_ERRORS))
+
+
 def _status_code(error: BaseException) -> int | None:
     code = getattr(error, "status_code", None)
     if code is None:
@@ -172,7 +187,7 @@ def is_retryable(error: BaseException) -> bool:
         return error.retryable
     if isinstance(error, RuntimeError_):
         return False
-    if isinstance(error, TimeoutError):
+    if _is_timeout(error):
         return True
     code = _status_code(error)
     return code is not None and (code == 429 or 500 <= code < 600)
@@ -183,7 +198,7 @@ def map_error(error: BaseException) -> BaseException:
     if isinstance(error, RuntimeError_):
         return error
     code = _status_code(error)
-    if code is not None or isinstance(error, TimeoutError):
+    if code is not None or _is_timeout(error):
         headers = getattr(getattr(error, "response", None), "headers", None) or {}
         raw = headers.get("retry-after") if hasattr(headers, "get") else None
         try:

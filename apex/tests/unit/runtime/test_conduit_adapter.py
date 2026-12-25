@@ -172,3 +172,12 @@ async def test_mock_spec_outside_test_environment_rejected_before_adapter():
         await rt.run(RunRequest(model=spec, messages=[ChatMessage(role="user", content="hi")]))
     assert built == []
     validate_model_spec(ModelSpec(provider="mock", model_id="m", environment="test"))
+
+
+async def test_conduit_timeout_is_retryable_provider_error_not_runtime_timeout():
+    from conduit.errors import TimeoutError as ConduitTimeoutError
+
+    rt, _ = runtime(FakeModel([ConduitTimeoutError("slow")]), retry=RetryPolicy(max_attempts=1))
+    with pytest.raises(ProviderError) as exc:
+        await rt.run(request(deadline=60))
+    assert exc.value.retryable and not isinstance(exc.value, RuntimeTimeout)

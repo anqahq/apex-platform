@@ -4,13 +4,12 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 from dataclasses import dataclass
 from typing import Any
 
 from apex.runtime import AgentRuntime, ChatMessage, ModelClient, ModelSpec
 from apex.runtime.factory import build_runtime
-from apex.services.model_factory import ensure_provider_allowed, is_keyless_provider
+from apex.services.model_factory import resolve_api_key
 
 logger = logging.getLogger(__name__)
 
@@ -112,21 +111,6 @@ class JudgeConfig:
         )
 
 
-def _resolve_judge_api_key(provider: str, api_key_env_var: str | None) -> str | None:
-    """Resolve API key from env. Returns None for keyless providers with no explicit env var."""
-    provider = provider.lower()
-    ensure_provider_allowed(provider)
-    if is_keyless_provider(provider):
-        return os.getenv(api_key_env_var) if api_key_env_var else None
-    env_var = api_key_env_var or {
-        "openai": "OPENAI_API_KEY",
-        "anthropic": "ANTHROPIC_API_KEY",
-        "groq": "GROQ_API_KEY",
-        "azure_openai": "AZURE_OPENAI_API_KEY",
-    }.get(provider, "OPENAI_API_KEY")
-    return os.getenv(env_var)
-
-
 def create_judge_model(config: JudgeConfig) -> ModelSpec:
     """Build the runtime ``ModelSpec`` for the judge from JudgeConfig."""
     if not config.model:
@@ -138,7 +122,7 @@ def create_judge_model(config: JudgeConfig) -> ModelSpec:
     return ModelSpec(
         provider=config.provider,
         model_id=config.model,
-        api_key=_resolve_judge_api_key(config.provider, config.api_key_env_var),
+        api_key=resolve_api_key(config.provider, api_key_env_var=config.api_key_env_var),
         base_url=config.base_url,
         api_version=config.api_version,
     )

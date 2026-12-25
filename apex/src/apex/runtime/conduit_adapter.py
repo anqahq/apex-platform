@@ -342,9 +342,7 @@ def map_error(error: BaseException, *, max_iterations: int = 0) -> BaseException
         return error
     if isinstance(error, MaxIterationsError):
         return MaxIterationsExceeded(max_iterations)
-    if isinstance(error, ConduitTimeoutError):
-        return RuntimeTimeout(str(error) or "Model call timed out")
-    if isinstance(error, TimeoutError):
+    if isinstance(error, ConduitTimeoutError | TimeoutError):
         return ProviderError(str(error) or "Model call timed out", retryable=True)
     if isinstance(error, ConduitProviderError):
         retry_after = getattr(error, "retry_after", None)

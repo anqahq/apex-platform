@@ -1,37 +1,34 @@
 """ChatService records quota usage summed over every model call of a tool loop."""
 
-import dataclasses
+from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
-from conduit.schema.responses import FunctionCall, Response, ToolCall
-from conduit.schema.responses import Usage as CUsage
-
 from apex.core.config import settings
-from apex.runtime import RunRequest, ToolSpec
-from apex.runtime.conduit_adapter import ConduitRuntime
+from apex.runtime import ChatMessage, RunRequest, RunResult, Usage
 from apex.services.chat_service import ChatService
 
 
-async def _echo(args):
-    return "echo"
+class _FakeRuntime:
+    """Returns a result whose usage is already summed over a two-call tool loop."""
 
+    def __init__(self, usage: Usage) -> None:
+        self.usage = usage
+        self.requests: list[RunRequest] = []
 
-ECHO = ToolSpec(name="echo", description="d", input_schema={"type": "object"}, fn=_echo)
+    @asynccontextmanager
+    async def client(self, spec):
+        yield MagicMock()
 
-
-class _Model:
-    def __init__(self, outcomes):
-        self.outcomes = list(outcomes)
-
-    async def chat(self, messages, options=None):
-        return self.outcomes.pop(0)
-
-
-class _ToolInjectingRuntime(ConduitRuntime):
-    async def run(self, request: RunRequest):
-        self.deadline_seen = request.deadline
-        return await super().run(dataclasses.replace(request, tools=[ECHO]))
+    async def run(self, request: RunRequest) -> RunResult:
+        self.requests.append(request)
+        return RunResult(
+            text="done",
+            messages=[*request.messages, ChatMessage(role="assistant", content="done")],
+            tool_calls=[],
+            usage=self.usage,
+            iterations=2,
+        )
 
 
 def _agent() -> MagicMock:
@@ -55,17 +52,7 @@ def _agent() -> MagicMock:
 
 
 async def test_quota_record_receives_usage_summed_over_tool_loop():
-    model = _Model(
-        [
-            Response(
-                content="",
-                usage=CUsage(input_tokens=20, output_tokens=7),
-                tool_calls=[ToolCall(id="c1", function=FunctionCall(name="echo", arguments={}))],
-            ),
-            Response(content="done", usage=CUsage(input_tokens=30, output_tokens=3)),
-        ]
-    )
-    runtime = _ToolInjectingRuntime(lambda _s: model, interceptors=[])
+    runtime = _FakeRuntime(Usage.aggregate([Usage.of(20, 7), Usage.of(30, 3)]))
     agent = _agent()
     agent_repo = AsyncMock()
     agent_repo.get_with_tools = AsyncMock(return_value=agent)
@@ -82,4 +69,4 @@ async def test_quota_record_receives_usage_summed_over_tool_loop():
     await svc.chat(agent.id, "hi", agent.organization_id, principal="p")
 
     quota.record.assert_awaited_once_with(agent.organization_id, 60)
-    assert runtime.deadline_seen == settings.agent_deadline_seconds
+    assert runtime.requests[0].deadline == settings.agent_deadline_seconds

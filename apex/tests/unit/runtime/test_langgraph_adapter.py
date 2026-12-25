@@ -2,6 +2,10 @@ import asyncio
 from collections.abc import Iterator
 from typing import Any
 
+import anthropic
+import groq
+import httpx
+import openai
 import pytest
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage
@@ -15,6 +19,7 @@ from apex.runtime import (
     RuntimeTimeout,
     ToolSpec,
 )
+from apex.runtime.langchain_models import build_chat_model
 from apex.runtime.langgraph_adapter import LangGraphRuntime
 from apex.runtime.retry import RetryPolicy
 
@@ -178,3 +183,83 @@ async def test_complete() -> None:
     r = await rt.complete(SPEC, USER, temperature=0.0, max_tokens=5)
     assert r.text == "pong"
     assert r.usage is not None and r.usage.total_tokens == 4
+
+
+def _request() -> httpx.Request:
+    return httpx.Request("POST", "https://example.invalid/v1")
+
+
+SDK_CONNECTION_ERRORS = [
+    openai.APIConnectionError(request=_request()),
+    openai.APITimeoutError(request=_request()),
+    anthropic.APIConnectionError(request=_request()),
+    anthropic.APITimeoutError(request=_request()),
+    groq.APIConnectionError(request=_request()),
+    groq.APITimeoutError(request=_request()),
+]
+
+
+@pytest.mark.parametrize("error", SDK_CONNECTION_ERRORS, ids=lambda e: type(e).__module__ + "." + type(e).__name__)
+async def test_sdk_connection_error_is_retried(error: Exception) -> None:
+    model = fake([error, text("ok")])
+    rt, sleeps = runtime(model)
+    r = await rt.run(RunRequest(model=SPEC, messages=USER))
+    assert r.text == "ok" and model.calls == 2 and len(sleeps) == 1
+
+
+async def test_sdk_rate_limit_and_5xx_map_to_retryable_provider_error() -> None:
+    response = httpx.Response(429, headers={"retry-after": "2"}, request=_request())
+    limited = openai.RateLimitError("slow down", response=response, body=None)
+    server = anthropic.InternalServerError(
+        "boom", response=httpx.Response(503, request=_request()), body=None
+    )
+    for error, code, after in [(limited, 429, 2.0), (server, 503, None)]:
+        rt, _ = runtime(fake([error]), retry=RetryPolicy(max_attempts=1))
+        with pytest.raises(ProviderError) as exc:
+            await rt.run(RunRequest(model=SPEC, messages=USER))
+        assert exc.value.retryable and exc.value.status_code == code
+        assert exc.value.retry_after == after
+
+
+async def test_non_deadline_timeout_is_provider_error_not_runtime_timeout() -> None:
+    rt, _ = runtime(fake([openai.APITimeoutError(request=_request())]), retry=RetryPolicy(max_attempts=1))
+    with pytest.raises(ProviderError) as exc:
+        await rt.run(RunRequest(model=SPEC, messages=USER, deadline=60))
+    assert exc.value.retryable and not isinstance(exc.value, RuntimeTimeout)
+
+
+async def test_retry_cut_short_by_deadline() -> None:
+    model = fake([HttpError(429), text("ok")])
+    rt, sleeps = runtime(model, retry=RetryPolicy(initial_delay=10, max_delay=10, jitter=0))
+    with pytest.raises(ProviderError):
+        await rt.run(RunRequest(model=SPEC, messages=USER, deadline=5))
+    assert model.calls == 1 and sleeps == []
+
+
+async def test_guard_rejects_mock_outside_test_environment() -> None:
+    built: list[ModelSpec] = []
+
+    def factory(spec: ModelSpec) -> FakeModel:
+        built.append(spec)
+        return fake([text("x")])
+
+    rt = LangGraphRuntime(factory)
+    prod = ModelSpec(provider="mock", model_id="m", environment="production")
+    with pytest.raises(ValueError):
+        await rt.run(RunRequest(model=prod, messages=USER))
+    with pytest.raises(ValueError):
+        await rt.complete(prod, USER)
+    with pytest.raises(ValueError):
+        async with rt.client(prod):
+            pass
+    assert built == []
+
+
+async def test_mock_script_shared_across_nested_calls() -> None:
+    spec = ModelSpec(
+        provider="mock", model_id="m", environment="test", config={"replies": ["one", "two"]}
+    )
+    rt = LangGraphRuntime(build_chat_model)
+    first = await rt.complete(spec, USER)
+    second = await rt.complete(spec, USER)
+    assert (first.text, second.text) == ("one", "two")

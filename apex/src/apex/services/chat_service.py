@@ -2,7 +2,6 @@
 
 import asyncio
 import logging
-import os
 import time
 from contextlib import AsyncExitStack
 from datetime import datetime
@@ -23,7 +22,7 @@ from apex.storage.conversation_state import (
     ConversationStateMetadata,
 )
 from apex.core.config import settings
-from apex.services.model_factory import ensure_provider_allowed, is_keyless_provider
+from apex.services.model_factory import is_keyless_provider, resolve_api_key
 from apex.storage.conversation_state_store import ConversationStateStore
 from apex.runtime import (
     AgentRuntime,
@@ -85,44 +84,19 @@ class ChatService:
         self.quota_service = quota_service
         self.runtime: AgentRuntime = runtime or build_runtime()
 
-    def _resolve_api_key(self, connection: Connection) -> str | None:
-        """Resolve API key for a connection. Returns None for keyless providers."""
-        auth_type = (connection.auth_type or "").lower()
-        if auth_type == "none":
-            return None
-
-        provider = (connection.provider or "").lower()
-        conn_type = (connection.connection_type or "").lower()
-        ensure_provider_allowed(provider)
-
-        # Keyless providers (Ollama, self-hosted): only look up a key if explicitly configured
-        if is_keyless_provider(provider) or is_keyless_provider(conn_type):
-            env_var = connection.api_key_env_var
-            return os.getenv(env_var) if env_var else None
-
-        env_var = connection.api_key_env_var or {
-            "openai": "OPENAI_API_KEY",
-            "anthropic": "ANTHROPIC_API_KEY",
-            "groq": "GROQ_API_KEY",
-            "azure_openai": "AZURE_OPENAI_API_KEY",
-        }.get(provider)
-
-        if not env_var:
-            raise ValueError("No api_key_env_var configured for connection")
-
-        api_key = os.getenv(env_var)
-        if not api_key:
-            raise ValueError(f"{env_var} environment variable not set for connection '{connection.name}'")
-
-        return api_key
-
     def _model_spec(
         self, connection: Connection, runtime_id: str, model_config: dict[str, Any] | None = None
     ) -> ModelSpec:
         """Build a ModelSpec from Connection + ModelRef runtime id."""
         provider = (connection.provider or "").lower()
         conn_type = (connection.connection_type or "").lower()
-        api_key = self._resolve_api_key(connection)
+        api_key = resolve_api_key(
+            provider,
+            connection_type=conn_type,
+            api_key_env_var=connection.api_key_env_var,
+            auth_type=connection.auth_type,
+            label=connection.name,
+        )
         config = connection.config or {}
         return ModelSpec(
             provider=conn_type if is_keyless_provider(conn_type) else provider,
