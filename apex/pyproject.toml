@@ -79,3 +79,5 @@ plugins = ["pydantic.mypy"]
 asyncio_mode = "auto"
 testpaths = ["tests"]
 pythonpath = ["src"]
+addopts = "-m 'not retrieval_eval'"
+markers = ["retrieval_eval: retrieval quality eval against a real PgVectorStore (run with -m retrieval_eval)"]

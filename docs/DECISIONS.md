@@ -21,6 +21,14 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
+## 2026-12-25 · Labeled retrieval eval set and recall@k harness (E4-T1)
+
+**What:** New package `apex.evals.retrieval` (`python -m apex.evals.retrieval [--store memory|pgvector] [--embedding configured|fake] [--write-baseline]`): 12-document synthetic corpus (36 chunks, exact codes/names plus paraphrases), 51 questions labelled by stable chunk keys `source#chunk_index`, recall@1, recall@5 and MRR printed as JSON with embedding model, provider, store and `search_mode`. `--write-baseline` refuses `--embedding fake`. The pgvector run is a `retrieval_eval` pytest marker (`tests/integration/evals`), excluded from the default run via `addopts`. `BASELINE.md` holds the real all-MiniLM-L6-v2 numbers on the memory store. No defaults changed.
+
+**Why:** Every E4 retrieval change must be accepted on numbers. Labels use chunk keys because vector ids are random UUIDs per ingest. The harness ingests through the same embedding service and `ApexVectorStore.add_documents(..., knowledge_base_id=...)` as `finalize_embeddings_for_documents`, without needing a database.
+
+**Alternatives rejected:** Labelling by vector id (changes every ingest); driving `KnowledgeService` itself (needs Postgres, not available on the worker box or for a fast local run); allowing baselines from fake embeddings (hash vectors say nothing about recall).
+
 ## 2026-12-25 — E4-T2: OpenAI-compatible embedding backend
 **What:** `EMBEDDING_PROVIDER=openai_compatible` calls `POST {EMBEDDING_BASE_URL}/embeddings` (optional `EMBEDDING_API_KEY`, `EMBEDDING_QUERY_PREFIX` reserved for T3) with batching, timeout and retry on transport errors/408/429/5xx. `local` is the new default name; `huggingface` stays an alias. Every response is length-checked against `EMBEDDING_DIMENSION`; the API lifespan probes once: a mismatch fails startup, an unreachable service only logs a warning and is retried lazily. `create_embedding_service_from_settings` is now cached per settings, so uploads/worker reuse one instance.
 **Why:** Self-hosted embeddings without the in-process model; wrong-length vectors would corrupt pgvector; `/health` and docker-smoke must not depend on the embedding container.
