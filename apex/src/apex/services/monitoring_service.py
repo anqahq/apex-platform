@@ -1,6 +1,5 @@
 """Monitoring service — aggregates chat event data for the dashboard."""
 
-import asyncio
 from typing import Any
 from uuid import UUID
 
@@ -43,7 +42,7 @@ class MonitoringService:
             return
         error_rate = errors / total
         if error_rate >= threshold:
-            asyncio.create_task(self.webhook_service.fire_event(
+            await self.webhook_service.fire_event(
                 org_id=organization_id,
                 event="monitoring.error_rate.spike",
                 data={
@@ -53,4 +52,4 @@ class MonitoringService:
                     "error_requests": errors,
                     "window_days": 1,
                 },
-            ))
+            )

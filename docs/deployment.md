@@ -11,7 +11,7 @@
 
 ## Quick start (bundled stack)
 
-Runs Postgres, Redis, the API, the eval worker, and the portal in a single compose file.
+Runs Postgres, Redis, the API, the job worker (`apex-worker`), and the portal in a single compose file.
 
 ```bash
 git clone https://github.com/your-org/apex.git
@@ -206,6 +206,7 @@ two scripts with `BACKUP_DATABASE_URL` exported.
 
 ## Scaling
 
-The API and worker are stateless (state is in Postgres and Redis). Run multiple
-replicas behind a load balancer. The eval worker can scale horizontally — each
-instance pulls jobs from the same Redis queue.
+The API and worker are stateless (state is in Postgres; Redis holds rate limits, tokens and quota counters). Run multiple
+replicas behind a load balancer. The `apex-worker` can scale horizontally — each
+instance claims jobs from the Postgres `jobs` table (`FOR UPDATE SKIP LOCKED`), renews the lease of its running job every
+`LEASE_SECONDS/3`, and the schedule tick and webhook retry sweep claim their rows before running them.

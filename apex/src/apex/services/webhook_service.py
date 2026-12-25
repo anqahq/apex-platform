@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
 import httpx
-from redis.asyncio import Redis
 
 from apex.core.security import decrypt_secret, sign_webhook_payload
 from apex.models.webhook import Webhook, WebhookDelivery
@@ -28,11 +28,11 @@ class WebhookService:
         self,
         webhook_repo: WebhookRepository,
         delivery_repo: WebhookDeliveryRepository,
-        redis: Redis | None = None,
+        enqueue: Callable[[UUID], Awaitable[None]] | None = None,
     ) -> None:
         self.webhook_repo = webhook_repo
         self.delivery_repo = delivery_repo
-        self.redis = redis
+        self.enqueue = enqueue
 
     # ── Public API ────────────────────────────────────────────────────────────
 
@@ -82,11 +82,10 @@ class WebhookService:
                 event=event,
                 payload=envelope,
             )
-            if self.redis is not None:
-                from apex.queue import enqueue_webhook_delivery
-                await enqueue_webhook_delivery(self.redis, delivery.id)
+            if self.enqueue is not None:
+                await self.enqueue(delivery.id)
             else:
-                # No Redis in test/dev context — deliver inline (blocking).
+                # No enqueuer in test/dev context — deliver inline (blocking).
                 await self._deliver(delivery.id)
 
     async def _deliver(self, delivery_id: UUID) -> None:

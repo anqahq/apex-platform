@@ -1,6 +1,5 @@
 """Agent CRUD endpoints."""
 
-import asyncio
 import logging
 from typing import Any
 from uuid import UUID
@@ -23,6 +22,7 @@ from apex.repositories.model_ref_repository import ModelRefRepository
 from apex.repositories.tool_repository import AgentToolRepository, ToolRepository
 from apex.repositories.webhook_repository import WebhookDeliveryRepository, WebhookRepository
 from apex.services.agent_service import AgentService
+from apex.jobs.enqueue import webhook_delivery_enqueuer
 from apex.services.webhook_service import WebhookService
 
 logger = logging.getLogger(__name__)
@@ -44,11 +44,10 @@ def get_agent_service(db: AsyncSession = Depends(get_db)) -> AgentService:
 
 
 def get_webhook_service(request: Request, db: AsyncSession = Depends(get_db)) -> WebhookService | None:
-    redis = getattr(request.app.state, "redis", None)
     return WebhookService(
         webhook_repo=WebhookRepository(db),
         delivery_repo=WebhookDeliveryRepository(db),
-        redis=redis,
+        enqueue=webhook_delivery_enqueuer(db),
     )
 
 
@@ -365,7 +364,7 @@ async def update_agent(
         )
 
     if webhook_svc:
-        asyncio.create_task(webhook_svc.fire_event(
+        await webhook_svc.fire_event(
             org_id=organization_id,
             event="agent.updated",
             data={
@@ -373,7 +372,7 @@ async def update_agent(
                 "name": agent.name,
                 "changed_fields": sorted(agent_data.model_fields_set),
             },
-        ))
+        )
 
     await audit.log(
         action=Action.AGENT_UPDATED,
