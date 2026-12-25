@@ -29,5 +29,14 @@ jobs:
         run: |
           curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
             | tar -xz -C /usr/local/bin gitleaks
+      # Pull requests: scan only the PR's own commits. With fetch-depth 0 a full
+      # scan also reads every other branch, so one flagged commit on any branch
+      # would fail every PR.
+      - name: Scan pull request commits
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: gitleaks git . --log-opts="origin/${BASE_REF}..HEAD" --redact --verbose --exit-code 1
       - name: Scan full history
+        if: github.event_name != 'pull_request'
         run: gitleaks git . --redact --verbose --exit-code 1
