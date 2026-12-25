@@ -26,7 +26,7 @@ from apex.core.config import settings
 from apex.core.error_safety import log_exc_info, redact_secrets, safe_error_message
 from apex.core.exceptions import ValidationError
 from apex.runtime.providers import is_keyless_provider
-from apex.services.connection_keys import ConnectionKeyHealth, is_auth_failure, resolve_connection_key
+from apex.services.connection_keys import ConnectionKeyHealth, guard_connection_url, is_auth_failure, resolve_connection_key
 from apex.storage.conversation_state_store import ConversationStateStore
 from apex.runtime import (
     AgentRuntime,
@@ -107,6 +107,7 @@ class ChatService:
         """Build a ModelSpec from Connection + ModelRef runtime id."""
         provider = (connection.provider or "").lower()
         conn_type = (connection.connection_type or "").lower()
+        guard_connection_url(connection)
         api_key = resolve_connection_key(connection)
         config = connection.config or {}
         return ModelSpec(

@@ -59,6 +59,7 @@ export const ALL_PERMISSIONS = [
   "tools:create", "tools:edit", "tools:view", "tools:delete", "tools:*",
   "evaluation:create", "evaluation:edit", "evaluation:view", "evaluation:delete",
   "monitoring:view",
+  "connections:view", "connections:manage",
   "conversations:read",
   "chat:send", "chat:view_own", "chat:*",
   "org:manage", "org:billing", "org:members",

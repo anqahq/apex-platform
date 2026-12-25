@@ -73,7 +73,10 @@ def _client(role_or_perms, repo=None, encryption_key=ENC_KEY):
     app.dependency_overrides[get_current_principal] = lambda: principal
     app.dependency_overrides[get_audit_logger] = lambda: MagicMock(log=AsyncMock())
     app.dependency_overrides[get_connection_service] = lambda: ConnectionService(
-        repo, encryption_key=lambda: encryption_key
+        repo,
+        encryption_key=lambda: encryption_key,
+        shared_key_env_vars=lambda: frozenset({"OPENAI_API_KEY"}),
+        resolver=lambda host: ["93.184.216.34"],
     )
     return TestClient(app, raise_server_exceptions=False), repo
 
@@ -157,12 +160,26 @@ def test_env_connection_works_without_encryption_key():
     assert resp.status_code == 201
 
 
-def test_delete_with_agents_conflicts_unless_forced():
+def test_delete_with_agents_conflicts_and_lists_them():
     repo = FakeRepo(existing=_conn(), agents=["Alpha", "Beta"])
     client, _ = _client("org_admin", repo)
     resp = client.delete(f"/connections/{CONN_ID}")
     assert resp.status_code == 409
     assert "Alpha" in resp.json()["detail"] and "Beta" in resp.json()["detail"]
+    assert "Reassign" in resp.json()["detail"]
     assert not repo.deleted
-    assert client.delete(f"/connections/{CONN_ID}?force=true").status_code == 204
+    assert client.delete(f"/connections/{CONN_ID}?force=true").status_code == 409
+
+
+def test_delete_without_agents_succeeds():
+    repo = FakeRepo(existing=_conn())
+    client, _ = _client("org_admin", repo)
+    assert client.delete(f"/connections/{CONN_ID}").status_code == 204
     assert repo.deleted
+
+
+def test_scoped_api_key_agents_scopes_keep_connections_view():
+    from apex.core.security import _scopes_to_permissions
+
+    assert "connections:view" in _scopes_to_permissions(["agents:read"])
+    assert "connections:view" not in _scopes_to_permissions(["chat:send"])

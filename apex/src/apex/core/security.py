@@ -259,8 +259,8 @@ def generate_public_token(secret_key: str) -> tuple[str, str, str, str]:
 
 
 _SCOPE_TO_PERMISSIONS: dict[str, list[str]] = {
-    "agents:read":      ["agents:view"],
-    "agents:write":     ["agents:create", "agents:edit", "agents:delete"],
+    "agents:read":      ["agents:view", "connections:view"],
+    "agents:write":     ["agents:create", "agents:edit", "agents:delete", "connections:view"],
     "knowledge:read":   ["knowledge:view"],
     "knowledge:write":  ["knowledge:create", "knowledge:edit", "knowledge:delete"],
     "evaluation:read":  ["evaluation:view"],

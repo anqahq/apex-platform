@@ -49,3 +49,70 @@ async def test_stored_key_is_ciphertext_and_get_shows_last4(client: AsyncClient,
     assert body["api_key_last4"] == api_key[-4:]
     assert body["auth_type"] == "stored"
     assert api_key not in got.text and stored not in got.text
+
+
+@pytest.mark.asyncio
+async def test_delete_connection_with_agent_is_409_listing_agent(client: AsyncClient):
+    from tests.integration.api.conftest import create_org_with_agent
+
+    org = await create_org_with_agent(client)
+    agent = await client.get(f"/api/v1/agents/{org.agent_id}", headers=org.headers)
+    name = agent.json()["name"]
+
+    for suffix in ("", "?force=true"):
+        resp = await client.delete(f"/api/v1/connections/{org.connection_id}{suffix}", headers=org.headers)
+        assert resp.status_code == 409, resp.text
+        assert name in resp.json()["detail"]
+    assert (
+        await client.get(f"/api/v1/connections/{org.connection_id}", headers=org.headers)
+    ).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_permission_migration_gives_custom_agent_role_connections_view(client: AsyncClient):
+    import importlib.util
+    from pathlib import Path
+
+    from apex.core.database import AsyncSessionLocal
+
+    path = next(
+        (Path(__file__).resolve().parents[3] / "migrations" / "versions").glob("d6a3c9e4f218_*.py")
+    )
+    spec = importlib.util.spec_from_file_location("perm_migration", path)
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+
+    reg = await client.post("/api/v1/auth/register", json={
+        "email": f"pm-{uuid.uuid4().hex[:8]}@test.com", "password": "Test1234!",
+        "organization_name": f"Org-{uuid.uuid4().hex[:8]}",
+    })
+    assert reg.status_code in (200, 201), reg.text
+    org_id = reg.json()["user"]["current_org_id"]
+    ids = {}
+    async with AsyncSessionLocal() as session:
+        for name, perms in (
+            ("builder", '["agents:create"]'),
+            ("viewer", '["knowledge:view"]'),
+            ("has-it", '["agents:view", "connections:view"]'),
+        ):
+            ids[name] = (
+                await session.execute(
+                    text(
+                        "INSERT INTO roles (id, organization_id, name, permissions, is_system, "
+                        "created_at, updated_at) VALUES (gen_random_uuid(), :org, :name, "
+                        "CAST(:perms AS jsonb), false, now(), now()) RETURNING id"
+                    ),
+                    {"org": org_id, "name": name, "perms": perms},
+                )
+            ).scalar_one()
+        await session.execute(text(migration.UPGRADE_SQL))
+        await session.commit()
+        rows = dict(
+            (await session.execute(
+                text("SELECT name, permissions FROM roles WHERE organization_id = :org"),
+                {"org": org_id},
+            )).all()
+        )
+    assert "connections:view" in rows["builder"] and "agents:create" in rows["builder"]
+    assert "connections:view" not in rows["viewer"]
+    assert rows["has-it"].count("connections:view") == 1

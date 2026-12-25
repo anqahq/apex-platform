@@ -22,7 +22,7 @@ NOW = datetime(2026, 1, 1, tzinfo=timezone.utc)
 def _conn(**over):
     base = dict(
         id=uuid4(), name="prod", provider="openai", connection_type="vendor_api",
-        auth_type="stored", api_key_env_var=None, api_key_encrypted=encrypt(KEY, ENC),
+        auth_type="stored", api_key_env_var=None, api_key_encrypted=encrypt(KEY, ENC), base_url=None,
         key_status="unknown", last_used_at=None,
     )
     return SimpleNamespace(**{**base, **over})
@@ -40,7 +40,10 @@ def test_stored_without_ciphertext_or_with_wrong_key_raises():
 
 
 def test_env_and_none(monkeypatch):
+    from apex.core.config import settings
+
     monkeypatch.setenv("MY_ENV_KEY", KEY)
+    monkeypatch.setattr(settings, "apex_shared_key_env_vars", "MY_ENV_KEY")
     env = _conn(auth_type="env", api_key_env_var="MY_ENV_KEY", api_key_encrypted=None)
     assert resolve_connection_key(env, ENC) == KEY
     assert resolve_connection_key(_conn(auth_type="none", api_key_encrypted=None), ENC) is None
