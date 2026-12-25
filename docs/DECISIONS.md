@@ -21,6 +21,14 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
+## 2026-12-25 — E4-T3: self-hosted embedding service (TEI + bge-small), re-embed CLI
+
+**What:** `docker-compose.yml` gets an `embeddings` service (`ghcr.io/huggingface/text-embeddings-inference:cpu-1.10`, `BAAI/bge-small-en-v1.5`, 384 dims, `embeddings_cache` volume, `/health` check). Compose and `.env.example` default to `EMBEDDING_PROVIDER=openai_compatible` at `http://embeddings:8080/v1` (TEI serves `/v1/embeddings`, verified in its `router/src/http/server.rs`). `EMBEDDING_QUERY_PREFIX` (bge instruction) is applied by `EmbeddingModel.embed_query` only, never to documents. `python -m apex.cli.reembed --kb <id>|--all` deletes a KB's old vectors, resets its `documents` rows to `processing` (committed), then re-embeds; failures leave rows `failed`. The settings default stays `local` (tests, non-compose runs).
+
+**Why:** free, one model load shared by API and workers, no sentence-transformers in the request path. bge-small and MiniLM are both 384-dim so no migration, but vector spaces differ: re-embedding existing KBs is a required one-time operator step. `apex` has no `depends_on` on `embeddings` so `docker-smoke` and `/health` never wait for the model download (T2 makes startup tolerate an unreachable service).
+
+**Alternatives rejected:** Ollama (TEI has the OpenAI route, so no fallback needed); `depends_on: service_healthy` (blocks smoke on a download); a data-preserving migration (no real tenants); prefix baked into the client default (would corrupt non-bge models).
+
 ## 2026-12-25 · Labeled retrieval eval set and recall@k harness (E4-T1)
 
 **What:** New package `apex.evals.retrieval` (`python -m apex.evals.retrieval [--store memory|pgvector] [--embedding configured|fake] [--write-baseline]`): 12-document synthetic corpus (36 chunks, exact codes/names plus paraphrases), 51 questions labelled by stable chunk keys `source#chunk_index`, recall@1, recall@5 and MRR printed as JSON with embedding model, provider, store and `search_mode`. `--write-baseline` refuses `--embedding fake`. The pgvector run is a `retrieval_eval` pytest marker (`tests/integration/evals`), excluded from the default run via `addopts`. `BASELINE.md` holds the real all-MiniLM-L6-v2 numbers on the memory store. No defaults changed.

@@ -38,6 +38,29 @@ services:
     networks:
       - apex_network
 
+  # Embedding service: Hugging Face Text Embeddings Inference (CPU), free and self-hosted.
+  # OpenAI-compatible POST /v1/embeddings. bge-small-en-v1.5 = 384 dims (matches vector(384)).
+  # apex does NOT depend_on this service: the model downloads on first start and the API
+  # must come up (and answer /health) meanwhile.
+  embeddings:
+    image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.10
+    container_name: apex_embeddings
+    command: ["--model-id", "${EMBEDDING_MODEL:-BAAI/bge-small-en-v1.5}", "--port", "8080"]
+    environment:
+      HF_TOKEN: ${HF_TOKEN:-}
+      HUGGINGFACE_HUB_CACHE: /data
+    volumes:
+      - embeddings_cache:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 120s
+    networks:
+      - apex_network
+    restart: unless-stopped
+
   # Apex Backend API
   apex:
     build:
@@ -61,7 +84,11 @@ services:
       # Optional: HuggingFace token for higher rate limits / faster downloads
       HF_TOKEN: ${HF_TOKEN:-}
       # Embedding model configuration
-      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-all-MiniLM-L6-v2}
+      EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-openai_compatible}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-BAAI/bge-small-en-v1.5}
+      EMBEDDING_BASE_URL: ${EMBEDDING_BASE_URL:-http://embeddings:8080/v1}
+      EMBEDDING_API_KEY: ${EMBEDDING_API_KEY:-}
+      EMBEDDING_QUERY_PREFIX: ${EMBEDDING_QUERY_PREFIX:-Represent this sentence for searching relevant passages: }
       EMBEDDING_BATCH_SIZE: ${EMBEDDING_BATCH_SIZE:-32}
       # Conversation state: "redis" (default in Docker) or "memory" (single-process dev only)
       CONVERSATION_STATE_BACKEND: ${CONVERSATION_STATE_BACKEND:-redis}
@@ -138,7 +165,11 @@ services:
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       DEBUG: ${DEBUG:-false}
-      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-all-MiniLM-L6-v2}
+      EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-openai_compatible}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-BAAI/bge-small-en-v1.5}
+      EMBEDDING_BASE_URL: ${EMBEDDING_BASE_URL:-http://embeddings:8080/v1}
+      EMBEDDING_API_KEY: ${EMBEDDING_API_KEY:-}
+      EMBEDDING_QUERY_PREFIX: ${EMBEDDING_QUERY_PREFIX:-Represent this sentence for searching relevant passages: }
       EMBEDDING_BATCH_SIZE: ${EMBEDDING_BATCH_SIZE:-32}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
@@ -222,3 +253,4 @@ volumes:
   postgres_data:
   redis_data:
   huggingface_cache:
+  embeddings_cache:
