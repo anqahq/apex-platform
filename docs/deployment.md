@@ -52,6 +52,18 @@ docker compose -f docker-compose.external-db.yml up -d
 
 See `.env.example` for the full list with comments.
 
+## Tracing (OpenTelemetry, optional)
+
+Tracing is **off by default**: with no endpoint set nothing is installed and nothing is exported. Traces are sent only to the OTLP/HTTP endpoint you set.
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | unset (off) | OTLP/HTTP collector base URL, e.g. `http://otel-collector:4318` (`/v1/traces` is appended) |
+| `OTEL_SERVICE_NAME` | `apex-api` | `service.name` resource attribute |
+| `OTEL_SAMPLE_RATIO` | `1.0` | Fraction of new traces sampled (0.0–1.0); incoming sampling decisions are respected |
+
+Spans cover incoming requests, database queries and outgoing httpx calls. SQL spans contain the statement text but never bound parameters; request/response bodies and headers are not recorded; `/health*` and `/ready` are not traced.
+
 ---
 
 ## Production checklist

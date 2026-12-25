@@ -34,6 +34,7 @@ from apex.api.health import read_migration_heads, router as health_router
 from apex.api.v1.public import public_router
 from apex.core.config import settings
 from apex.core.database import close_db, engine
+from apex.core.telemetry import setup_telemetry, shutdown_telemetry
 from apex.utils.logging import setup_logging
 from redis.asyncio import Redis
 
@@ -154,6 +155,7 @@ async def lifespan(app: FastAPI):
     # Shutdown
     if hasattr(app.state, "redis") and app.state.redis is not None:
         await app.state.redis.aclose()
+    shutdown_telemetry(app, engine)
     await close_db()
 
 
@@ -163,6 +165,10 @@ app = FastAPI(
     debug=settings.debug,
     lifespan=lifespan,
 )
+
+# Tracing is installed here (not in lifespan): middleware cannot be added once the app has started.
+# No-op unless OTEL_EXPORTER_OTLP_ENDPOINT is set.
+setup_telemetry(app, engine, settings)
 
 # CORS middleware
 app.add_middleware(

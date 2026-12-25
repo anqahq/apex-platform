@@ -42,6 +42,11 @@ langchain-core = "^1.9.6"
 langchain-openai = "^1.8.11"
 langchain-anthropic = "^1.9.3"
 langchain-groq = "^1.2.1"
+opentelemetry-sdk = "^1.46.2"
+opentelemetry-exporter-otlp-proto-http = "^1.46.2"
+opentelemetry-instrumentation-fastapi = "^0.67b2"
+opentelemetry-instrumentation-sqlalchemy = "^0.67b2"
+opentelemetry-instrumentation-httpx = "^0.67b2"
 
 [[tool.poetry.source]]
 name = "pytorch-cpu"

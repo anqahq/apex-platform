@@ -58,6 +58,11 @@ class Settings(BaseSettings):
     debug: bool = False
     # Log level: DEBUG, INFO, WARNING, ERROR (set LOG_LEVEL=DEBUG in Docker to see all logs)
     log_level: str = "INFO"
+
+    # OpenTelemetry tracing: off unless an OTLP/HTTP endpoint is set (OTEL_EXPORTER_OTLP_ENDPOINT)
+    otel_exporter_otlp_endpoint: str | None = None
+    otel_service_name: str = "apex-api"
+    otel_sample_ratio: float = 1.0
     
     # Runtime environment; test doubles (mock LLM provider, fake embeddings) require "test"
     environment: str = "development"
