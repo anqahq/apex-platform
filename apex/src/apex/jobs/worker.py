@@ -15,8 +15,8 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from apex.jobs.context import HandlerRegistry, JobContext
-from apex.jobs.enqueue import WEBHOOK_RETRY_SWEEP
-from apex.jobs.registry import PeriodicJob, due_periodic_types, validate_periodic
+from apex.jobs.enqueue import RETENTION_PURGE, SCHEDULE_TICK, WEBHOOK_RETRY_SWEEP
+from apex.jobs.registry import PeriodicJob, utc_day_key, due_periodic_types, validate_periodic
 from apex.repositories.job_repository import JobRepository
 from apex.runtime.contract import AgentRuntime
 
@@ -30,6 +30,8 @@ POLL_INTERVAL = 2.0
 # The sweep must run at least as often as the smallest webhook backoff (60 s).
 PERIODIC_JOBS: tuple[PeriodicJob, ...] = (
     PeriodicJob(WEBHOOK_RETRY_SWEEP, timedelta(seconds=30)),
+    PeriodicJob(SCHEDULE_TICK, timedelta(seconds=30)),
+    PeriodicJob(RETENTION_PURGE, timedelta(days=1), dedupe_key=utc_day_key(RETENTION_PURGE)),
 )
 
 
@@ -52,8 +54,9 @@ async def enqueue_periodic(
     repo = JobRepository(session)
     last = {p.job_type: await repo.last_created_at(p.job_type) for p in table}
     due = due_periodic_types(table, last, now)
+    keys = {p.job_type: p.key(now) for p in table}
     for job_type in due:
-        await repo.enqueue(job_type, {}, dedupe_key=f"periodic:{job_type}")
+        await repo.enqueue(job_type, {}, dedupe_key=keys[job_type])
     return due
 
 

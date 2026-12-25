@@ -2,7 +2,7 @@
 
 import logging
 from datetime import datetime, timezone
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from croniter import croniter
 
@@ -107,7 +107,7 @@ class ScheduleService:
             agent_id=schedule.agent_id,
             user_message=message,
             organization_id=schedule.organization_id,
-            user_id=uuid4(),  # synthetic — no real user session
+            principal=f"schedule:{schedule.id}",  # synthetic — no real user session
         )
         logger.info(
             "Schedule %s fired successfully (agent=%s), response: %s",

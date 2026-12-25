@@ -98,12 +98,12 @@ services:
       retries: 3
       start_period: 40s
 
-  # Evaluation worker (same image as API, consumes Redis queue, runs judge, writes scores)
-  apex-eval-worker:
+  # Job worker: evaluation, webhook, schedule and retention jobs (Postgres job table)
+  apex-worker:
     build:
       context: .
       dockerfile: apex/Dockerfile
-    container_name: apex_eval_worker
+    container_name: apex_worker
     environment:
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-apex_db}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
@@ -113,6 +113,8 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       GROQ_API_KEY: ${GROQ_API_KEY:-}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-all-MiniLM-L6-v2}
+      EMBEDDING_BATCH_SIZE: ${EMBEDDING_BATCH_SIZE:-32}
     depends_on:
       postgres:
         condition: service_healthy
@@ -126,36 +128,12 @@ services:
       - apex_network
     restart: unless-stopped
     command: sh -c "export PYTHONPATH=/app/src:$$PYTHONPATH && python -m apex.worker"
-
-  # Schedule worker — polls for due agent schedules and fires them
-  apex-schedule-worker:
-    build:
-      context: .
-      dockerfile: apex/Dockerfile
-    container_name: apex_schedule_worker
-    environment:
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-apex_db}
-      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
-      LOG_LEVEL: ${LOG_LEVEL:-INFO}
-      DEBUG: ${DEBUG:-false}
-      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-all-MiniLM-L6-v2}
-      EMBEDDING_BATCH_SIZE: ${EMBEDDING_BATCH_SIZE:-32}
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-      GROQ_API_KEY: ${GROQ_API_KEY:-}
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    volumes:
-      - ./apex:/app
-      - /app/__pycache__
-      - huggingface_cache:/root/.cache/huggingface
-    networks:
-      - apex_network
-    restart: unless-stopped
-    command: sh -c "export PYTHONPATH=/app/src:$$PYTHONPATH && python -m apex.schedule_worker"
+    healthcheck:
+      test: ["CMD-SHELL", "PYTHONPATH=/app/src python -c \"from apex.jobs.worker import heartbeat_age; raise SystemExit(0 if heartbeat_age() < 60 else 1)\""]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
 
   # Portal Frontend
   portal:

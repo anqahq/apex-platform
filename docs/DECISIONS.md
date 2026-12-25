@@ -21,6 +21,24 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
+## 2026-12-25 — Schedules and retention run as periodic jobs in the one worker (E5-T3B)
+
+**What:** `schedule_tick` (30 s) and `retention_purge` (daily, dedupe key `periodic:retention_purge:<UTC date>`)
+are entries in `PERIODIC_JOBS` handled by the registry-based `apex.worker`. `schedule_worker.py`, the
+Redis key `apex:retention:last_run` and the separate worker containers are gone: compose has one
+`apex-worker` with a heartbeat healthcheck (also in the external-db compose). `ScheduleService.fire` now
+passes `principal=f"schedule:{schedule.id}"` (it passed `user_id`, a `TypeError` on every run). The
+`ChatService` wiring moved from `routes/chat.py` into `services/chat_wiring.build_chat_service`, used by the
+API and the schedule job; the worker loads the embedding model once, lazily, and no longer sets
+`load_dotenv(override=True)`.
+
+**Why:** one process and one durable queue; same chat wiring avoids drift (guardrail-less, state-less
+scheduled runs aside); the schedule bug was a real defect.
+
+**Alternatives rejected:** keeping a separate schedule container (second embedding model copy, no health
+signal); Redis idempotency key for retention (extra state outside Postgres); duplicating the ChatService
+wiring in the worker.
+
 ## 2026-12-25 · Evaluation runs and webhook deliveries move to the job table (E5-T3)
 
 **What:** Job types `evaluation_run` (`{run_id}`, `max_attempts=3`, crash recovery only), `webhook_delivery` (`{delivery_id}`) and periodic `webhook_retry_sweep` (30 s, below the 60 s first backoff) with handlers in `apex/jobs/handlers.py`. Routes enqueue via `JobRepository.enqueue` in the run's own transaction (the suite route no longer commits first and enqueues after) and the "Redis unavailable" 503 is gone for run creation. `WebhookService` takes an injected `enqueue` (inline delivery stays when `None`); the delivery row and its job share the request transaction. A re-claimed evaluation job (attempt > 1) resets a `running` run to `pending` before `process_evaluation_job` (which still marks failures `failed`, so the job succeeds and failed runs are not retried). Deleted `queue.py` and `webhook_worker.py` (and its compose service); `apex.worker` now runs the job worker plus the daily retention check. E2 evaluation contract test asserts the queued `jobs` row and runs it through the registry.

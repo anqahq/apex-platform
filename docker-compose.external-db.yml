@@ -1,4 +1,4 @@
-# Apex + portal + Redis + eval worker; you supply PostgreSQL (pgvector) via DATABASE_URL.
+# Apex + portal + Redis + job worker; you supply PostgreSQL (pgvector) via DATABASE_URL.
 #
 # Prerequisites on your database:
 #   CREATE EXTENSION IF NOT EXISTS vector;
@@ -107,11 +107,11 @@ services:
       retries: 3
       start_period: 40s
 
-  apex-eval-worker:
+  apex-worker:
     build:
       context: .
       dockerfile: apex/Dockerfile
-    container_name: apex_eval_worker_external_db
+    container_name: apex_worker_external_db
     environment:
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
@@ -121,6 +121,8 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       GROQ_API_KEY: ${GROQ_API_KEY:-}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-all-MiniLM-L6-v2}
+      EMBEDDING_BATCH_SIZE: ${EMBEDDING_BATCH_SIZE:-32}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
@@ -134,6 +136,12 @@ services:
       - apex_network
     restart: unless-stopped
     command: sh -c "export PYTHONPATH=/app/src:$$PYTHONPATH && python -m apex.worker"
+    healthcheck:
+      test: ["CMD-SHELL", "PYTHONPATH=/app/src python -c \"from apex.jobs.worker import heartbeat_age; raise SystemExit(0 if heartbeat_age() < 60 else 1)\""]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
 
 networks:
   apex_network:

@@ -110,7 +110,9 @@ def test_default_registry_and_periodic_sweep_interval():
     from apex.services.webhook_service import _RETRY_BACKOFF
 
     registry = handlers.build_default_handlers(object())
-    assert set(registry) == {"evaluation_run", "webhook_delivery", "webhook_retry_sweep"}
+    assert set(registry) == {
+        "evaluation_run", "webhook_delivery", "webhook_retry_sweep", "schedule_tick", "retention_purge"
+    }
     validate_periodic(PERIODIC_JOBS, registry)
     sweep = next(p for p in PERIODIC_JOBS if p.job_type == "webhook_retry_sweep")
     assert sweep.interval.total_seconds() <= min(_RETRY_BACKOFF)

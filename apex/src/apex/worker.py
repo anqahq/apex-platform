@@ -12,19 +12,13 @@ import asyncio
 import logging
 import signal
 from collections.abc import Callable
-from datetime import datetime, timezone
 from uuid import UUID
-
-from dotenv import load_dotenv
-
-load_dotenv(override=True)
 
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from apex.core.config import settings
 from apex.core.database import AsyncSessionLocal, close_db
-from apex import retention_worker
 from apex.repositories.evaluation_repository import (
     EvaluationRunRepository,
     EvaluationScoreRepository,
@@ -37,21 +31,6 @@ from apex.storage.conversation_state_store import ConversationStateStore
 from apex.utils.logging import setup_logging
 
 logger = logging.getLogger(__name__)
-
-async def _maybe_run_retention(redis: Redis) -> None:
-    """Run the retention worker once per calendar day (UTC), guarded by a Redis timestamp key."""
-    today_iso = datetime.now(timezone.utc).date().isoformat()
-    last_run = await redis.get("apex:retention:last_run")
-    if last_run == today_iso:
-        return
-    try:
-        async with AsyncSessionLocal() as session:
-            await retention_worker.run_once(session, redis)
-        await redis.set("apex:retention:last_run", today_iso)
-        logger.info("Retention worker completed for %s", today_iso)
-    except Exception:
-        logger.exception("Retention worker failed")
-
 
 async def process_evaluation_job(
     run_id: UUID,
@@ -94,17 +73,8 @@ async def process_evaluation_job(
                 await session.rollback()
 
 
-async def _retention_loop(redis: Redis, shutdown: asyncio.Event) -> None:
-    while not shutdown.is_set():
-        await _maybe_run_retention(redis)
-        try:
-            await asyncio.wait_for(shutdown.wait(), timeout=60)
-        except asyncio.TimeoutError:
-            pass
-
-
 async def main() -> None:
-    """Run the job worker (all job types) plus the daily retention check."""
+    """Run the job worker (all job types, periodic ones included) incl. schedules and retention."""
     from apex.jobs.handlers import build_default_handlers
     from apex.jobs.worker import run_worker
 
@@ -117,7 +87,6 @@ async def main() -> None:
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, shutdown.set)
 
-    retention = asyncio.create_task(_retention_loop(redis, shutdown))
     try:
         await run_worker(
             handlers=build_default_handlers(redis),
@@ -128,7 +97,6 @@ async def main() -> None:
         )
     finally:
         shutdown.set()
-        await retention
         await redis.aclose()
         await close_db()
         logger.info("Job worker stopped")
