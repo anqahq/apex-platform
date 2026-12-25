@@ -21,6 +21,12 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
+## 2026-12-25 · Real health and readiness endpoints (E8-T3)
+**Commit:** pending
+**What:** `apex/api/health.py`: `GET /health/live` (no dependencies) and `GET /health/ready` (db, redis, embedding, migrations, startup checks run concurrently, 2 s each; 200 `ok` / 503 `unavailable`, values `ok|error|n/a`, no exception text in the body, errors logged by type). Migration heads are read once in the lifespan from `apex/migrations` and compared with `alembic_version`. `/health` and `/ready` unchanged.
+**Why:** `/ready` was only a startup flag; orchestrators need to know whether DB, migrations and the embedding model are actually usable.
+**Alternatives rejected:** making `/ready` an alias (its `ready`/`starting` bodies differ from the new shape); computing heads per request (disk reads on every probe).
+
 ## 2026-12-25 · Backup/restore scripts and restore drill (E8-T4)
 **Commit:** pending
 **What:** `scripts/backup.sh` / `scripts/restore.sh` (pg_dump custom format, retention, `--yes` guard, `pg_restore --list` check), bundled-stack or `BACKUP_DATABASE_URL` mode, documented drill in `docs/deployment.md`, fake-binary unit tests.
