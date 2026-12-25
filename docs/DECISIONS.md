@@ -21,6 +21,14 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
+## 2026-12-25 · PyJWT + pwdlib (argon2) with rehash on login (E6-T1)
+
+**What:** `core/security.py` uses PyJWT (same claims, HS256, expiry; `jwt.PyJWTError` caught) instead of python-jose, and pwdlib `PasswordHash((Argon2Hasher(), BcryptHasher()))` with default parameters for user passwords. New hashes are argon2; `login` uses `verify_and_update_password` and stores the argon2 rehash when the stored hash is bcrypt. API keys and agent public tokens stay on bcrypt (`hash_token`/`verify_token_hash`, not rehashed). `python-jose` (and its `ecdsa`/`rsa`/`pyasn1`) and the unused `passlib` are removed; `cryptography` is now declared directly (Fernet used to get it via jose's extra); `bcrypt` stays. No bulk rehash: existing hashes upgrade on next login.
+
+**Why:** python-jose has a critical Dependabot alert with no patched version, and `ecdsa` has none either; passlib is unmaintained and unused. Argon2 is the current default for password storage.
+
+**Alternatives rejected:** Moving token hashes to argon2 (they are high-entropy, checked rarely, and existing rows must keep verifying); a migration rehashing all users (impossible without plaintext; no real users); custom argon2 cost parameters (operator chose defaults).
+
 ## 2026-12-25 · Alembic runs on asyncpg; psycopg2-binary removed (E6-T2)
 
 **What:** `migrations/env.py` uses Alembic's async pattern (`async_engine_from_config`, `connection.run_sync(do_run_migrations)`, `asyncio.run`) with the app's `postgresql+asyncpg://` URL; offline mode is unchanged. The connection retry now catches SQLAlchemy `OperationalError`/`OSError` instead of psycopg2 classes. `psycopg2-binary` is removed from `pyproject.toml` and `poetry.lock`.
