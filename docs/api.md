@@ -120,3 +120,7 @@ curl http://localhost:8000/api/v1/monitoring/summary \
 curl http://localhost:8000/api/v1/monitoring/usage \
   -H "Authorization: Bearer $TOKEN"
 ```
+
+## Optional features
+
+`GET /api/v1/meta/features` (public) returns the enabled `APEX_FEATURES` set. Routes of `schedules`, `webhooks`, `sso`, `custom_roles`, `agent_versioning` (off by default) and `retention` (on by default) answer `404` while their switch is off.

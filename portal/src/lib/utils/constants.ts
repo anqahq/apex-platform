@@ -5,10 +5,7 @@ export const API_ENDPOINTS = {
   CHAT: "/chat",
   KNOWLEDGE: "/knowledge",
   SCHEMAS: "/schemas",
-  PLAYBOOKS: "/playbooks",
   TOOLS: "/tools",
-  FINE_TUNING: "/fine-tuning",
-  EXPERIMENTS: "/experiments",
   MONITORING: "/monitoring",
 } as const
 

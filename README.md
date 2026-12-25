@@ -50,10 +50,19 @@ Full deployment guide: [docs/deployment.md](docs/deployment.md)
 - **Weak spot clustering** — Group low-scoring conversations by topic
 - **Monitoring** — Token usage, latency, error rate, tool call counts per agent
 
+### Optional features (`APEX_FEATURES`)
+
+Switched by the comma-separated `APEX_FEATURES` variable; `retention` is on by default, the rest are off. Setting the variable replaces the default.
+
+- `schedules` — background agent triggers
+- `webhooks` — outbound event webhooks
+- `agent_versioning` — version history and rollback
+- `retention` — data retention policies (on by default)
+
 ### Enterprise (license required)
 
-- SSO (SAML / OIDC)
-- Advanced RBAC (custom roles)
+- SSO (SAML / OIDC) — switch `sso`
+- Advanced RBAC (custom roles) — switch `custom_roles`
 - Audit log export (CSV / JSON / SIEM)
 - API key management
 

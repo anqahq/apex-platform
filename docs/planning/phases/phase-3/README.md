@@ -26,7 +26,7 @@ blockers — ship them first.** The rest can be parallelized.
 | 3.5 | [Usage quotas & cost caps](PHASE_3_5_IMPL.md) | Billing / runaway protection | **Phase 1.5 per-agent accounting**, webhooks (2.1) |
 | 3.6 | [Retention policies](PHASE_3_6_IMPL.md) | GDPR erasure / data minimisation | 3.2 (audit), eval worker |
 | 3.7 | [Agent versioning & rollback](PHASE_3_7_IMPL.md) | Safe prompt changes | `agent_service` PATCH path |
-| 3.8 | [Fine-tuning data export](PHASE_3_8_IMPL.md) | Eval scores → training signal | evaluation + saved conversations (stubs exist) |
+| 3.8 | [Fine-tuning data export](../../archive/PHASE_3_8_IMPL.md) — removed in E7 | Eval scores → training signal | evaluation + saved conversations (stubs exist) |
 
 ---
 

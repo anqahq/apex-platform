@@ -71,35 +71,12 @@ frontend/
 │   │   │   │   └── [id]/
 │   │   │   │       └── page.tsx         # Schema detail/edit
 │   │   │   │
-│   │   │   ├── playbooks/               # Playbook management
-│   │   │   │   ├── page.tsx             # Playbook list
-│   │   │   │   ├── new/
-│   │   │   │   │   └── page.tsx         # Create playbook
-│   │   │   │   └── [id]/
-│   │   │   │       └── page.tsx         # Playbook detail/edit
-│   │   │   │
 │   │   │   ├── tools/                   # Tool management
 │   │   │   │   ├── page.tsx             # Tool list
 │   │   │   │   ├── new/
 │   │   │   │   │   └── page.tsx         # Create tool
 │   │   │   │   └── [id]/
 │   │   │   │       └── page.tsx         # Tool detail/edit
-│   │   │   │
-│   │   │   ├── fine-tuning/            # Fine-tuning
-│   │   │   │   ├── page.tsx             # Fine-tuning jobs list
-│   │   │   │   ├── new/
-│   │   │   │   │   └── page.tsx         # Create fine-tuning job
-│   │   │   │   └── [id]/
-│   │   │   │       └── page.tsx         # Job detail/progress
-│   │   │   │
-│   │   │   ├── experiments/            # Experimentation
-│   │   │   │   ├── page.tsx             # Experiment list
-│   │   │   │   ├── new/
-│   │   │   │   │   └── page.tsx         # Create experiment
-│   │   │   │   └── [id]/
-│   │   │   │       ├── page.tsx         # Experiment detail
-│   │   │   │       └── compare/
-│   │   │   │           └── page.tsx     # Compare experiments
 │   │   │   │
 │   │   │   └── monitoring/             # Monitoring dashboard
 │   │   │       ├── page.tsx             # Main dashboard
@@ -157,34 +134,16 @@ frontend/
 │   │   │   ├── SchemaForm.tsx
 │   │   │   └── SchemaVisualizer.tsx
 │   │   │
-│   │   ├── playbooks/                   # Playbook components
-│   │   │   ├── PlaybookEditor.tsx
-│   │   │   ├── PlaybookForm.tsx
-│   │   │   └── ScenarioBuilder.tsx
-│   │   │
 │   │   ├── tools/                       # Tool components
 │   │   │   ├── ToolCard.tsx
 │   │   │   ├── ToolForm.tsx
 │   │   │   └── ToolSchemaEditor.tsx
-│   │   │
-│   │   ├── fine-tuning/                 # Fine-tuning components
-│   │   │   ├── FineTuningJobCard.tsx
-│   │   │   ├── FineTuningForm.tsx
-│   │   │   ├── TrainingProgress.tsx
-│   │   │   └── ModelSelector.tsx
-│   │   │
-│   │   ├── experiments/                 # Experiment components
-│   │   │   ├── ExperimentCard.tsx
-│   │   │   ├── ExperimentForm.tsx
-│   │   │   ├── ExperimentComparison.tsx
-│   │   │   └── MetricsChart.tsx
 │   │   │
 │   │   ├── monitoring/                  # Monitoring components
 │   │   │   ├── MetricsDashboard.tsx
 │   │   │   ├── PerformanceChart.tsx
 │   │   │   ├── ToolUsageChart.tsx
 │   │   │   ├── ResponseLogs.tsx
-│   │   │   └── ExperimentMetrics.tsx
 │   │   │
 │   │   └── shared/                      # Shared components
 │   │       ├── LoadingSpinner.tsx
@@ -200,10 +159,7 @@ frontend/
 │   │   │   ├── chat.ts                  # Chat API calls
 │   │   │   ├── knowledge.ts            # Knowledge API calls
 │   │   │   ├── schemas.ts               # Schema API calls
-│   │   │   ├── playbooks.ts             # Playbook API calls
 │   │   │   ├── tools.ts                 # Tool API calls
-│   │   │   ├── fine-tuning.ts           # Fine-tuning API calls
-│   │   │   ├── experiments.ts           # Experiment API calls
 │   │   │   └── monitoring.ts            # Monitoring API calls
 │   │   │
 │   │   ├── hooks/                       # Custom React hooks
@@ -231,10 +187,7 @@ frontend/
 │   │       ├── chat.ts
 │   │       ├── knowledge.ts
 │   │       ├── schema.ts
-│   │       ├── playbook.ts
-│   │       ├── tool.ts
-│   │       ├── fine-tuning.ts
-│   │       └── experiment.ts
+│   │       └── tool.ts
 │   │
 │   └── providers/                      # React context providers
 │       ├── QueryProvider.tsx            # TanStack Query provider
@@ -273,37 +226,16 @@ frontend/
 - Schema validation
 - LLM analysis results display
 
-### 5. Playbook Management
-- Playbook editor
-- Scenario builder
-- Training data preview
-- Playbook templates
-
 ### 6. Tool Management
 - Tool list
 - Tool creation form
 - Schema editor for tool parameters
 - Tool testing interface
 
-### 7. Fine-tuning
-- Fine-tuning job creation
-- Model selection
-- Training progress tracking
-- Job history
-- Model comparison
-
-### 8. Experimentation
-- Experiment creation
-- A/B test configuration
-- Experiment comparison dashboard
-- Metrics visualization
-- Results analysis
-
-### 9. Monitoring
+### 7. Monitoring
 - Performance metrics dashboard
 - Response logs
 - Tool usage analytics
-- Experiment tracking
 - Real-time updates
 
 ## Component Patterns
@@ -352,7 +284,6 @@ const form = useForm<AgentFormData>({
 ## Real-time Features
 
 - **Chat**: WebSocket connection for real-time messages
-- **Fine-tuning Progress**: Server-Sent Events (SSE) for job updates
 - **Monitoring**: Polling or WebSocket for live metrics
 
 ## Next Steps
@@ -366,4 +297,3 @@ const form = useForm<AgentFormData>({
 7. Build authentication flow
 8. Implement core pages (agents, chat, knowledge)
 9. Add monitoring dashboard
-10. Implement fine-tuning and experimentation UIs

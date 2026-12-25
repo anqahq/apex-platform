@@ -24,7 +24,7 @@ else:
 
 from apex.api.dependencies import require_feature
 from apex.api.error_handlers import register_error_handlers
-from apex.api.v1.routes import agents, auth, chat, connections, evaluation, fine_tuning, knowledge, model_refs, monitoring, schedules, tools, webhooks
+from apex.api.v1.routes import agents, auth, chat, connections, evaluation, knowledge, model_refs, monitoring, schedules, tools, webhooks
 from apex.api.v1.routes.meta import router as meta_router
 from apex.api.v1.routes.api_keys import router as api_keys_router
 from apex.api.v1.routes.audit_logs import router as audit_logs_router
@@ -390,7 +390,6 @@ app.include_router(connections.router, prefix="/api/v1")
 app.include_router(model_refs.router, prefix="/api/v1")
 app.include_router(tools.router, prefix="/api/v1")
 app.include_router(evaluation.router, prefix="/api/v1")
-app.include_router(fine_tuning.router, prefix="/api/v1")
 app.include_router(monitoring.router, prefix="/api/v1")
 app.include_router(chat.router, prefix="/api/v1/agents")  # Chat routes are under /agents
 app.include_router(

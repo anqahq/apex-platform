@@ -10,7 +10,7 @@
 | ORM models | `apex/src/apex/models/` |
 | DB/auth config | `apex/src/apex/core/` |
 | Vector store | `apex/src/apex/storage/` |
-| Job worker (eval, webhook, schedule, retention) | `apex/src/apex/worker.py`, `apex/src/apex/jobs/` |
+| Job worker (eval; webhook, schedule, retention per `APEX_FEATURES`) | `apex/src/apex/worker.py`, `apex/src/apex/jobs/` |
 | Frontend pages | `portal/src/app/(dashboard)/` |
 | API client (FE) | `portal/src/lib/api/` |
 | Custom hooks | `portal/src/lib/hooks/` |
@@ -58,6 +58,12 @@ Next.js App Router → TanStack Query (server state) → Axios → /api/v1
 
 ---
 
+## Optional features (`APEX_FEATURES`, comma-separated)
+
+`schedules`, `webhooks`, `sso`, `custom_roles`, `agent_versioning` — off by default; `retention` — on by default. Disabled → routes 404, portal hides them.
+
+---
+
 ## Key Data Model Summary
 
 ```
@@ -82,6 +88,7 @@ EvaluationRun ── EvaluationJudgeConfig
 /model-refs        CRUD
 /evaluation/judge-configs   CRUD
 /evaluation/runs            CRUD + /runs/{id}/scores/{id}/review
+/meta/features             enabled APEX_FEATURES set
 ```
 
 ---

@@ -14,7 +14,6 @@ import { SavedConversationList } from "@/components/evaluation/SavedConversation
 import { ScoreTrendsChart } from "@/components/evaluation/ScoreTrendsChart"
 import { TestSuiteSection } from "@/components/evaluation/TestSuiteSection"
 import { WeakSpotsView } from "@/components/evaluation/WeakSpotsView"
-import { ExportPanel } from "@/components/evaluation/ExportPanel"
 import { useState } from "react"
 
 const STATUS_OPTIONS = [
@@ -102,7 +101,6 @@ export default function EvaluationPage() {
           </p>
         </div>
         <div className="flex gap-2">
-          <ExportPanel />
           {tab === "runs" && (
             <>
               <Button
