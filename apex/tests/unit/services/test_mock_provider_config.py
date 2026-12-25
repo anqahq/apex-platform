@@ -81,7 +81,7 @@ def test_chat_model_spec_raises_value_error_for_mock_outside_test(monkeypatch):
     """Chat routes map ValueError to 400 (routes/chat.py), so this is a 4xx, never a 500."""
     monkeypatch.setattr(settings, "environment", "production")
     conn = SimpleNamespace(
-        provider="mock", connection_type="mock", api_key_env_var=None, auth_type="none",
+        provider="mock", connection_type="mock", api_key_env_var=None, auth_type="api_key",
         name="c", base_url=None, config={},
     )
     svc = ChatService.__new__(ChatService)

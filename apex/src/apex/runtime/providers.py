@@ -54,11 +54,11 @@ def resolve_api_key(
     Raises:
         ValueError: provider not allowed, no env var configured, or the variable is unset.
     """
+    if (auth_type or "").lower() == "none":
+        return None
     provider = (provider or "").lower()
     conn_type = (connection_type or "").lower()
     ensure_provider_allowed(provider)
-    if (auth_type or "").lower() == "none":
-        return None
 
     if is_keyless_provider(provider) or is_keyless_provider(conn_type):
         return os.getenv(api_key_env_var) if api_key_env_var else None

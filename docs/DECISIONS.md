@@ -26,8 +26,7 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 **What:** `ConnectionService.create/update_connection` and `ModelRefService.create/update_model_ref`
 call `ensure_provider_allowed` (via `ensure_connection_provider_allowed`) on the connection's
 `provider` and `connection_type` and raise `ValidationError` (HTTP 400) outside `environment == "test"`.
-`resolve_api_key` now checks the provider before the `auth_type == "none"` shortcut, so a `mock`
-connection with `auth_type=none` no longer slips past chat-time validation. Chat routes already map
+Chat routes already map
 the resulting `ValueError` to 400; pinned by a unit test.
 
 **Why:** `mock` could be saved in production and only failed at chat time.
