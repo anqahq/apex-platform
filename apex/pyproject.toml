@@ -12,11 +12,13 @@ build-backend = "poetry.core.masonry.api"
 
 [tool.poetry.dependencies]
 python = "^3.11"
-sentence-transformers = {version = ">=2.3.0", optional = true}
+sentence-transformers = {version = ">=5.6.0", optional = true}
 # CPU-only build: Apex runs embeddings on CPU; the default PyPI wheel on Linux pulls ~4 GB of CUDA libraries.
+# Stable release only: sentence-transformers 5.2.0 pulled transformers 5.0.0rc3 (a release candidate with advisories).
+transformers = {version = ">=5.10.0,<6", optional = true}
 torch = [
-    {version = "2.7.1", source = "pytorch-cpu", markers = "sys_platform == 'linux' or sys_platform == 'win32'", optional = true},
-    {version = "2.7.1", source = "pypi", markers = "sys_platform == 'darwin'", optional = true},
+    {version = "2.16.0", source = "pytorch-cpu", markers = "sys_platform == 'linux' or sys_platform == 'win32'", optional = true},
+    {version = "2.16.0", source = "pypi", markers = "sys_platform == 'darwin'", optional = true},
 ]
 pydantic = {extras = ["email"], version = "2.10.0"}
 email-validator = "^2.0.0"
@@ -46,7 +48,7 @@ pwdlib = {extras = ["argon2"], version = "^0.4.2"}
 cryptography = "^51.0.1"
 
 [tool.poetry.extras]
-local-embeddings = ["sentence-transformers", "torch"]
+local-embeddings = ["sentence-transformers", "torch", "transformers"]
 
 [[tool.poetry.source]]
 name = "pytorch-cpu"
