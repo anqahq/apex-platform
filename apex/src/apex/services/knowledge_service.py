@@ -2,6 +2,7 @@
 
 import logging
 import re
+from collections.abc import Awaitable
 from typing import TYPE_CHECKING, Any, Callable, Optional
 from uuid import UUID
 
@@ -237,15 +238,15 @@ class KnowledgeService:
         documents: list[dict],
         chunk_size: int,
         chunk_overlap: int,
-        schedule_embedding: Callable[[UUID, list[UUID]], None],
+        enqueue_embedding: Callable[[UUID, list[UUID]], Awaitable[None]],
     ) -> list["Document"]:
-        """Chunk and persist documents, commit, then schedule background embedding."""
+        """Chunk and persist documents; the embedding job commits with the chunk rows."""
         created = await self.upload_documents(
             knowledge_base_id, documents, chunk_size, chunk_overlap
         )
         if created:
+            await enqueue_embedding(knowledge_base_id, [d.id for d in created])
             await self.doc_repo.session.commit()
-            schedule_embedding(knowledge_base_id, [d.id for d in created])
         return created
 
     async def list_tools(self, knowledge_base_id: UUID) -> list["Tool"]:
