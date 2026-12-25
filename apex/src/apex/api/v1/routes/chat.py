@@ -3,6 +3,8 @@
 import logging
 from uuid import UUID
 
+from apex.api.middleware import get_request_id
+from apex.core.error_safety import redact_secrets
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -68,6 +70,7 @@ def get_chat_service(
 async def chat_with_agent(
     agent_id: UUID,
     chat_request: ChatRequest,
+    request: Request,
     db: AsyncSession = Depends(get_db),
     user_data: dict = Depends(get_current_principal),
     chat_service: ChatService = Depends(get_chat_service),
@@ -113,10 +116,14 @@ async def chat_with_agent(
             detail=str(e),
         )
     except Exception as e:
-        logger.error(f"Unexpected chat error: {e}", exc_info=True)
+        rid = get_request_id(request)
+        logger.error(
+            "Unexpected chat error: %s", redact_secrets(str(e)), exc_info=True,
+            extra={"request_id": rid},
+        )
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Chat execution failed: {str(e)}",
+            detail=f"Chat execution failed. Request ID: {rid}",
         )
 
 

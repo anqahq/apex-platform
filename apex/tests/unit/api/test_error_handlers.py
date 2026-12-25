@@ -34,4 +34,4 @@ def test_status_mapping(exc, code) -> None:
 
     resp = TestClient(app).get("/x")
     assert resp.status_code == code
-    assert resp.json() == {"detail": exc.message}
+    assert resp.json() == {"detail": exc.message, "request_id": None}

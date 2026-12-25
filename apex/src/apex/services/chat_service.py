@@ -21,6 +21,7 @@ from apex.storage.conversation_state import (
     ConversationStateMetadata,
 )
 from apex.core.config import settings
+from apex.core.error_safety import redact_secrets, safe_error_message
 from apex.runtime.providers import is_keyless_provider, resolve_api_key
 from apex.storage.conversation_state_store import ConversationStateStore
 from apex.runtime import (
@@ -344,7 +345,7 @@ class ChatService:
             result = await self.runtime.run(request)
         except Exception as e:
             _invoke_error = e
-            logger.error(f"Agent invocation failed: {e}")
+            logger.error("Agent invocation failed: %s", redact_secrets(str(e)), exc_info=True)
             if self.chat_event_repo:
                 try:
                     await self.chat_event_repo.record(
@@ -357,13 +358,13 @@ class ChatService:
                         tool_names=[],
                         duration_ms=int((time.monotonic() - _invoke_start) * 1000),
                         success=False,
-                        error_message=str(e),
+                        error_message=safe_error_message(e),
                         source=source,
                         token_id=token_id,
                     )
                 except Exception:
                     pass
-            raise ValueError(f"Agent execution failed: {str(e)}")
+            raise ValueError(safe_error_message(e)) from e
 
         # Extract response content
         response_content = result.text
