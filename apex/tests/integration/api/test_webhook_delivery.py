@@ -60,7 +60,7 @@ async def test_fire_event_creates_delivered_record(client: AsyncClient):
 
         webhook_repo = WebhookRepository(session)
         delivery_repo = WebhookDeliveryRepository(session)
-        svc = WebhookService(webhook_repo=webhook_repo, delivery_repo=delivery_repo)
+        svc = WebhookService(webhook_repo=webhook_repo, delivery_repo=delivery_repo, enabled=True)
 
         with patch("apex.services.webhook_service.httpx.AsyncClient") as mock_cls:
             mock_http = AsyncMock()

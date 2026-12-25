@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Any, AsyncIterator, Optional
+from typing import Any, Optional
 from uuid import UUID
 
 from sqlalchemy import cast, delete, select, update
@@ -442,39 +442,6 @@ class EvaluationScoreRepository(BaseRepository[EvaluationScore]):
                 messages=conv.messages or [],
             ))
         return rows
-
-    async def iter_scored_conversations(
-        self,
-        org_id: UUID,
-        agent_id: UUID | None = None,
-        date_from: datetime | None = None,
-        date_to: datetime | None = None,
-        min_human: float | None = None,
-    ) -> AsyncIterator[tuple[SavedConversation, EvaluationScore]]:
-        stmt = (
-            select(SavedConversation, EvaluationScore)
-            .join(EvaluationRun, EvaluationScore.run_id == EvaluationRun.id)
-            .join(SavedConversation, EvaluationScore.saved_conversation_id == SavedConversation.id)
-            .where(
-                EvaluationRun.organization_id == org_id,
-                EvaluationScore.saved_conversation_id.isnot(None),
-            )
-            .order_by(EvaluationRun.created_at.desc())
-        )
-        if agent_id is not None:
-            stmt = stmt.where(EvaluationRun.agent_id == agent_id)
-        if date_from is not None:
-            stmt = stmt.where(EvaluationRun.created_at >= date_from)
-        if date_to is not None:
-            stmt = stmt.where(EvaluationRun.created_at <= date_to)
-        if min_human is not None:
-            stmt = stmt.where(
-                EvaluationScore.human_score >= min_human,
-                EvaluationScore.human_score.isnot(None),
-            )
-        result = await self.session.stream(stmt.execution_options(yield_per=200))
-        async for conv, score in result:
-            yield conv, score
 
 
 @dataclass

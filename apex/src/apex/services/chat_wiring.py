@@ -12,15 +12,13 @@ from apex.repositories.audit_log_repository import AuditLogRepository
 from apex.repositories.chat_event_repository import ChatEventRepository
 from apex.repositories.org_quota_repository import OrgQuotaRepository
 from apex.repositories.tool_repository import AgentToolRepository, ToolRepository
-from apex.repositories.webhook_repository import WebhookDeliveryRepository, WebhookRepository
-from apex.jobs.enqueue import webhook_delivery_enqueuer
 from apex.runtime import AgentRuntime
 from apex.services.chat_service import ChatService
 from apex.services.guardrail_service import GuardrailService
 from apex.services.pii_detector import PiiDetector
 from apex.services.quota_service import QuotaService
 from apex.services.rag_tool_service import RAGToolService
-from apex.services.webhook_service import WebhookService
+from apex.services.webhook_wiring import build_webhook_service
 
 
 def build_chat_service(
@@ -40,11 +38,7 @@ def build_chat_service(
         embedding_service=embedding_service,
         client=None,
     )
-    webhook_service = WebhookService(
-        webhook_repo=WebhookRepository(db),
-        delivery_repo=WebhookDeliveryRepository(db),
-        enqueue=webhook_delivery_enqueuer(db),
-    )
+    webhook_service = build_webhook_service(db)
     quota_service: QuotaService | None = None
     if redis is not None:
         quota_service = QuotaService(

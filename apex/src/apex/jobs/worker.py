@@ -8,7 +8,7 @@ import os
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Awaitable, Callable, Sequence
+from typing import AbstractSet, Any, Awaitable, Callable, Sequence
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -41,6 +41,21 @@ PERIODIC_JOBS: tuple[PeriodicJob, ...] = (
     PeriodicJob(JOBS_PURGE, timedelta(days=1), dedupe_key=utc_day_key(JOBS_PURGE)),
     PeriodicJob(RETENTION_PURGE, timedelta(days=1), dedupe_key=utc_day_key(RETENTION_PURGE)),
 )
+
+# Periodic job types that only run when their feature switch is on.
+JOB_FEATURE: dict[str, str] = {
+    WEBHOOK_RETRY_SWEEP: "webhooks",
+    SCHEDULE_TICK: "schedules",
+    RETENTION_PURGE: "retention",
+}
+
+
+def periodic_jobs_for(
+    features: AbstractSet[str], table: Sequence[PeriodicJob] = PERIODIC_JOBS
+) -> tuple[PeriodicJob, ...]:
+    """The periodic jobs whose feature (if any) is enabled."""
+    return tuple(p for p in table if JOB_FEATURE.get(p.job_type) in (None, *features))
+
 
 
 def beat(path: Path = HEARTBEAT_PATH) -> None:
@@ -146,11 +161,12 @@ async def run_worker(
     session_factory: async_sessionmaker[AsyncSession],
     settings: Any,
     runtime_factory: Callable[[], AgentRuntime],
-    periodic: Sequence[PeriodicJob] = PERIODIC_JOBS,
+    periodic: Sequence[PeriodicJob] | None = None,
     shutdown: asyncio.Event,
     heartbeat_path: Path = HEARTBEAT_PATH,
     poll_interval: float = POLL_INTERVAL,
 ) -> None:
+    periodic = periodic_jobs_for(settings.features) if periodic is None else periodic
     validate_periodic(periodic, handlers)
     worker_id = f"{os.uname().nodename}:{os.getpid()}"
     while not shutdown.is_set():

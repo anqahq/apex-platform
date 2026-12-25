@@ -105,4 +105,3 @@ See `docs/evaluation/README.md` for judge config details.
 ## Docs
 
 - `docs/evaluation/README.md` — evaluation module, judge config, worker details
-- `docs/training/README.md` — fine-tuning scope and options (not yet built)

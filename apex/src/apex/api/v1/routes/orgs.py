@@ -7,18 +7,19 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from apex.api.dependencies import get_current_principal, require_enterprise
+from apex.api.dependencies import (
+    get_current_principal,
+    require_enterprise,
+    require_feature,
+    require_permission,
+)
 from apex.core.config import settings
 from apex.core.database import get_db
 from apex.repositories.org_quota_repository import OrgQuotaRepository
 from apex.repositories.retention_repository import RetentionPolicyRepository
 from apex.services.quota_service import QuotaService
 
-router = APIRouter(
-    prefix="/orgs",
-    tags=["orgs"],
-    dependencies=[Depends(require_enterprise)],
-)
+router = APIRouter(prefix="/orgs", tags=["orgs"])
 
 
 class QuotaResponse(BaseModel):
@@ -47,7 +48,7 @@ def _get_quota_service(request: Request, db: AsyncSession = Depends(get_db)) -> 
     return QuotaService(repo=OrgQuotaRepository(db), redis=redis)
 
 
-@router.get("/quota", response_model=QuotaResponse)
+@router.get("/quota", response_model=QuotaResponse, dependencies=[Depends(require_enterprise)])
 async def get_org_quota(
     user_data: dict = Depends(get_current_principal),
     svc: QuotaService = Depends(_get_quota_service),
@@ -56,7 +57,9 @@ async def get_org_quota(
     return await svc.usage(org_id)
 
 
-@router.put("/{org_id}/quota", response_model=QuotaResponse)
+@router.put(
+    "/{org_id}/quota", response_model=QuotaResponse, dependencies=[Depends(require_enterprise)]
+)
 async def set_org_quota(
     org_id: UUID,
     body: QuotaUpdate,
@@ -91,7 +94,11 @@ class RetentionUpdate(BaseModel):
     enabled: bool = False
 
 
-@router.get("/retention", response_model=RetentionResponse)
+@router.get(
+    "/retention",
+    response_model=RetentionResponse,
+    dependencies=[Depends(require_feature("retention")), Depends(require_enterprise)],
+)
 async def get_org_retention(
     user_data: dict = Depends(get_current_principal),
     db: AsyncSession = Depends(get_db),
@@ -113,7 +120,15 @@ async def get_org_retention(
     )
 
 
-@router.put("/{org_id}/retention", response_model=RetentionResponse)
+@router.put(
+    "/{org_id}/retention",
+    response_model=RetentionResponse,
+    dependencies=[
+        Depends(require_feature("retention")),
+        Depends(require_enterprise),
+        Depends(require_permission("org:manage")),
+    ],
+)
 async def set_org_retention(
     org_id: UUID,
     body: RetentionUpdate,

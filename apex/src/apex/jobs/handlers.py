@@ -22,7 +22,6 @@ from apex.jobs.enqueue import (
     RETENTION_PURGE,
     SCHEDULE_TICK,
     WEBHOOK_RETRY_SWEEP,
-    webhook_delivery_enqueuer,
 )
 from apex import retention_worker
 from apex.jobs.registry import build_handlers
@@ -38,9 +37,9 @@ from apex.services.knowledge_service import (
     DOCUMENT_STATUS_PROCESSING,
     KnowledgeService,
 )
-from apex.repositories.webhook_repository import WebhookDeliveryRepository, WebhookRepository
 from apex.services.chat_wiring import build_chat_service
 from apex.services.webhook_service import WebhookService
+from apex.services.webhook_wiring import build_webhook_service
 from apex.storage.conversation_state_store import PostgresConversationStateStore
 from apex.storage.vector_store import create_vector_store
 
@@ -150,11 +149,7 @@ def make_embed_documents_handler(build_service: KnowledgeServiceBuilder) -> Hand
 
 
 def _webhook_service(session: AsyncSession) -> WebhookService:
-    return WebhookService(
-        webhook_repo=WebhookRepository(session),
-        delivery_repo=WebhookDeliveryRepository(session),
-        enqueue=webhook_delivery_enqueuer(session),
-    )
+    return build_webhook_service(session)
 
 
 async def webhook_delivery_handler(payload: dict, ctx: JobContext) -> None:

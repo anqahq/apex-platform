@@ -61,8 +61,10 @@ call must always be followed by `if not obj or obj.organization_id != org_id: 40
 | `apex/src/apex/models/` | SQLAlchemy ORM models |
 | `apex/src/apex/core/` | Config, DB session, JWT security |
 | `apex/src/apex/storage/` | Vector store abstraction |
-| `apex/src/apex/ml/` | RAG retriever, evaluation judge, chunking |
-| `apex/src/apex/worker.py` | Entry point of the single job worker (`apex/jobs/`: eval, webhook, schedule, retention) |
+| `apex/src/apex/ml/` | RAG retriever, evaluation judge, tool registry, guardrails |
+| `apex/src/apex/worker.py` | Entry point of the single job worker (`apex/jobs/`: eval always; webhook, schedule, retention periodic jobs follow `APEX_FEATURES`) |
 | `portal/src/app/(dashboard)/` | Next.js pages |
 | `portal/src/lib/api/` | Typed API client |
 | `apex/src/apex/runtime/` | AgentRuntime (LangGraph) |
+
+Optional features are switched by `APEX_FEATURES` (comma-separated): `schedules`, `webhooks`, `sso`, `custom_roles`, `agent_versioning` (off by default) and `retention` (on by default). A disabled feature's routes answer 404; `GET /api/v1/meta/features` lists the enabled set.
