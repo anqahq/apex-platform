@@ -11,6 +11,8 @@ from apex.core.exceptions import (
     UnsupportedMediaError,
     ValidationError,
 )
+from apex.core.config import settings
+from apex.core.error_safety import redact_secrets
 from apex.utils.file_parser import parse_file
 
 logger = logging.getLogger(__name__)
@@ -31,6 +33,7 @@ _SAFE_FILENAME_RE = re.compile(r"[^\w.\-]")
 class UploadedFile(Protocol):
     filename: Optional[str]
     content_type: Optional[str]
+    size: Optional[int]
 
     async def read(self) -> bytes: ...
 
@@ -70,16 +73,21 @@ async def extract_document(file: UploadedFile, max_bytes: int) -> dict:
     safe_name = sanitize_filename(file.filename)
     # MIME check before reading, to fail fast
     validate_content_type(safe_name, file.content_type)
+    declared_size = getattr(file, "size", None)
+    if declared_size is not None:
+        validate_size(safe_name, declared_size, max_bytes)
     try:
         data = await file.read()
-        # Size is checked after reading: Content-Length can't be trusted
+        # Re-check after reading: the declared size can't be trusted
         validate_size(safe_name, len(data), max_bytes)
-        content = await parse_file(data, safe_name, file.content_type)
+        content = await parse_file(
+            data, safe_name, file.content_type, max_pdf_pages=settings.max_pdf_pages
+        )
     except PayloadTooLargeError:
         raise
     except ValueError as e:
-        logger.warning("Failed to parse file %s: %s", safe_name, e)
-        raise ValidationError(f"Failed to parse file '{safe_name}': {e}") from e
+        logger.warning("Failed to parse file %s: %s", safe_name, redact_secrets(str(e)))
+        raise ValidationError(f"Could not parse file '{safe_name}'.") from e
     except Exception as e:
         logger.error("Error processing file %s: %s", safe_name, e, exc_info=True)
         raise ProcessingError(f"Error processing file '{safe_name}'.") from e

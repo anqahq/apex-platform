@@ -3,11 +3,16 @@
 from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse
 
+from apex.api.middleware import get_request_id
 from apex.core.exceptions import (
+    AuthenticationError,
     DomainError,
+    ForbiddenError,
     NotFoundError,
     PayloadTooLargeError,
     ProcessingError,
+    ServiceUnavailableError,
+    TooManyRequestsError,
     UnsupportedMediaError,
     ValidationError,
 )
@@ -16,8 +21,12 @@ STATUS_BY_ERROR: dict[type[DomainError], int] = {
     NotFoundError: status.HTTP_404_NOT_FOUND,
     ValidationError: status.HTTP_400_BAD_REQUEST,
     UnsupportedMediaError: status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
-    PayloadTooLargeError: status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+    PayloadTooLargeError: status.HTTP_413_CONTENT_TOO_LARGE,
     ProcessingError: status.HTTP_500_INTERNAL_SERVER_ERROR,
+    AuthenticationError: status.HTTP_401_UNAUTHORIZED,
+    ForbiddenError: status.HTTP_403_FORBIDDEN,
+    TooManyRequestsError: status.HTTP_429_TOO_MANY_REQUESTS,
+    ServiceUnavailableError: status.HTTP_503_SERVICE_UNAVAILABLE,
 }
 
 
@@ -30,7 +39,10 @@ def status_for(exc: DomainError) -> int:
 
 async def domain_error_handler(request: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, DomainError)
-    return JSONResponse(status_code=status_for(exc), content={"detail": exc.message})
+    return JSONResponse(
+        status_code=status_for(exc),
+        content={"detail": exc.message, "request_id": get_request_id(request)},
+    )
 
 
 def register_error_handlers(app: FastAPI) -> None:

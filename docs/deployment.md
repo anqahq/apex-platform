@@ -40,6 +40,20 @@ docker compose -f docker-compose.external-db.yml up -d
 
 ---
 
+## Embedding service
+
+Documents and search queries are embedded by an OpenAI-compatible service. Both compose files
+ship an `embeddings` service (Hugging Face TEI, CPU, `BAAI/bge-small-en-v1.5`, 384 dims) and pass
+`EMBEDDING_PROVIDER`, `EMBEDDING_MODEL`, `EMBEDDING_BASE_URL`, `EMBEDDING_API_KEY` and
+`EMBEDDING_QUERY_PREFIX` to the API and the worker. The first start downloads the model (up to
+~2 min); the `embed_documents` job retries transient failures with backoff, so uploads made
+meanwhile are embedded once the service is up. `EMBEDDING_PROVIDER` defaults to
+`openai_compatible`. In-process embeddings (`EMBEDDING_PROVIDER=local`) need the
+`local-embeddings` poetry extra (sentence-transformers + torch), which the Docker image does not
+install; without it the provider fails with a message naming the extra.
+
+---
+
 ## Required environment variables
 
 | Variable | Required | Description |
@@ -176,12 +190,12 @@ is set (libpq URL such as `postgresql://user@host:5432/apex_db`, no `+asyncpg`).
 
 ```bash
 scripts/backup.sh
-docker compose stop apex apex-eval-worker apex-schedule-worker apex-webhook-worker
+docker compose stop apex apex-worker
 docker compose exec -T postgres psql -U "${POSTGRES_USER:-postgres}" -d postgres \
   -c "DROP DATABASE ${POSTGRES_DB:-apex_db} WITH (FORCE)" \
   -c "CREATE DATABASE ${POSTGRES_DB:-apex_db}"
 scripts/restore.sh --yes backups/apex-<timestamp>.dump
-docker compose start apex apex-eval-worker apex-schedule-worker apex-webhook-worker
+docker compose start apex apex-worker
 curl -f http://localhost:8000/health
 # then log in through the portal / POST /api/v1/auth/login with an existing user
 ```
@@ -201,6 +215,25 @@ two scripts with `BACKUP_DATABASE_URL` exported.
 - Dumps contain credentials and tokens stored in the database (connection API keys, user
   password hashes, tokens). Protect them (file permissions, disk access) and encrypt them
   before moving them anywhere; that is the operator's responsibility.
+
+### Upgrade notes
+
+**Embedding model change (MiniLM -> bge-small).** The default model moved from
+`all-MiniLM-L6-v2` to `BAAI/bge-small-en-v1.5`. Both are 384-dimensional, so nothing errors, but
+vectors from different models live in different spaces and old vectors give meaningless search
+results. Migration `b4e9a1c7d205` adds `embedding_meta`, which records the model of the stored
+vectors (seeded with `all-MiniLM-L6-v2` when vectors already exist; correct the row if you ran a
+different model). The API and the worker log a warning at startup when `EMBEDDING_MODEL` differs
+from the recorded model. After upgrading, either keep `EMBEDDING_MODEL=all-MiniLM-L6-v2` (with
+the `local` provider or a matching service) or re-embed:
+
+```bash
+python -m apex.cli.reembed --all     # records the new model when every chunk is ready
+```
+
+**Full-text migration (`a7c1e4f2b9d3`).** It adds a generated `tsvector` column to
+`vector_embeddings`, which rewrites the whole table under an ACCESS EXCLUSIVE lock (search and
+embedding block meanwhile) and then builds a GIN index. Plan downtime on large tables.
 
 ---
 

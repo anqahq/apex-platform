@@ -51,6 +51,223 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 **Why:** no backup tooling existed; one Postgres dump now covers all durable state (Redis only holds counters/short-lived tokens). URLs with embedded passwords are rejected so secrets never appear on a command line.
 **Alternatives rejected:** off-host upload/encryption built into the script (data leaves the host, key management is the operator's); `pg_dumpall` (needs superuser, restores more than Apex).
 
+## 2026-12-25 — Dependency audit workflow (pip-audit + osv-scanner)
+
+**What:** `.github/workflows/dependency-audit.yml` runs on push to `main`, weekly and on demand: `pip-audit` on the Poetry export (main + dev groups, what images and CI install) and `osv-scanner` on `apex/poetry.lock` and `portal/package-lock.json` (whole locks, including optional extras and dev tools). Not on pull requests and not a required check.
+
+**Why:** new advisories appear without code changes; monthly Dependabot runs leave gaps. Keeping it off PRs keeps CI cost down.
+
+**Alternative rejected:** a required PR check (every PR would pay for it and fail on advisories unrelated to the change).
+
+## 2026-12-25 · E6-T10: review findings — no secrets in logs, no internal text, auth hardening, upload limits
+
+**What:** (1) The 422 handler logs only `loc:type` per error and returns `detail` (loc/msg/type, no `input`/`ctx`/`url`) plus `request_id`; the raw body is no longer printed, logged or echoed. (2) Services raise `ValidationError` (same 400 and text) instead of `ValueError` for deliberate messages (chat, tool, model-ref, schedule); routes drop `except ValueError: detail=str(e)` (chat routes re-raise `DomainError` before the generic 500). Webhook test failure returns a generic 502 + request id; detail is logged redacted. Uploads return "Could not parse file '<name>'." and log the parser text. (3) `redact_secrets` keeps canonical UUIDs and masks `scheme://user:pass@host`; the DSN scrubber is one function (`redact_url_credentials`) shared with `job_policy.sanitize_error`; `core/database.py` logs redacted text; provider/runtime errors log without traceback (`log_exc_info`). (4) JWT: require `exp`/`iat`/`sub`, 30 s leeway, tz-aware timestamps. Login verifies an unknown email against a random dummy hash. (5) `to_asyncpg_url` normalises `postgresql://`/`postgres://` for Alembic. (6) Uploads: per-file declared `size` is checked before reading, PDF pages capped (`MAX_PDF_PAGES`, 500), pypdf runs in `asyncio.to_thread`. (7) Suite compare overall averages the 2-decimal per-item values again (E6-T4 promise). (8) compose passes `LANGSMITH_TRACING` from `.env`; CORS exposes `X-Request-ID`; dev group `pytest ^9.0.3`, `pytest-asyncio ^1.3.0` (0.24 caps pytest <9).
+
+**Why:** A failed login wrote plaintext passwords to the logs; exception text (hosts, parser internals) reached clients; UUIDs were redacted from logs; token and timing gaps; huge/many-page PDFs.
+
+**Left as is:** E6-T9's phone regex still ignores unseparated 10-digit runs: deliberate (IDs/order numbers were false positives), see the E6-T9 entry.
+
+**Alternatives rejected:** Keeping `ValueError` and sanitising in routes (cannot tell deliberate from accidental ValueErrors); rejecting over-long PDFs instead of truncating.
+
+## 2026-12-25 — Dependabot re-enabled: monthly grouped updates, majors as tasks
+
+**What:** `.github/dependabot.yml` turns version updates back on after the E6-T7 upgrade chains: monthly, one minor/patch group per ecosystem (pip, npm, actions, docker), low PR limits, 7-day cooldown on new releases, majors ignored (done as their own tasks), grouped security updates for pip and npm.
+
+**Why:** the E6-T7 triage (345 alerts) is worked off; without updates the alerts come back. Monthly groups keep CI runs low (every PR runs the full CI).
+
+**Alternative rejected:** weekly schedule with limit 5 (the triage report's proposal) — up to several CI runs a week per ecosystem.
+
+## 2026-12-25 — E6-T5B: thin agents routes
+**What:** `routes/agents.py` (631 → ~300 lines) imports no repositories and has no SQL. Dependency builders moved to `api/v1/agent_providers.py` (`AgentServiceDep`, `WebhookServiceDep`, `PublicTokenServiceDep`, `OrgId`, `UserId`, `Principal`); ORM→response functions `agent_response`, `agent_version_response`, `public_token_response` in `api/v1/mappers.py`; default-agent lookup and set-default (`AgentRepository.get_default/set_default`, `AgentService.get_default_agent/set_default_agent/list_agents_with_tools`) and new `AgentPublicTokenService` replace the inline queries. Route `HTTPException`s became `NotFoundError`/`ValidationError` with identical status and message (service `ValueError`s are wrapped as `ValidationError(str(e))`, still 400); error bodies now also carry `request_id`. Endpoint paths and success shapes unchanged.
+**Why:** E1 pattern; handlers validate, delegate, map.
+**Alternatives rejected:** making `AgentService` raise `DomainError` for its `ValueError`s (other callers and unit tests rely on `ValueError`); adding token methods to `AgentService` (separate small service keeps its constructor unchanged).
+
+## 2026-12-25 — E6-T5: thin auth routes
+**What:** `routes/auth.py` (848 → ~250 lines) holds no SQL, Redis or business logic. New `services/auth_service.py` (`AuthService`: register, login incl. rehash and forced-SSO check, refresh rotation, switch-org, invite, accept-invite, SSO provisioning/config; returns an `AuthSession` dataclass), `services/auth_tokens.py` (`RefreshTokenStore`, `LoginThrottle`; same Redis keys/TTLs, built from `app.state.redis`, no-op when Redis is None), `repositories/user_repository.py` (`UserRepository`, `MembershipRepository`), `SsoConfigRepository.get_forced`, `get_auth_service`/`get_current_user`/`AuthServiceDep`/`CurrentUser` in `api/providers.py`, response mapping in `api/v1/mappers.py`. New `DomainError` subclasses `AuthenticationError` (401), `ForbiddenError` (403), `TooManyRequestsError` (429), `ServiceUnavailableError` (503) replace the route `HTTPException`s with identical status and message; error bodies now also carry `request_id` (domain handler). Token and relay-state formats unchanged. `test_login_rehash.py` now drives `AuthService.login`.
+**Why:** E1 pattern; handlers validate, delegate, map.
+**Alternatives rejected:** service raising `HTTPException` (breaks the layering rule); one Redis helper module-level functions (hidden global access, hard to inject).
+
+## 2026-12-25 — E6-T4: thin evaluation routes (whole module)
+**What:** `routes/evaluation.py` (1031 → 485 lines) no longer imports repositories or holds logic. New `services/evaluation_catalog_service.py` (`EvaluationCatalogService`: judge configs, saved conversations, test suites, run/score reads, judge-snapshot resolution, pure `aggregate_trends`/`overall_scores`), `api/v1/evaluation_providers.py` (`CatalogDep`, `EvaluationServiceDep`, `OwnedRun`, `OrgId`, `RequiredStore`, `WeakSpotServiceDep`), ORM→response functions in `api/v1/mappers.py`. Old 404/400 `HTTPException`s became `NotFoundError`/`ValidationError` with identical status and message; the 503 (no conversation store) stays an `HTTPException`. `enqueue_evaluation_run` calls and the `AgentRuntime` dependency are unchanged (the runtime now comes in via `get_evaluation_service`).
+**Why:** same E1 pattern; handlers become validate/delegate/map.
+**Alternatives rejected:** growing `EvaluationService` (the worker builds it with run execution deps only); moving enqueue into the service (E5-T3 replaces it).
+
+## 2026-12-25 — E6-T3: no internal error text in API responses
+- **What**: `X-Request-ID` middleware (`api/middleware.py`; caller value accepted if `[A-Za-z0-9._-]{8,64}`, else UUID) stores `request.state.request_id`, echoes the header, and adds `request_id` to the global, DB and domain error bodies and to log records (`RequestIdFilter`). New `core/error_safety.py`: `redact_secrets` (Bearer, `sk-`, query-string keys, long tokens) for logs and `safe_error_message` (generic text per class: rate limit, unavailable, timeout, auth/config, other). `ChatService` now raises `ValueError(<generic>)` (still 400) and stores the generic text in `ChatEvent.error_message`; evaluation `error_message` (judge failures, worker) stores the generic text; `routes/chat.py` 500 and SAML metadata 500 return a generic detail with the request id; SAML assertion 401 returns a fixed message (library text is not client-safe). `LANGSMITH_TRACING=false` set in both compose files and `.env.example`.
+- **Why**: provider SDK text can carry URLs and key fragments; no request id existed to correlate.
+- **Rejected**: moving all `HTTPException(400, str(e))` sites to `ValidationError` (those carry intended messages; out of this task's scope); a new exception class for provider failures (would change the 400 status contract).
+
+
+## 2026-12-25 — E6-T7G: zod 3 → 4.6, @hookform/resolvers 3 → 5.9 (portal)
+**What:** `zod` `^3.22.4` → `^4.6.7`, `@hookform/resolvers` `^3.3.4` → `^5.9.2`. `z.ZodIssueCode.custom` (deprecated) → `"custom"` in connections page. Zod 4 changed default messages for `.min()/.max()` on numbers, so the displayed ones (max_iterations, temperature, max_tokens in agent new/edit) now pass the old zod 3 wording explicitly.
+**Why:** close Dependabot alerts; keep user-visible validation text unchanged.
+**Alternatives rejected:** accepting the new default wording (silent UI text change).
+
+## 2026-12-25 — E6-T7C: pypdf 4.3.1 → 7.4.2
+**What:** `pypdf` `^4.0.0` → `^7.0.0` (locked 7.4.2). `file_parser.py` needed no change (`PdfReader`, `pages`, `extract_text` unchanged; all failures already map to `ValueError`). Added `tests/unit/utils/test_file_parser_pdf.py` (plain, multi-page, encrypted, garbled, truncated PDFs built in-memory).
+**Why:** close Dependabot alerts on the user-upload PDF parser.
+**Alternatives rejected:** committing binary PDF fixtures (generated bytes are reviewable and tiny).
+
+## 2026-12-25 — E6-T7B: FastAPI 0.168 / Starlette 1.11 / python-multipart 0.0.37
+**What:** `fastapi` `^0.115` → `>=0.168.4,<1.0` (locked 0.168.4, starlette 0.46.2 → 1.11.2, satisfies >=1.3.1), `python-multipart` `^0.0.9` → `>=0.0.31` (locked 0.0.37). `cryptography` was already a direct dep (`^51.0.1`, from E6-T1). Replaced deprecated Starlette status names `HTTP_413_REQUEST_ENTITY_TOO_LARGE`→`HTTP_413_CONTENT_TOO_LARGE` and `HTTP_422_UNPROCESSABLE_ENTITY`→`HTTP_422_UNPROCESSABLE_CONTENT` (same numeric codes).
+**Why:** close Dependabot alerts; FastAPI 0.115 capped starlette <0.47.
+**Also:** `ChatService` now awaits `webhook_service.fire_event` instead of `asyncio.create_task`; the task shared the request DB session, and newer FastAPI runs the `get_db` commit right after the response, so both hit asyncpg at once ("another operation is in progress"). `fire_event` only enqueues and swallows errors.
+**Rejected:** staying on the newest FastAPI that supports starlette 0.x (leaves starlette alerts open).
+
+## 2026-12-25 — Reject the test-only `mock` provider when a Connection/ModelRef is saved (E6-T8)
+
+**What:** `ConnectionService.create/update_connection` and `ModelRefService.create/update_model_ref`
+call `ensure_provider_allowed` (via `ensure_connection_provider_allowed`) on the connection's
+`provider` and `connection_type` and raise `ValidationError` (HTTP 400) outside `environment == "test"`.
+Chat routes already map
+the resulting `ValueError` to 400; pinned by a unit test.
+
+**Why:** `mock` could be saved in production and only failed at chat time.
+
+**Alternative rejected:** a schema-level validator on `ConnectionCreate` (would not cover ModelRef
+or legacy rows, and would couple schemas to runtime settings).
+
+## 2026-12-25 — E6-T7F: portal axios / form-data / follow-redirects
+- **What**: `portal/package.json` axios range `^1.6.7` -> `^1.22.0` (lock resolves axios 1.23.0, form-data 4.0.7, follow-redirects 1.16.3); lint, type-check, build pass.
+- **Why**: the range allowed vulnerable axios; the floor now guarantees patched axios and its transitive form-data (>=4.0.6) and follow-redirects.
+- **Rejected**: overrides for the transitive deps — unnecessary once the axios floor is raised.
+
+## 2026-12-25 — E6-T7E: portal lockfile refresh (dev/build tools)
+- **What**: `npm audit fix` (no --force) in `portal/`; added override `@typescript-eslint/typescript-estree > minimatch ^10.2.4` (lint, type-check, build pass).
+- **Why**: clear cross-spawn, js-yaml, glob, brace-expansion, flatted, picomatch, browserslist, nanoid, source-map-js, lodash, postcss (top-level) alerts; minimatch 9.x has no patched release.
+- **Remaining**: vite 5.4.21 (latest 5.x; fixes need >=6.4.6, separate task) and its esbuild 0.21.5; next's nested postcss 8.4.31 (needs next 16); zod 3 (fix needs zod 4, breaking).
+- **Rejected**: `--force` (vite 8, next 16, zod 4 majors).
+## 2026-12-25 — E6-T7A: Python lock-only security bumps
+**What:** `poetry update` of anyio 4.12.1→4.16.0, urllib3 2.6.3→2.8.1, lxml 6.0.2→6.2.1, dnspython 2.8.0→2.9.2, mako 1.3.10→1.4.3, idna 3.11→3.22, requests 2.32.5→2.34.2, python-dotenv 1.2.1→1.2.4, pydantic-settings 2.12.0→2.16.4, pygments 2.19.2→2.21.1 (transitive: typing-extensions 4.15.0→4.16.0). certifi (2026.11.20) and pytest (8.4.2) unchanged: certifi is already the latest on PyPI, so the triage "fix" version was just lower than installed; pytest 9 would need widening `^8.0.0`, out of scope. No `pyproject.toml` change; anthropic/langsmith/langgraph-sdk/httpx2/httpcore2/meteorjson untouched.
+**Why:** close Dependabot alerts with minimal, lock-only risk.
+**Rejected:** widening pytest to ^9 here (separate task).
+
+## 2026-12-25 · Tighter PII phone regex (E6-T9)
+
+**What:** `_PHONE_RE` now needs a leading `+`, a parenthesised area code, or separators between digit groups; bare digit runs (build/order numbers, `20241225`) no longer match. `scan_regex` drops phone spans overlapping a card or SSN span, so those are labelled only as card/SSN.
+
+**Why:** The old pattern flagged SSNs, card numbers and 8-digit numbers as phones.
+
+**Alternatives rejected:** Presidio (E6-T6 decision: keep regex); a phone library (new dependency for a guardrail heuristic).
+
+## 2026-12-25 · PyJWT + pwdlib (argon2) with rehash on login (E6-T1)
+
+**What:** `core/security.py` uses PyJWT (same claims, HS256, expiry; `jwt.PyJWTError` caught) instead of python-jose, and pwdlib `PasswordHash((Argon2Hasher(), BcryptHasher()))` with default parameters for user passwords. New hashes are argon2; `login` uses `verify_and_update_password` and stores the argon2 rehash when the stored hash is bcrypt. API keys and agent public tokens stay on bcrypt (`hash_token`/`verify_token_hash`, not rehashed). `python-jose` (and its `ecdsa`/`rsa`/`pyasn1`) and the unused `passlib` are removed; `cryptography` is now declared directly (Fernet used to get it via jose's extra); `bcrypt` stays. No bulk rehash: existing hashes upgrade on next login.
+
+**Why:** python-jose has a critical Dependabot alert with no patched version, and `ecdsa` has none either; passlib is unmaintained and unused. Argon2 is the current default for password storage.
+
+**Alternatives rejected:** Moving token hashes to argon2 (they are high-entropy, checked rarely, and existing rows must keep verifying); a migration rehashing all users (impossible without plaintext; no real users); custom argon2 cost parameters (operator chose defaults).
+
+## 2026-12-25 · Alembic runs on asyncpg; psycopg2-binary removed (E6-T2)
+
+**What:** `migrations/env.py` uses Alembic's async pattern (`async_engine_from_config`, `connection.run_sync(do_run_migrations)`, `asyncio.run`) with the app's `postgresql+asyncpg://` URL; offline mode is unchanged. The connection retry now catches SQLAlchemy `OperationalError`/`OSError` instead of psycopg2 classes. `psycopg2-binary` is removed from `pyproject.toml` and `poetry.lock`.
+
+**Why:** One DB driver (asyncpg) to maintain and ship; no libpq/binary wheel.
+
+**Alternatives rejected:** psycopg 3 as the sync driver (still a second driver).
+## 2026-12-25 — E4-T8: feature-review fixes (KB scope, external-db embedding, embed job, model change)
+- **What**:
+  - *Scope*: `ApexVectorStore` builds every filter with `_scoped_filter` (scope applied last; `knowledge_base_id`/`organization_id`/`document_id` dropped from LLM `metadata_filters`) and raises `ValueError` for an empty scope (vector, hybrid, multi-KB with no ids). `AgentService._sync_kb_tools` now requires each KB to belong to the caller's org (it used to create a tool for any KB id). Other paths checked: knowledge routes (`OwnedKnowledgeBase`), `ToolService.create_tool` (KB org check), chat/RAG tools (KB ids come from the agent's tools, which are org-scoped), eval harness (own KB id).
+  - *Deploy*: `docker-compose.external-db.yml` gets the `embeddings` TEI service and the embedding env block on API and worker. Default `embedding_provider` is now `openai_compatible` (model `BAAI/bge-small-en-v1.5`, base URL `http://localhost:8080/v1`), matching compose; `local` still works with the `local-embeddings` extra and fails with an explicit message otherwise.
+  - *Embed job*: transient errors (transport, timeout, 5xx/408/425/429, lost DB connection; `services/embedding_errors.py`) are re-raised so the queue retries; permanent errors and the final attempt mark documents `failed`. The handler marks still-`processing` documents `failed` on the final attempt even for setup errors, and a missing KB marks them `failed`. Vector ids are `uuid5(document row id, chunk_index)`, so a retry upserts instead of duplicating. `status_message` is a generic text per error class (detail is logged). The worker shares one embedding service + vector store (`lazy_worker_deps`) across handlers.
+  - *Model change*: `embedding_meta` table (migration `b4e9a1c7d205`) records the model of stored vectors (first successful embed; `reembed --all` overwrites). API and worker log a warning at startup on mismatch, naming `python -m apex.cli.reembed`.
+  - *Nits*: `rag_mode` validated in `ToolCreate`/`ToolUpdate` (422); duplicate import removed; scikit-learn/numpy are already main deps and `poetry.lock` content-hash matches `pyproject.toml`; lock-rewrite warning for `a7c1e4f2b9d3` documented.
+- **Why**: A prompt-injected self-querying filter could read another org's KB; the external-db stack could not embed; TEI cold starts permanently failed uploads; retries duplicated vectors; a silent embedding-space change after the default model switch.
+- **Rejected**: keeping `local` as default with a startup check (the image never has the extra, so compose-first default is `openai_compatible`); a per-KB model column (the model is global config, one row suffices); failing startup on model mismatch (would block rollouts that re-embed afterwards).
+
+## 2026-12-25 — E4-T7: documents are embedded by the worker (`embed_documents` job), not the API process
+- **What**: Upload enqueues an `embed_documents` job (`jobs/enqueue.py::enqueue_embed_documents`) in the same transaction as the chunk rows; `KnowledgeService.ingest_documents` takes an async `enqueue_embedding` callback and commits once. The handler (`jobs/handlers.py::make_embed_documents_handler`) wraps `finalize_embeddings_for_documents`; `document_ingestion_tasks.py` and the `BackgroundTasks` parameters are gone. `documents.status` lifecycle unchanged. `sentence-transformers`/`torch` are now an optional `local-embeddings` extra (lazy import in `HuggingFaceProvider`), so the API image no longer installs torch; the default compose setup uses `openai_compatible` (TEI). The knowledge contract test and `kb_with_docs` fixture run the registered handler via the job repository instead of polling a background task.
+- **Why**: A crash between commit and the in-process task left chunks `processing` forever; model loading/embedding belongs in the one worker process; the image drops ~GB of torch and the critical sentence-transformers alert.
+- **Rejected**: keeping BackgroundTasks as a fast path (two code paths, no crash safety); deleting the local provider entirely (still useful for offline dev via the extra).
+
+## 2026-12-25 — E4-T6: retrieval-only knowledge tool (`rag_mode`), default unchanged
+
+**What:** `tool.config["rag_mode"] = "generate" | "retrieve"` (read in `rag_tool_service.py` next to
+`rag_template`; the merged `search_knowledge_bases` tool takes the first non-empty value among its
+tools). `retrieve` returns JSON `{"passages": [{document, chunk_id, score, content}]}` and makes no
+`AnswerChain` call. `generate` is unchanged (answer + `[Sources: ...]`) and **stays the default**;
+the E2 chat contract test is untouched. The optional `QueryParser` model call stays in `retrieve`
+mode (it only builds metadata filters, off by default). Unknown values raise `ValueError`.
+Harness: `python -m apex.evals.retrieval --rag-modes --agent-provider P --agent-model M [--judge-*]`
+(`evals/retrieval/rag_modes.py`) runs the labeled questions through both modes (tool call + agent
+final answer, LLM yes/no judge against the gold chunk) and reports accuracy, mean latency and total
+tokens from `ModelClient.usage()` (agent+tool only, judge excluded).
+
+**Why:** the tool's own generation is a second model call per lookup; passing passages lets the
+agent answer itself. **Usage effect:** usage is summed over all model calls of a request (E3-T10),
+so `retrieve` lowers a request's `usage` and quota consumption by the generation call.
+
+**Comparison (operator-run, real model not available to the worker):**
+
+| mode | accuracy | mean latency (s) | total tokens |
+|------|----------|------------------|--------------|
+| generate | TBD | TBD | TBD |
+| retrieve | TBD | TBD | TBD |
+
+Default is unchanged pending these numbers; flip it (and update the chat contract test replies to
+`[tool_call, final answer]`) only after they are recorded.
+
+**Alternatives rejected:** flipping the default now (no numbers); dropping generate mode (needed
+for comparison); a global setting instead of per-tool config.
+
+## 2026-12-25 — E4-T5: optional reranker (off by default)
+
+**What:** `apex.rag.rerank` (`TEIReranker` → TEI `POST /rerank`, pure `rerank_results`). `ApexVectorStore` takes an optional `reranker`: when set and a `query_text` is given it fetches `max(k, RERANK_TOP_N)` fused candidates, reranks the top N by cross-encoder score and returns `k` (tail keeps fused order). Any reranker error (HTTP, timeout, malformed response) logs a warning and returns the fused order; search never fails. Settings `RERANKER_ENABLED=false`, `RERANKER_BASE_URL`, `RERANKER_MODEL=BAAI/bge-reranker-base`, `RERANK_TOP_N=20`. Compose service `reranker` is under profile `reranker` (not started by default; `apex` does not depend on it), so docker-smoke is unaffected. Harness: `--rerank` flag.
+**Why:** cross-encoders can improve top-k precision at no API cost. **Default stays off** because rerank-vs-no-rerank harness numbers (BASELINE.md "Reranker vs no reranker") are TBD: they need the real embedding model and a running reranker, which could not be run here; per the operator decision no default flips on numbers we cannot produce. An operator-run comparison should justify enabling it.
+**Alternatives rejected:** Reranking inside `PgVectorStore` (would not cover the memory store or the multi-KB merge); in-process cross-encoder (re-adds torch/sentence-transformers to the image); failing the search on reranker errors (an optional step must not reduce availability).
+
+## 2026-12-25 — E4-T4: hybrid search (full-text + vector, RRF)
+
+**What:** Migration `a7c1e4f2b9d3` adds `vector_embeddings.content_tsv`
+(`GENERATED ALWAYS AS (to_tsvector('english', content)) STORED`) with a GIN index.
+`PgVectorStore.hybrid_search_with_score` runs a `websearch_to_tsquery` query and the cosine query
+(same JSONB `metadata @>` scope, OR-ed per KB for multi-KB), and merges them with the pure
+`apex.rag.reciprocal_rank_fusion` (k=60). `SEARCH_MODE=vector|hybrid` (default `vector`) is read by
+`ApexVectorStore`; the memory store keeps vector-only search and logs once when hybrid is requested.
+The retrieval harness takes `--search-mode`.
+
+**Why:** exact terms (product codes, names) are weak spots of embeddings; full-text catches them
+with no extra service. Default stays `vector` until the harness has been run with the real model
+(operator decision); hybrid-vs-vector numbers in BASELINE.md are TBD.
+
+**Caveats:** adding a stored generated column rewrites `vector_embeddings` under a lock — plan a
+window on large installs. `english` vs `simple` config is untested against the harness.
+
+**Alternatives rejected:** a tsvector on `documents` (includes processing/failed rows, not what is
+searched); an org parameter (the vector table has no org column; org scoping stays in the API
+layer); SQL-side RRF (the pure Python function is unit-testable).
+
+
+
+## 2026-12-25 — E4-T3: self-hosted embedding service (TEI + bge-small), re-embed CLI
+
+**What:** `docker-compose.yml` gets an `embeddings` service (`ghcr.io/huggingface/text-embeddings-inference:cpu-1.10`, `BAAI/bge-small-en-v1.5`, 384 dims, `embeddings_cache` volume, `/health` check). Compose and `.env.example` default to `EMBEDDING_PROVIDER=openai_compatible` at `http://embeddings:8080/v1` (TEI serves `/v1/embeddings`, verified in its `router/src/http/server.rs`). `EMBEDDING_QUERY_PREFIX` (bge instruction) is applied by `EmbeddingModel.embed_query` only, never to documents. `python -m apex.cli.reembed --kb <id>|--all` deletes a KB's old vectors, resets its `documents` rows to `processing` (committed), then re-embeds; failures leave rows `failed`. The settings default stays `local` (tests, non-compose runs).
+
+**Why:** free, one model load shared by API and workers, no sentence-transformers in the request path. bge-small and MiniLM are both 384-dim so no migration, but vector spaces differ: re-embedding existing KBs is a required one-time operator step. `apex` has no `depends_on` on `embeddings` so `docker-smoke` and `/health` never wait for the model download (T2 makes startup tolerate an unreachable service).
+
+**Alternatives rejected:** Ollama (TEI has the OpenAI route, so no fallback needed); `depends_on: service_healthy` (blocks smoke on a download); a data-preserving migration (no real tenants); prefix baked into the client default (would corrupt non-bge models).
+
+## 2026-12-25 · Labeled retrieval eval set and recall@k harness (E4-T1)
+
+**What:** New package `apex.evals.retrieval` (`python -m apex.evals.retrieval [--store memory|pgvector] [--embedding configured|fake] [--write-baseline]`): 12-document synthetic corpus (36 chunks, exact codes/names plus paraphrases), 51 questions labelled by stable chunk keys `source#chunk_index`, recall@1, recall@5 and MRR printed as JSON with embedding model, provider, store and `search_mode`. `--write-baseline` refuses `--embedding fake`. The pgvector run is a `retrieval_eval` pytest marker (`tests/integration/evals`), excluded from the default run via `addopts`. `BASELINE.md` holds the real all-MiniLM-L6-v2 numbers on the memory store. No defaults changed.
+
+**Why:** Every E4 retrieval change must be accepted on numbers. Labels use chunk keys because vector ids are random UUIDs per ingest. The harness ingests through the same embedding service and `ApexVectorStore.add_documents(..., knowledge_base_id=...)` as `finalize_embeddings_for_documents`, without needing a database.
+
+**Alternatives rejected:** Labelling by vector id (changes every ingest); driving `KnowledgeService` itself (needs Postgres, not available on the worker box or for a fast local run); allowing baselines from fake embeddings (hash vectors say nothing about recall).
+
+## 2026-12-25 — E4-T2: OpenAI-compatible embedding backend
+**What:** `EMBEDDING_PROVIDER=openai_compatible` calls `POST {EMBEDDING_BASE_URL}/embeddings` (optional `EMBEDDING_API_KEY`, `EMBEDDING_QUERY_PREFIX` reserved for T3) with batching, timeout and retry on transport errors/408/429/5xx. `local` is the new default name; `huggingface` stays an alias. Every response is length-checked against `EMBEDDING_DIMENSION`; the API lifespan probes once: a mismatch fails startup, an unreachable service only logs a warning and is retried lazily. `create_embedding_service_from_settings` is now cached per settings, so uploads/worker reuse one instance.
+**Why:** Self-hosted embeddings without the in-process model; wrong-length vectors would corrupt pgvector; `/health` and docker-smoke must not depend on the embedding container.
+**Rejected:** failing startup on any probe error (couples API readiness to the embedding service); a new app-state-only instance (upload tasks run outside requests).
+
+## 2026-12-25 — gitleaks on pull requests scans only the PR's commits
+
+**What:** `security.yml` runs `gitleaks git . --log-opts="origin/<base>..HEAD"` on `pull_request`; push to `main` and manual runs keep the full-history scan. `.gitleaksignore` lists one false positive (fake token in the E6-T3 redaction test, commit `ad57dc43`).
+
+**Why:** with `fetch-depth: 0` the full scan reads every branch, so one flagged commit on any task branch failed gitleaks on every open PR, including PRs that do not contain it.
+
+**Alternative rejected:** keep full scans on PRs and allowlist each false positive as it appears (every such commit blocks all PRs until listed).
+
 ## 2026-12-25 — E5-T6: lease renewal and claim-before-run for job work
 
 - **What**: (1) `run_one` runs a lease-renewal task next to the heartbeat: `extend_lease()` every `LEASE_SECONDS/3`, cancelled in `finally`; a renewal that finds the job no longer `running` for this worker logs a warning. (2) `schedule_tick` lists due ids, then per schedule locks the row (`FOR UPDATE SKIP LOCKED`, still due?), stamps `next_run_at` and **commits before the agent runs**; the agent runs in its own session, so one failure neither rolls back other stamps nor poisons a shared session. (3) `get_due_retries` locks rows `SKIP LOCKED` and pushes `next_retry_at` 5 min ahead in the same transaction; the sweep commits that claim before POSTing (`mark_*` overwrite it). (4) Crash-reset path **removed** (`needs_reset`, `reset_reclaimed_run`): "running" was only flushed, so a crash rolls the run back to `pending` and the retry just works. In its place `EvaluationService.execute_run` claims with `UPDATE ... WHERE status='pending'` (`claim_pending`), so a second worker (lost lease) blocks on the row lock and then skips. (5) Jobs: indexes `(type, created_at)` and `organization_id`; daily `jobs_purge` deletes `succeeded`/`dead` jobs older than `JOBS_RETENTION_DAYS` (14). (6) `retention_worker.run_once` processes all orgs, then raises if any failed (job retries with backoff). (7) `jobs.last_error` is redacted (URL credentials, key-like tokens) and cut to 2000 chars. (8) Worker compose: `exec`, `stop_grace_period: 60s`, `depends_on` healthy `apex` (runs migrations); unused `apex.jobs.worker.main` removed.

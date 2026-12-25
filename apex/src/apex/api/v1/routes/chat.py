@@ -3,6 +3,8 @@
 import logging
 from uuid import UUID
 
+from apex.api.middleware import get_request_id
+from apex.core.error_safety import log_exc_info, redact_secrets
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -23,7 +25,7 @@ from apex.services.chat_wiring import build_chat_service
 from apex.services.guardrail_service import GuardrailService
 from apex.storage.conversation_state_store import ConversationStateStore
 from apex.repositories.connection_repository import ConnectionRepository
-from apex.core.exceptions import QuotaExceeded
+from apex.core.exceptions import DomainError, QuotaExceeded
 
 logger = logging.getLogger(__name__)
 
@@ -69,6 +71,7 @@ def get_chat_service(
 async def chat_with_agent(
     agent_id: UUID,
     chat_request: ChatRequest,
+    request: Request,
     db: AsyncSession = Depends(get_db),
     user_data: dict = Depends(get_current_principal),
     chat_service: ChatService = Depends(get_chat_service),
@@ -107,17 +110,17 @@ async def chat_with_agent(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail={"message": "Monthly usage quota reached", "quota_reset_at": e.reset_at},
         )
-    except ValueError as e:
-        logger.error(f"Chat error: {e}")
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=str(e),
-        )
+    except DomainError:
+        raise
     except Exception as e:
-        logger.error(f"Unexpected chat error: {e}", exc_info=True)
+        rid = get_request_id(request)
+        logger.error(
+            "Unexpected chat error: %s", redact_secrets(str(e)), exc_info=log_exc_info(e),
+            extra={"request_id": rid},
+        )
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Chat execution failed: {str(e)}",
+            detail=f"Chat execution failed. Request ID: {rid}",
         )
 
 

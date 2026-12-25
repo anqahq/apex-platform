@@ -25,9 +25,11 @@ from apex.models.org_quota import OrgQuota
 from apex.models.retention import RetentionPolicy
 from apex.models.webhook import Webhook, WebhookDelivery
 from apex.models.job import Job
+from apex.models.embedding_meta import EmbeddingMeta
 from apex.models.conversation_state import ConversationStateRecord
 
 __all__ = [
+    "EmbeddingMeta",
     "ApiKey",
     "AuditLog",
     "Base",

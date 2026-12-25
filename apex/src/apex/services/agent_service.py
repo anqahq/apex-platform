@@ -42,14 +42,19 @@ class AgentService:
         from sqlalchemy import select
 
         for kb_id in knowledge_base_ids:
+            result = await self.tool_repo.session.execute(
+                select(KnowledgeBase).where(
+                    KnowledgeBase.id == kb_id,
+                    KnowledgeBase.organization_id == organization_id,
+                )
+            )
+            kb = result.scalar_one_or_none()
+            if kb is None:
+                raise ValueError(f"Knowledge base {kb_id} not found")
             tool_name = f"kb-rag-{kb_id}"
             tool = await self.tool_repo.get_by_name(tool_name, organization_id)
             if not tool:
-                result = await self.tool_repo.session.execute(
-                    select(KnowledgeBase).where(KnowledgeBase.id == kb_id)
-                )
-                kb = result.scalar_one_or_none()
-                kb_name = kb.name if kb else str(kb_id)
+                kb_name = kb.name
 
                 tool = await self.tool_repo.create(
                     name=tool_name,
@@ -198,6 +203,21 @@ class AgentService:
         if agent and agent.organization_id == organization_id:
             return await self.agent_repo.get_with_tools(agent_id)
         return None
+
+    async def get_default_agent(self, organization_id: UUID) -> Optional[Agent]:
+        agent = await self.agent_repo.get_default(organization_id)
+        return await self.get_agent(agent.id, organization_id) if agent else None
+
+    async def set_default_agent(self, agent_id: UUID, organization_id: UUID) -> Optional[Agent]:
+        agent = await self.agent_repo.set_default(agent_id, organization_id)
+        return await self.get_agent(agent_id, organization_id) if agent else None
+
+    async def list_agents_with_tools(
+        self, organization_id: UUID, skip: int = 0, limit: int = 100
+    ) -> list[Agent]:
+        agents = await self.list_agents(organization_id, skip=skip, limit=limit)
+        loaded = [await self.get_agent(a.id, organization_id) for a in agents]
+        return [a for a in loaded if a is not None]
 
     async def list_agents(
         self, organization_id: UUID, skip: int = 0, limit: int = 100

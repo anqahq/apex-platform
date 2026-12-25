@@ -37,14 +37,14 @@ const schema = z
   .superRefine((data, ctx) => {
     if (data.kind === "custom_compatible" && !(data.base_url || "").trim()) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         message: "Base URL is required",
         path: ["base_url"],
       })
     }
     if (data.kind === "azure_openai" && !(data.base_url || "").trim()) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         message: "Azure resource endpoint is required",
         path: ["base_url"],
       })

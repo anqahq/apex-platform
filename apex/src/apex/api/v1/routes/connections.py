@@ -108,20 +108,17 @@ async def update_connection(
     audit: AuditLogger = Depends(get_audit_logger),
 ):
     organization_id = UUID(user_data.get("org_id"))
-    try:
-        conn = await svc.update_connection(
-            connection_id,
-            organization_id,
-            name=payload.name,
-            connection_type=payload.connection_type,
-            provider=payload.provider,
-            base_url=payload.base_url,
-            auth_type=payload.auth_type,
-            api_key_env_var=payload.api_key_env_var,
-            config=payload.config,
-        )
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    conn = await svc.update_connection(
+        connection_id,
+        organization_id,
+        name=payload.name,
+        connection_type=payload.connection_type,
+        provider=payload.provider,
+        base_url=payload.base_url,
+        auth_type=payload.auth_type,
+        api_key_env_var=payload.api_key_env_var,
+        config=payload.config,
+    )
     if not conn:
         raise HTTPException(status_code=404, detail="Connection not found")
     await audit.log(

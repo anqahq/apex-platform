@@ -1,0 +1,86 @@
+"""Repositories for users and organization memberships."""
+
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from apex.models.user import Organization, OrganizationMember, User
+
+MembershipRow = tuple[OrganizationMember, Organization]
+
+
+class UserRepository:
+    def __init__(self, session: AsyncSession):
+        self.session = session
+
+    async def get(self, user_id: UUID) -> User | None:
+        result = await self.session.execute(select(User).where(User.id == user_id))
+        return result.scalar_one_or_none()
+
+    async def get_by_email(self, email: str) -> User | None:
+        result = await self.session.execute(select(User).where(User.email == email))
+        return result.scalar_one_or_none()
+
+    async def get_by_invite_token(self, token: str) -> User | None:
+        result = await self.session.execute(select(User).where(User.invite_token == token))
+        return result.scalar_one_or_none()
+
+    async def add(self, user: User) -> User:
+        self.session.add(user)
+        await self.session.flush()
+        return user
+
+
+class MembershipRepository:
+    def __init__(self, session: AsyncSession):
+        self.session = session
+
+    async def add_organization(self, organization: Organization) -> Organization:
+        self.session.add(organization)
+        await self.session.flush()
+        return organization
+
+    async def add(self, member: OrganizationMember) -> OrganizationMember:
+        self.session.add(member)
+        await self.session.flush()
+        return member
+
+    async def list_active(self, user_id: UUID) -> list[MembershipRow]:
+        result = await self.session.execute(
+            select(OrganizationMember, Organization)
+            .join(Organization)
+            .where(OrganizationMember.user_id == user_id, OrganizationMember.is_active.is_(True))
+            .order_by(OrganizationMember.created_at)
+        )
+        return [(m, o) for m, o in result.all()]
+
+    async def first_active(self, user_id: UUID) -> MembershipRow | None:
+        rows = await self.list_active(user_id)
+        return rows[0] if rows else None
+
+    async def get_active(self, user_id: UUID, org_id: UUID) -> MembershipRow | None:
+        result = await self.session.execute(
+            select(OrganizationMember, Organization)
+            .join(Organization)
+            .where(
+                OrganizationMember.user_id == user_id,
+                OrganizationMember.organization_id == org_id,
+                OrganizationMember.is_active.is_(True),
+            )
+        )
+        row = result.first()
+        return (row[0], row[1]) if row else None
+
+    async def get_any(self, user_id: UUID, org_id: UUID) -> OrganizationMember | None:
+        result = await self.session.execute(
+            select(OrganizationMember).where(
+                OrganizationMember.user_id == user_id,
+                OrganizationMember.organization_id == org_id,
+            )
+        )
+        return result.scalar_one_or_none()
+
+    async def get_organization(self, org_id: UUID) -> Organization | None:
+        result = await self.session.execute(select(Organization).where(Organization.id == org_id))
+        return result.scalar_one_or_none()

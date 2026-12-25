@@ -1,6 +1,6 @@
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -72,7 +72,7 @@ def test_default_registry_and_periodic_sweep_interval():
     registry = handlers.build_default_handlers(object())
     assert set(registry) == {
         "evaluation_run", "webhook_delivery", "webhook_retry_sweep", "schedule_tick", "retention_purge",
-        "conversation_state_cleanup", "jobs_purge",
+        "conversation_state_cleanup", "jobs_purge", "embed_documents",
     }
     validate_periodic(PERIODIC_JOBS, registry)
     sweep = next(p for p in PERIODIC_JOBS if p.job_type == "webhook_retry_sweep")
@@ -227,3 +227,82 @@ async def test_jobs_purge_handler_deletes_with_retention_cutoff():
 
     assert abs((datetime.now(timezone.utc) - timedelta(days=14)) - cutoff) < timedelta(seconds=5)
     session.commit.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_embed_documents_handler_finalizes_and_commits():
+    kb_id, doc_ids = uuid4(), [uuid4(), uuid4()]
+    session = _session()
+    service = MagicMock()
+    service.finalize_embeddings_for_documents = AsyncMock()
+    handler = handlers.make_embed_documents_handler(lambda s: service)
+    payload = {"knowledge_base_id": str(kb_id), "document_ids": [str(i) for i in doc_ids]}
+    await handler(payload, _ctx(_factory(session)))
+    service.finalize_embeddings_for_documents.assert_awaited_once_with(
+        kb_id, doc_ids, final_attempt=False
+    )
+    session.commit.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_embed_documents_handler_rolls_back_and_raises_on_error():
+    session = _session()
+    session.rollback = AsyncMock()
+    service = MagicMock()
+    service.finalize_embeddings_for_documents = AsyncMock(side_effect=RuntimeError("boom"))
+    handler = handlers.make_embed_documents_handler(lambda s: service)
+    payload = {"knowledge_base_id": str(uuid4()), "document_ids": [str(uuid4())]}
+    with pytest.raises(RuntimeError):
+        await handler(payload, _ctx(_factory(session)))
+    session.rollback.assert_awaited_once()
+    session.commit.assert_not_awaited()
+
+
+def _embed_payload():
+    return {"knowledge_base_id": str(uuid4()), "document_ids": [str(uuid4())]}
+
+
+@pytest.mark.asyncio
+async def test_embed_handler_setup_error_on_last_attempt_marks_documents_failed():
+    from apex.jobs.enqueue import EMBED_DOCUMENTS_MAX_ATTEMPTS
+
+    session = _session()
+    session.rollback = AsyncMock()
+    payload = _embed_payload()
+    doc = SimpleNamespace(
+        id=UUID(payload["document_ids"][0]),
+        knowledge_base_id=UUID(payload["knowledge_base_id"]),
+        status="processing",
+    )
+    repo = MagicMock()
+    repo.get_by_ids = AsyncMock(return_value=[doc])
+    repo.update = AsyncMock()
+
+    def build(_session):
+        raise RuntimeError("cannot build embedding service at http://internal:8080")
+
+    handler = handlers.make_embed_documents_handler(build)
+    ctx = _ctx(_factory(session), attempt=EMBED_DOCUMENTS_MAX_ATTEMPTS)
+    with patch.object(handlers, "DocumentRepository", return_value=repo):
+        with pytest.raises(RuntimeError):
+            await handler(payload, ctx)
+    kwargs = repo.update.await_args.kwargs
+    assert kwargs["status"] == "failed"
+    assert "internal" not in kwargs["status_message"]
+
+
+@pytest.mark.asyncio
+async def test_embed_handler_setup_error_before_last_attempt_leaves_documents_for_retry():
+    session = _session()
+    session.rollback = AsyncMock()
+    repo = MagicMock()
+    repo.update = AsyncMock()
+
+    def build(_session):
+        raise RuntimeError("boom")
+
+    handler = handlers.make_embed_documents_handler(build)
+    with patch.object(handlers, "DocumentRepository", return_value=repo):
+        with pytest.raises(RuntimeError):
+            await handler(_embed_payload(), _ctx(_factory(session), attempt=1))
+    repo.update.assert_not_awaited()

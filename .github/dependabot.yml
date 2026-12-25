@@ -1,39 +1,65 @@
-# Version-update PRs are off (limit 0) until the dependency triage in
-# docs/planning/rebuild/E6_HYGIENE.md (T7). Security alerts still report in the Security tab.
+# Monthly grouped version-update PRs and grouped security updates per ecosystem.
+# Majors are ignored here and done as their own tasks (docs/planning/rebuild/E6_HYGIENE.md, T7).
+# Monthly and low limits keep CI runs down; security updates are not held to the schedule.
 version: 2
 updates:
   - package-ecosystem: pip
     directory: /apex
     schedule:
-      interval: weekly
-    open-pull-requests-limit: 0
+      interval: monthly
+    open-pull-requests-limit: 2
+    cooldown:
+      default-days: 7
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     groups:
       python-minor-patch:
         update-types: [minor, patch]
+      python-security:
+        applies-to: security-updates
+        patterns: ["*"]
 
   - package-ecosystem: npm
     directory: /portal
     schedule:
-      interval: weekly
-    open-pull-requests-limit: 0
+      interval: monthly
+    open-pull-requests-limit: 2
+    cooldown:
+      default-days: 7
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     groups:
       npm-minor-patch:
         update-types: [minor, patch]
+      npm-security:
+        applies-to: security-updates
+        patterns: ["*"]
 
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
-    open-pull-requests-limit: 0
+      interval: monthly
+    open-pull-requests-limit: 1
+    groups:
+      actions:
+        patterns: ["*"]
 
   - package-ecosystem: docker
     directory: /apex
     schedule:
       interval: monthly
-    open-pull-requests-limit: 0
+    open-pull-requests-limit: 1
+    groups:
+      docker-apex:
+        patterns: ["*"]
 
   - package-ecosystem: docker
     directory: /portal
     schedule:
       interval: monthly
-    open-pull-requests-limit: 0
+    open-pull-requests-limit: 1
+    groups:
+      docker-portal:
+        patterns: ["*"]

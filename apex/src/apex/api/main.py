@@ -1,13 +1,11 @@
 """FastAPI application entry point."""
 
-import json
 import logging
 import os
 from contextlib import asynccontextmanager
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, Request, status
-from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -35,6 +33,13 @@ from apex.api.v1.public import public_router
 from apex.core.config import settings
 from apex.core.database import close_db, engine
 from apex.core.telemetry import setup_telemetry, shutdown_telemetry
+
+from apex.api.middleware import (
+    REQUEST_ID_HEADER,
+    get_request_id,
+    request_id_middleware,
+)
+from apex.core.error_safety import log_exc_info, redact_secrets, safe_validation_errors
 from apex.utils.logging import setup_logging
 from redis.asyncio import Redis
 
@@ -72,17 +77,28 @@ async def lifespan(app: FastAPI):
     logger.info("APEX API STARTING UP")
     logger.info("=" * 80)
     
+    from apex.ml.rag.openai_compatible_embeddings import EmbeddingDimensionError
+
     # Preload embedding model
     print("Preloading embedding model...", flush=True)
     logger.info(f"Preloading embedding model: {settings.embedding_model}")
     try:
-        from apex.ml.rag.embeddings import create_embedding_service_from_settings
+        from apex.ml.rag.embeddings import (
+            create_embedding_service_from_settings,
+            probe_embedding_dimension,
+        )
         from apex.storage.vector_store import create_vector_store
         
         # Preload embedding service
         embedding_service = create_embedding_service_from_settings()
         # Warm up the model with a dummy embedding to ensure it's loaded
-        await embedding_service.embed("warmup")
+        try:
+            await probe_embedding_dimension(embedding_service, settings.embedding_dimension)
+        except EmbeddingDimensionError:
+            raise
+        except Exception as probe_error:
+            # Unreachable service: keep the instance and retry lazily on first use
+            logger.warning(f"Embedding probe failed, will retry lazily: {probe_error}")
         
         # Preload vector store (pgvector or memory per config)
         vector_store = create_vector_store()
@@ -93,6 +109,9 @@ async def lifespan(app: FastAPI):
 
         print(f"✓ Embedding model '{settings.embedding_model}' loaded successfully", flush=True)
         logger.info(f"Embedding model '{settings.embedding_model}' preloaded successfully")
+    except EmbeddingDimensionError:
+        logger.critical("Embedding dimension mismatch: fix EMBEDDING_DIMENSION or the model", exc_info=True)
+        raise
     except Exception as e:
         print(f"⚠ Failed to preload embedding model: {e}", flush=True)
         logger.error(f"Failed to preload embedding model: {e}", exc_info=True)
@@ -105,7 +124,10 @@ async def lifespan(app: FastAPI):
 
     # Conversation state store (postgres or memory, per CONVERSATION_STATE_BACKEND)
     from apex.core.database import AsyncSessionLocal
+    from apex.services.embedding_model_check import warn_on_embedding_model_mismatch
     from apex.storage.conversation_state_store import build_conversation_state_store
+
+    await warn_on_embedding_model_mismatch(AsyncSessionLocal, settings.embedding_model)
 
     app.state.conversation_state_store = build_conversation_state_store(
         settings.conversation_state_backend,
@@ -176,6 +198,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["X-Request-ID"],
 )
 
 # Add request logging middleware
@@ -193,8 +216,8 @@ async def log_requests(request: Request, call_next):
     except Exception as e:
         # Log the exception before re-raising so it can be handled by exception handlers
         logger.error(
-            f"Unhandled exception in middleware for {request.method} {request.url.path}: {str(e)}",
-            exc_info=True,
+            f"Unhandled exception in middleware for {request.method} {request.url.path}: {redact_secrets(str(e))}",
+            exc_info=log_exc_info(e),
             extra={
                 "method": request.method,
                 "path": request.url.path,
@@ -203,11 +226,14 @@ async def log_requests(request: Request, call_next):
         )
         raise
 
+# Registered last so it is the outermost user middleware (sets request_id for all others)
+app.middleware("http")(request_id_middleware)
+
 # Exception handler for database connection errors
 @app.exception_handler(OperationalError)
 async def database_operational_error_handler(request: Request, exc: OperationalError):
     """Handle database operational errors (connection failures, etc.)."""
-    error_msg = str(exc.orig) if hasattr(exc, 'orig') else str(exc)
+    error_msg = redact_secrets(str(exc.orig) if hasattr(exc, 'orig') else str(exc))
     logger.error(
         f"Database operational error: {error_msg}",
         exc_info=True,
@@ -215,7 +241,8 @@ async def database_operational_error_handler(request: Request, exc: OperationalE
             "method": request.method,
             "path": request.url.path,
             "error_type": type(exc).__name__,
-            "error_message": error_msg,
+            "error_message": redact_secrets(error_msg),
+            "request_id": get_request_id(request),
         }
     )
     
@@ -224,6 +251,7 @@ async def database_operational_error_handler(request: Request, exc: OperationalE
         content={
             "detail": "Database connection error. Please check database availability.",
             "error": "database_unavailable",
+            "request_id": get_request_id(request),
         },
     )
 
@@ -231,7 +259,7 @@ async def database_operational_error_handler(request: Request, exc: OperationalE
 @app.exception_handler(DisconnectionError)
 async def database_disconnection_error_handler(request: Request, exc: DisconnectionError):
     """Handle database disconnection errors."""
-    error_msg = str(exc.orig) if hasattr(exc, 'orig') else str(exc)
+    error_msg = redact_secrets(str(exc.orig) if hasattr(exc, 'orig') else str(exc))
     logger.error(
         f"Database disconnection error: {error_msg}",
         exc_info=True,
@@ -239,7 +267,8 @@ async def database_disconnection_error_handler(request: Request, exc: Disconnect
             "method": request.method,
             "path": request.url.path,
             "error_type": type(exc).__name__,
-            "error_message": error_msg,
+            "error_message": redact_secrets(error_msg),
+            "request_id": get_request_id(request),
         }
     )
     
@@ -248,6 +277,7 @@ async def database_disconnection_error_handler(request: Request, exc: Disconnect
         content={
             "detail": "Database connection lost. Please retry.",
             "error": "database_disconnected",
+            "request_id": get_request_id(request),
         },
     )
 
@@ -255,7 +285,7 @@ async def database_disconnection_error_handler(request: Request, exc: Disconnect
 @app.exception_handler(DatabaseError)
 async def database_error_handler(request: Request, exc: DatabaseError):
     """Handle general database errors."""
-    error_msg = str(exc.orig) if hasattr(exc, 'orig') else str(exc)
+    error_msg = redact_secrets(str(exc.orig) if hasattr(exc, 'orig') else str(exc))
     logger.error(
         f"Database error: {error_msg}",
         exc_info=True,
@@ -263,7 +293,8 @@ async def database_error_handler(request: Request, exc: DatabaseError):
             "method": request.method,
             "path": request.url.path,
             "error_type": type(exc).__name__,
-            "error_message": error_msg,
+            "error_message": redact_secrets(error_msg),
+            "request_id": get_request_id(request),
         }
     )
     
@@ -272,6 +303,7 @@ async def database_error_handler(request: Request, exc: DatabaseError):
         content={
             "detail": "Database error occurred.",
             "error": "database_error",
+            "request_id": get_request_id(request),
         },
     )
 
@@ -281,39 +313,24 @@ async def database_error_handler(request: Request, exc: DatabaseError):
 # during request body validation (before your endpoint function is called)
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request: Request, exc: RequestValidationError):
-    """Log validation errors for debugging.
-    
+    """Log validation error locations and types (never input values) and return them.
+
     This handler is automatically invoked by FastAPI when:
     - Request body doesn't match the expected Pydantic model
     - Required fields are missing
     - Field validation fails (e.g., min_length, max_length, type mismatches)
     """
-    try:
-        body = await request.body()
-        body_str = body.decode('utf-8') if body else 'Empty body'
-    except Exception as e:
-        body_str = f"Error reading body: {e}"
-    
-    # Format errors for readability
-    # Validators that raise ValueError put the exception in ctx; jsonable_encoder can't
-    # serialise it, so stringify any non-JSON value.
-    errors = jsonable_encoder(exc.errors(), custom_encoder={Exception: str})
-    errors_str = json.dumps(errors, indent=2, default=str)
-    
-    # Log using uvicorn access logger format (matches existing log format)
-    access_logger.error(f'VALIDATION_ERROR: {request.method} {request.url.path}')
-    access_logger.error(f'Errors: {errors_str}')
-    access_logger.error(f'Body: {body_str}')
-    
-    # Also print directly (guaranteed to show)
-    print(f'\n{"="*80}\nVALIDATION ERROR: {request.method} {request.url.path}\nErrors: {errors_str}\nBody: {body_str}\n{"="*80}\n', flush=True)
-    
+    errors = safe_validation_errors(exc.errors())
+    rid = get_request_id(request)
+    summary = ", ".join(f"{'.'.join(map(str, e['loc']))}:{e['type']}" for e in errors)
+    access_logger.error(
+        f"VALIDATION_ERROR: {request.method} {request.url.path} [{summary}]",
+        extra={"request_id": rid},
+    )
+
     return JSONResponse(
-        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-        content={
-            "detail": errors,
-            "body": body_str if body_str != 'Empty body' else None
-        },
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        content={"detail": errors, "request_id": rid},
     )
 
 
@@ -325,17 +342,18 @@ register_error_handlers(app)
 async def global_exception_handler(request: Request, exc: Exception):
     """Handle all unhandled exceptions with detailed logging."""
     error_type = type(exc).__name__
-    error_msg = str(exc)
+    error_msg = redact_secrets(str(exc))
     
     logger.error(
         f"Unhandled exception: {error_type}: {error_msg}",
-        exc_info=True,
+        exc_info=log_exc_info(exc),
         extra={
             "method": request.method,
             "path": request.url.path,
             "client": request.client.host if request.client else "unknown",
             "error_type": error_type,
-            "error_message": error_msg,
+            "error_message": redact_secrets(error_msg),
+            "request_id": get_request_id(request),
         }
     )
     
@@ -349,10 +367,18 @@ async def global_exception_handler(request: Request, exc: Exception):
         flush=True
     )
     
-    content: dict = {"detail": "An internal server error occurred.", "error": "internal_server_error"}
+    rid = get_request_id(request)
+    content: dict = {
+        "detail": "An internal server error occurred.",
+        "error": "internal_server_error",
+        "request_id": rid,
+    }
     if settings.debug:
         content["error_type"] = error_type
-    return JSONResponse(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, content=content)
+    headers = {REQUEST_ID_HEADER: rid} if rid else None
+    return JSONResponse(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, content=content, headers=headers
+    )
 
 # Include routers
 app.include_router(auth.router, prefix="/api/v1")

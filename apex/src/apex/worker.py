@@ -18,6 +18,7 @@ from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from apex.core.config import settings
+from apex.core.error_safety import redact_secrets, safe_error_message
 from apex.core.database import AsyncSessionLocal, close_db
 from apex.repositories.evaluation_repository import (
     EvaluationRunRepository,
@@ -28,6 +29,7 @@ from apex.runtime.contract import AgentRuntime
 from apex.runtime.factory import build_runtime
 from apex.services.evaluation_service import EvaluationService
 from apex.storage.conversation_state_store import build_conversation_state_store
+from apex.services.embedding_model_check import warn_on_embedding_model_mismatch
 from apex.utils.logging import setup_logging
 
 logger = logging.getLogger(__name__)
@@ -60,13 +62,13 @@ async def process_evaluation_job(
             logger.info("Completed evaluation run %s", run_id)
         except Exception as e:
             await session.rollback()
-            logger.exception("Evaluation run %s failed: %s", run_id, e)
+            logger.exception("Evaluation run %s failed: %s", run_id, redact_secrets(str(e)))
             try:
                 run_repo = EvaluationRunRepository(session)
                 await run_repo.update(
                     run_id,
                     status="failed",
-                    error_message=str(e),
+                    error_message=safe_error_message(e),
                 )
                 await session.commit()
             except Exception:
@@ -80,6 +82,7 @@ async def main() -> None:
 
     setup_logging(debug=settings.debug, log_level=settings.log_level)
     logger.info("Job worker starting")
+    await warn_on_embedding_model_mismatch(AsyncSessionLocal, settings.embedding_model)
 
     redis = Redis.from_url(settings.redis_url, encoding="utf-8", decode_responses=True)
     shutdown = asyncio.Event()

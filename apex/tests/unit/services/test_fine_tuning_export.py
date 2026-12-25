@@ -110,7 +110,7 @@ def test_csv_format_yields_header_first():
         return chunks
 
     import asyncio
-    chunks = asyncio.get_event_loop().run_until_complete(_run())
+    chunks = asyncio.run(_run())
     assert chunks[0] == _CSV_HEADER
 
 
@@ -133,7 +133,7 @@ def test_iter_rows_skips_empty_messages():
         return rows
 
     import asyncio
-    rows = asyncio.get_event_loop().run_until_complete(_run())
+    rows = asyncio.run(_run())
     assert rows == []
 
 
@@ -159,5 +159,5 @@ def test_iter_rows_excludes_below_min_judge_score():
         return rows
 
     import asyncio
-    rows = asyncio.get_event_loop().run_until_complete(_run())
+    rows = asyncio.run(_run())
     assert rows == []

@@ -4,10 +4,22 @@ import logging
 from typing import Optional
 from uuid import UUID
 
+from apex.core.exceptions import ValidationError
 from apex.models.connection import Connection
 from apex.repositories.connection_repository import ConnectionRepository
+from apex.runtime.providers import ensure_provider_allowed
 
 logger = logging.getLogger(__name__)
+
+
+def ensure_connection_provider_allowed(provider: Optional[str], connection_type: Optional[str]) -> None:
+    """Raise ValidationError if provider or connection_type is a disallowed (test-only) provider."""
+    for value in (provider, connection_type):
+        if value:
+            try:
+                ensure_provider_allowed(value)
+            except ValueError as e:
+                raise ValidationError(str(e)) from e
 
 
 class ConnectionService:
@@ -26,6 +38,7 @@ class ConnectionService:
         api_key_env_var: Optional[str] = None,
         config: Optional[dict] = None,
     ) -> Connection:
+        ensure_connection_provider_allowed(provider, connection_type)
         conn = await self.repo.create(
             organization_id=organization_id,
             name=name,
@@ -48,6 +61,7 @@ class ConnectionService:
     async def update_connection(
         self, connection_id: UUID, organization_id: UUID, **kwargs
     ) -> Optional[Connection]:
+        ensure_connection_provider_allowed(kwargs.get("provider"), kwargs.get("connection_type"))
         existing = await self.repo.get_for_org(connection_id, organization_id)
         if not existing:
             return None

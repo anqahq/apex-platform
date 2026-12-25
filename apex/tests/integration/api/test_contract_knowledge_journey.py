@@ -10,7 +10,7 @@ import pytest_asyncio
 from docx import Document
 from httpx import AsyncClient
 
-from tests.integration.api.conftest import register_and_login
+from tests.integration.api.conftest import register_and_login, run_embed_jobs
 
 pytestmark = pytest.mark.skipif(
     not os.getenv("DATABASE_URL"),
@@ -33,11 +33,11 @@ DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.docu
 
 @pytest_asyncio.fixture
 async def pgvector_store(monkeypatch):
-    """Explicit pgvector store shared by the ingestion task and the search route, whatever
+    """Explicit pgvector store shared by the embed handler and the search route, whatever
     VECTOR_STORE_TYPE says, so this journey always exercises PgVectorStore."""
     from apex.api import providers
     from apex.core.config import settings
-    from apex.services import document_ingestion_tasks
+    from apex.jobs import handlers
     from apex.storage.pgvector_store import PgVectorStore
     from apex.storage.vector_store import ApexVectorStore
 
@@ -48,7 +48,7 @@ async def pgvector_store(monkeypatch):
     )
     store = ApexVectorStore(backend)
     monkeypatch.setattr(providers, "_vector_store", store)
-    monkeypatch.setattr(document_ingestion_tasks, "create_vector_store", lambda: store)
+    monkeypatch.setattr(handlers, "create_vector_store", lambda: store)
     yield store
     await backend.close()
 
@@ -86,6 +86,7 @@ def make_docx(text: str) -> bytes:
 
 async def _wait_ready(client: AsyncClient, base: str, headers: dict, expected: int) -> list[dict]:
     docs: list[dict] = []
+    await run_embed_jobs()
     for _ in range(50):
         resp = await client.get(f"{base}/documents", headers=headers)
         assert resp.status_code == 200, resp.text
@@ -197,7 +198,9 @@ async def _journey(client: AsyncClient, pgvector_store, created: list) -> None:
         fake_embedding(TEXT_PHRASE), k=1000, knowledge_base_id=uuid.UUID(kb_id)
     )
     assert leftovers == []
-    unfiltered = await pgvector_store.search_with_score(fake_embedding(TEXT_PHRASE), k=1000)
+    unfiltered = await pgvector_store.store.similarity_search_with_score(
+        fake_embedding(TEXT_PHRASE), k=1000
+    )
     assert all(d.metadata.get("knowledge_base_id") != kb_id for d, _ in unfiltered)
 
     # KB B is untouched by KB A's deletion: its chunk is still returned by a search in KB B.

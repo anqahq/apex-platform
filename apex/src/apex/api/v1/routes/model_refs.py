@@ -60,16 +60,13 @@ async def create_model_ref(
     svc: ModelRefService = Depends(get_model_ref_service),
 ):
     organization_id = UUID(user_data.get("org_id"))
-    try:
-        mr = await svc.create_model_ref(
-            organization_id=organization_id,
-            name=payload.name,
-            runtime_id=payload.runtime_id,
-            connection_id=payload.connection_id,
-            config=payload.config,
-        )
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    mr = await svc.create_model_ref(
+        organization_id=organization_id,
+        name=payload.name,
+        runtime_id=payload.runtime_id,
+        connection_id=payload.connection_id,
+        config=payload.config,
+    )
     return _to_response(mr)
 
 
@@ -106,17 +103,14 @@ async def update_model_ref(
     svc: ModelRefService = Depends(get_model_ref_service),
 ):
     organization_id = UUID(user_data.get("org_id"))
-    try:
-        mr = await svc.update_model_ref(
-            model_ref_id,
-            organization_id,
-            name=payload.name,
-            runtime_id=payload.runtime_id,
-            connection_id=payload.connection_id,
-            config=payload.config,
-        )
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    mr = await svc.update_model_ref(
+        model_ref_id,
+        organization_id,
+        name=payload.name,
+        runtime_id=payload.runtime_id,
+        connection_id=payload.connection_id,
+        config=payload.config,
+    )
     if not mr:
         raise HTTPException(status_code=404, detail="ModelRef not found")
     return _to_response(mr)
