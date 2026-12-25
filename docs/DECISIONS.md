@@ -21,6 +21,12 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
+## 2026-12-25 — E6-T7E: portal lockfile refresh (dev/build tools)
+- **What**: `npm audit fix` (no --force) in `portal/`; added override `@typescript-eslint/typescript-estree > minimatch ^10.2.4` (lint, type-check, build pass).
+- **Why**: clear cross-spawn, js-yaml, glob, brace-expansion, flatted, picomatch, browserslist, nanoid, source-map-js, lodash, postcss (top-level) alerts; minimatch 9.x has no patched release.
+- **Remaining**: vite 5.4.21 (latest 5.x; fixes need >=6.4.6, separate task) and its esbuild 0.21.5; next's nested postcss 8.4.31 (needs next 16); zod 3 (fix needs zod 4, breaking).
+- **Rejected**: `--force` (vite 8, next 16, zod 4 majors).
+
 ## 2026-12-25 · PyJWT + pwdlib (argon2) with rehash on login (E6-T1)
 
 **What:** `core/security.py` uses PyJWT (same claims, HS256, expiry; `jwt.PyJWTError` caught) instead of python-jose, and pwdlib `PasswordHash((Argon2Hasher(), BcryptHasher()))` with default parameters for user passwords. New hashes are argon2; `login` uses `verify_and_update_password` and stores the argon2 rehash when the stored hash is bcrypt. API keys and agent public tokens stay on bcrypt (`hash_token`/`verify_token_hash`, not rehashed). `python-jose` (and its `ecdsa`/`rsa`/`pyasn1`) and the unused `passlib` are removed; `cryptography` is now declared directly (Fernet used to get it via jose's extra); `bcrypt` stays. No bulk rehash: existing hashes upgrade on next login.
@@ -925,9 +931,3 @@ pattern) is simpler and correct. `min_judge_score` is therefore a post-fetch fil
 - *New `ExportJob` ORM model* — no state to persist; export is fire-and-forget per request.
 - *Separate `/fine-tuning/export` prefix* — `POST /evaluation/export` is the natural home since
   the data comes entirely from the evaluation pipeline; avoids a detached route namespace.
-
-## 2026-12-25 — E6-T7E: portal lockfile refresh (dev/build tools)
-- **What**: `npm audit fix` (no --force) in `portal/`; added override `@typescript-eslint/typescript-estree > minimatch ^10.2.4` (lint, type-check, build pass).
-- **Why**: clear cross-spawn, js-yaml, glob, brace-expansion, flatted, picomatch, browserslist, nanoid, source-map-js, lodash, postcss (top-level) alerts; minimatch 9.x has no patched release.
-- **Remaining**: vite 5.4.21 (latest 5.x; fixes need >=6.4.6, separate task) and its esbuild 0.21.5; next's nested postcss 8.4.31 (needs next 16); zod 3 (fix needs zod 4, breaking).
-- **Rejected**: `--force` (vite 8, next 16, zod 4 majors).
