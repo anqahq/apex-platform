@@ -54,7 +54,7 @@ def get_chat_service(
         tool_repository=ToolRepository(db),
         vector_retriever=vector_store,
         embedding_service=embedding_service,
-        chat_model=None,
+        client=None,
     )
 
     guardrail_service: GuardrailService | None = None

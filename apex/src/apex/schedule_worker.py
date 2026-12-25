@@ -47,7 +47,7 @@ def _build_chat_service(session, vector_store, embedding_service) -> ChatService
         tool_repository=ToolRepository(session),
         vector_retriever=vector_store,
         embedding_service=embedding_service,
-        chat_model=None,
+        client=None,
     )
     return ChatService(
         agent_repo=AgentRepository(session),

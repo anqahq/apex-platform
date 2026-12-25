@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
 import pytest
 
-from apex.runtime import RunRequest, RunResult, Usage
+from apex.runtime import CompletionResult, RunRequest, RunResult, Usage
 from apex.services.pii_detector import PiiDetector
 
 
@@ -76,6 +77,13 @@ class _FakeRuntime:
         self.requests.append(request)
         return _make_run_result(self.content)
 
+    async def complete(self, spec, messages, *, temperature=None, max_tokens=None):
+        return CompletionResult(text=self.content)
+
+    @asynccontextmanager
+    async def client(self, spec):
+        yield self
+
 
 def _patch_chat_service_deps(agent: MagicMock, llm_response: str):
     """Return a dict of patch targets → mocked values."""
@@ -84,14 +92,9 @@ def _patch_chat_service_deps(agent: MagicMock, llm_response: str):
 
     runtime = _FakeRuntime(llm_response)
 
-    mock_model = MagicMock()
-    mock_model.__aenter__ = AsyncMock(return_value=mock_model)
-    mock_model.__aexit__ = AsyncMock(return_value=None)
-
     return {
         "agent_repo": agent_repo,
         "runtime": runtime,
-        "mock_model": mock_model,
     }
 
 
@@ -120,13 +123,12 @@ async def _run_chat(
         runtime=deps["runtime"],
     )
 
-    with patch("apex.services.chat_service.create_conduit_model", return_value=deps["mock_model"]):
-        return await svc.chat(
-            agent_id=agent.id,
-            user_message=user_message,
-            organization_id=agent.organization_id,
-            principal=str(uuid4()),
-        )
+    return await svc.chat(
+        agent_id=agent.id,
+        user_message=user_message,
+        organization_id=agent.organization_id,
+        principal=str(uuid4()),
+    )
 
 
 # ── tests ─────────────────────────────────────────────────────────────────────
@@ -150,22 +152,21 @@ async def test_input_redact_strips_email_before_llm(monkeypatch):
     agent = _make_agent(pii_input_action="redact", pii_categories=["email"])
 
     deps = _patch_chat_service_deps(agent, "Redacted reply")
-    with patch("apex.services.chat_service.create_conduit_model", return_value=deps["mock_model"]):
-        from apex.services.chat_service import ChatService
-        svc = ChatService(
-            agent_repo=deps["agent_repo"],
-            tool_repo=AsyncMock(),
-            agent_tool_repo=AsyncMock(),
-            rag_tool_service=AsyncMock(),
-            pii_detector=PiiDetector(),
-            runtime=deps["runtime"],
-        )
-        await svc.chat(
-            agent_id=agent.id,
-            user_message="Email me at alice@corp.com",
-            organization_id=agent.organization_id,
-            principal=str(uuid4()),
-        )
+    from apex.services.chat_service import ChatService
+    svc = ChatService(
+        agent_repo=deps["agent_repo"],
+        tool_repo=AsyncMock(),
+        agent_tool_repo=AsyncMock(),
+        rag_tool_service=AsyncMock(),
+        pii_detector=PiiDetector(),
+        runtime=deps["runtime"],
+    )
+    await svc.chat(
+        agent_id=agent.id,
+        user_message="Email me at alice@corp.com",
+        organization_id=agent.organization_id,
+        principal=str(uuid4()),
+    )
 
     captured_message = [str(r.messages[-1].content) for r in deps["runtime"].requests]
     # The content passed to the runtime should not contain the raw email
