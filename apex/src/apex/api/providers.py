@@ -6,16 +6,24 @@ from uuid import UUID
 from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from apex.api.dependencies import get_current_principal
+from apex.api.dependencies import get_current_principal, get_current_user_token
 from apex.core.database import get_db
-from apex.core.exceptions import NotFoundError
+from apex.core.exceptions import AuthenticationError, NotFoundError
+from apex.core.security import decode_access_token
 from apex.ml.rag.embeddings import EmbeddingServiceLike, create_embedding_service_from_settings
 from apex.models.knowledge import KnowledgeBase
+from apex.models.user import User
 from apex.repositories.knowledge_repository import (
     DocumentRepository,
     KnowledgeBaseRepository,
 )
+from apex.repositories.role_repository import RoleRepository
+from apex.repositories.sso_repository import SsoConfigRepository
 from apex.repositories.tool_repository import ToolRepository
+from apex.repositories.user_repository import MembershipRepository, UserRepository
+from apex.services.auth_service import AuthService
+from apex.services.auth_tokens import LoginThrottle, RefreshTokenStore
+from apex.services.role_service import RoleService
 from apex.services.knowledge_service import KnowledgeService
 from apex.storage.vector_store import ApexVectorStore, create_vector_store
 
@@ -80,5 +88,38 @@ async def get_owned_knowledge_base(
     return kb
 
 
+def get_auth_service(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> AuthService:
+    redis = getattr(request.app.state, "redis", None)
+    return AuthService(
+        session=db,
+        users=UserRepository(db),
+        memberships=MembershipRepository(db),
+        sso_configs=SsoConfigRepository(db),
+        role_repo=RoleRepository(db),
+        role_service=RoleService(db),
+        refresh_tokens=RefreshTokenStore(redis),
+        throttle=LoginThrottle(redis),
+    )
+
+
+async def get_current_user(
+    token: str = Depends(get_current_user_token),
+    db: AsyncSession = Depends(get_db),
+) -> User:
+    """Get current authenticated user from JWT token."""
+    token_data = decode_access_token(token)
+    if not token_data:
+        raise AuthenticationError("Invalid token")
+    user = await UserRepository(db).get(UUID(token_data.sub))
+    if not user or not user.is_active:
+        raise AuthenticationError("User not found or inactive")
+    return user
+
+
+AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
+CurrentUser = Annotated[User, Depends(get_current_user)]
 KnowledgeServiceDep = Annotated[KnowledgeService, Depends(get_knowledge_service)]
 OwnedKnowledgeBase = Annotated[KnowledgeBase, Depends(get_owned_knowledge_base)]

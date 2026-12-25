@@ -4,14 +4,17 @@ import base64
 import hashlib
 import hmac as _hmac
 import secrets
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 from uuid import UUID
 
 import bcrypt as _bcrypt
 from cryptography.fernet import Fernet
-from jose import JWTError, jwt
+import jwt
 from pydantic import BaseModel
+from pwdlib import PasswordHash
+from pwdlib.hashers.argon2 import Argon2Hasher
+from pwdlib.hashers.bcrypt import BcryptHasher
 
 from apex.core.config import settings
 
@@ -82,14 +85,47 @@ ROLE_PERMISSIONS: Dict[str, List[str]] = {
 }
 
 
+_password_hash = PasswordHash((Argon2Hasher(), BcryptHasher()))
+
+
 def verify_password(plain_password: str, hashed_password: str) -> bool:
-    """Verify a password against its hash."""
-    return _bcrypt.checkpw(plain_password.encode(), hashed_password.encode())
+    """Verify a password against an argon2 or bcrypt hash."""
+    try:
+        return _password_hash.verify(plain_password, hashed_password)
+    except Exception:
+        return False
+
+
+def verify_and_update_password(
+    plain_password: str, hashed_password: str
+) -> tuple[bool, Optional[str]]:
+    """Verify a password; also return a fresh argon2 hash if the stored one is outdated."""
+    try:
+        return _password_hash.verify_and_update(plain_password, hashed_password)
+    except Exception:
+        return False, None
 
 
 def get_password_hash(password: str) -> str:
-    """Hash a password."""
-    return _bcrypt.hashpw(password.encode(), _bcrypt.gensalt()).decode()
+    """Hash a password with argon2."""
+    return _password_hash.hash(password)
+
+
+DUMMY_PASSWORD_HASH = get_password_hash(secrets.token_urlsafe(32))
+"""Verified against when the email is unknown, so both login paths cost the same."""
+
+
+def hash_token(token: str) -> str:
+    """Bcrypt-hash an API key or public token (these are not rehashed)."""
+    return _bcrypt.hashpw(token.encode(), _bcrypt.gensalt()).decode()
+
+
+def verify_token_hash(token: str, token_hash: str) -> bool:
+    """Verify an API key or public token against its bcrypt hash."""
+    try:
+        return _bcrypt.checkpw(token.encode(), token_hash.encode())
+    except ValueError:
+        return False
 
 
 def expand_permissions(permissions: List[str]) -> List[str]:
@@ -167,10 +203,8 @@ def create_access_token(
     expires_delta: Optional[timedelta] = None,
 ) -> str:
     """Create a JWT access token."""
-    if expires_delta:
-        expire = datetime.utcnow() + expires_delta
-    else:
-        expire = datetime.utcnow() + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
+    now = datetime.now(timezone.utc)
+    expire = now + (expires_delta or timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES))
 
     to_encode = {
         "sub": str(user_id),
@@ -182,7 +216,7 @@ def create_access_token(
         "permissions": permissions,
         "orgs": orgs,
         "exp": expire,
-        "iat": datetime.utcnow(),
+        "iat": now,
     }
 
     encoded_jwt = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
@@ -204,7 +238,7 @@ def generate_api_key(secret_key: str) -> tuple[str, str, str, str]:
     raw = secrets.token_urlsafe(32)
     plaintext = f"apex_{raw}"
     prefix = raw[:8]
-    bcrypt_hash = get_password_hash(plaintext)
+    bcrypt_hash = hash_token(plaintext)
     fast_hash = hmac_sha256(plaintext, secret_key)
     return plaintext, prefix, bcrypt_hash, fast_hash
 
@@ -221,7 +255,7 @@ def generate_public_token(secret_key: str) -> tuple[str, str, str, str]:
     raw = secrets.token_urlsafe(32)
     plaintext = f"apx_pub_{raw}"
     prefix = raw[:8]
-    bcrypt_hash = get_password_hash(plaintext)
+    bcrypt_hash = hash_token(plaintext)
     fast_hash = hmac_sha256(plaintext, secret_key)
     return plaintext, prefix, bcrypt_hash, fast_hash
 
@@ -268,7 +302,7 @@ def _scope_to_permission(scope: str) -> str:
 
 def verify_public_token(plaintext: str, bcrypt_hash: str) -> bool:
     """One-time portal verify: check plaintext against the stored bcrypt hash."""
-    return verify_password(plaintext, bcrypt_hash)
+    return verify_token_hash(plaintext, bcrypt_hash)
 
 
 def check_origin(request_origin: str | None, allowed_origins: list[str]) -> bool:
@@ -323,10 +357,19 @@ def create_refresh_token() -> tuple[str, str]:
     return token, token_hash
 
 
+JWT_LEEWAY_SECONDS = 30
+
+
 def decode_access_token(token: str) -> Optional[TokenData]:
     """Decode and validate a JWT access token."""
     try:
-        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        payload = jwt.decode(
+            token,
+            SECRET_KEY,
+            algorithms=[ALGORITHM],
+            options={"require": ["exp", "iat", "sub"]},
+            leeway=JWT_LEEWAY_SECONDS,
+        )
         return TokenData(**payload)
-    except JWTError:
+    except jwt.PyJWTError:
         return None

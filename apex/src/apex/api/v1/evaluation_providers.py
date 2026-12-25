@@ -1,0 +1,98 @@
+"""FastAPI dependencies for the evaluation routes."""
+
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import Depends, HTTPException, Request, status
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from apex.api.dependencies import get_current_principal
+from apex.api.providers import get_embedding_service
+from apex.core.database import get_db
+from apex.models.evaluation import EvaluationRun
+from apex.repositories.evaluation_repository import (
+    EvaluationJudgeConfigRepository,
+    EvaluationRunRepository,
+    EvaluationScoreRepository,
+    SavedConversationRepository,
+    TestSuiteRepository,
+)
+from apex.repositories.model_ref_repository import ModelRefRepository
+from apex.runtime import AgentRuntime
+from apex.runtime.factory import get_agent_runtime
+from apex.services.evaluation_catalog_service import EvaluationCatalogService
+from apex.services.evaluation_service import EvaluationService
+from apex.services.weak_spot_service import WeakSpotService
+from apex.storage.conversation_state_store import ConversationStateStore
+
+
+def get_conversation_state_store(request: Request) -> ConversationStateStore | None:
+    return getattr(request.app.state, "conversation_state_store", None)
+
+
+def get_required_conversation_state_store(
+    store: ConversationStateStore | None = Depends(get_conversation_state_store),
+) -> ConversationStateStore:
+    if store is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Conversation state unavailable; cannot verify conversation",
+        )
+    return store
+
+
+def get_org_id(principal: dict = Depends(get_current_principal)) -> UUID:
+    return UUID(principal["org_id"])
+
+
+def get_evaluation_catalog_service(
+    db: AsyncSession = Depends(get_db),
+) -> EvaluationCatalogService:
+    return EvaluationCatalogService(
+        judge_repo=EvaluationJudgeConfigRepository(db),
+        saved_repo=SavedConversationRepository(db),
+        suite_repo=TestSuiteRepository(db),
+        run_repo=EvaluationRunRepository(db),
+        score_repo=EvaluationScoreRepository(db),
+        model_ref_repo=ModelRefRepository(db),
+    )
+
+
+def get_evaluation_service(
+    db: AsyncSession = Depends(get_db),
+    store: ConversationStateStore | None = Depends(get_conversation_state_store),
+    runtime: AgentRuntime = Depends(get_agent_runtime),
+) -> EvaluationService:
+    return EvaluationService(
+        run_repo=EvaluationRunRepository(db),
+        score_repo=EvaluationScoreRepository(db),
+        conversation_state_store=store,
+        runtime=runtime,
+    )
+
+
+def get_weak_spot_service(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> WeakSpotService:
+    return WeakSpotService(
+        score_repo=EvaluationScoreRepository(db),
+        embedding_service=get_embedding_service(request),
+    )
+
+
+async def get_owned_run(
+    run_id: UUID,
+    catalog: EvaluationCatalogService = Depends(get_evaluation_catalog_service),
+    org_id: UUID = Depends(get_org_id),
+) -> EvaluationRun:
+    """The run in the path, or 404 unless it belongs to the principal's org."""
+    return await catalog.get_run(run_id, org_id)
+
+
+OrgId = Annotated[UUID, Depends(get_org_id)]
+CatalogDep = Annotated[EvaluationCatalogService, Depends(get_evaluation_catalog_service)]
+EvaluationServiceDep = Annotated[EvaluationService, Depends(get_evaluation_service)]
+WeakSpotServiceDep = Annotated[WeakSpotService, Depends(get_weak_spot_service)]
+OwnedRun = Annotated[EvaluationRun, Depends(get_owned_run)]
+RequiredStore = Annotated[ConversationStateStore, Depends(get_required_conversation_state_store)]

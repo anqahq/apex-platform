@@ -119,20 +119,14 @@ async def create_tool(
         HTTPException: If validation fails (e.g. duplicate name, invalid KB)
     """
     organization_id = UUID(user_data.get("org_id"))
-    try:
-        tool = await tool_service.create_tool(
-            organization_id=organization_id,
-            name=tool_data.name,
-            description=tool_data.description,
-            tool_type=tool_data.tool_type,
-            knowledge_base_id=tool_data.knowledge_base_id,
-            config=tool_data.config,
-        )
-    except ValueError as e:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=str(e),
-        )
+    tool = await tool_service.create_tool(
+        organization_id=organization_id,
+        name=tool_data.name,
+        description=tool_data.description,
+        tool_type=tool_data.tool_type,
+        knowledge_base_id=tool_data.knowledge_base_id,
+        config=tool_data.config,
+    )
     await audit.log(
         action=Action.TOOL_CREATED,
         resource_type="tool",
@@ -168,19 +162,13 @@ async def update_tool(
         HTTPException: If tool not found or validation fails
     """
     organization_id = UUID(user_data.get("org_id"))
-    try:
-        tool = await tool_service.update_tool(
-            tool_id=tool_id,
-            organization_id=organization_id,
-            name=tool_data.name,
-            description=tool_data.description,
-            config=tool_data.config,
-        )
-    except ValueError as e:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=str(e),
-        )
+    tool = await tool_service.update_tool(
+        tool_id=tool_id,
+        organization_id=organization_id,
+        name=tool_data.name,
+        description=tool_data.description,
+        config=tool_data.config,
+    )
     if not tool:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

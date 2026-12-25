@@ -31,3 +31,25 @@ async def test_validator_value_error_returns_422():
         ]
     assert resp.status_code == 422
     assert "bad event" in resp.text
+
+
+@pytest.mark.asyncio
+async def test_422_never_logs_or_echoes_the_password(caplog, capsys):
+    import logging
+
+    from apex.api.main import app
+
+    password = "pw-" + "x" * 12
+    caplog.set_level(logging.DEBUG)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as c:
+        resp = await c.post(
+            "/api/v1/auth/login", json={"email": "not-an-email", "password": password}
+        )
+    assert resp.status_code == 422
+    body = resp.json()
+    assert "body" not in body and body["request_id"]
+    assert all("input" not in e for e in body["detail"])
+    assert password not in resp.text
+    assert password not in caplog.text
+    captured = capsys.readouterr()
+    assert password not in captured.out + captured.err
