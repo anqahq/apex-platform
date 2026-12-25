@@ -21,6 +21,14 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
+## 2026-12-25 · Postgres job table and `JobRepository` (E5-T1)
+
+**What:** New `jobs` table (migration `a5e1b0c7d001`, index on `(status, run_after)`, partial unique index on `(type, dedupe_key)` for queued/running jobs) and `JobRepository` (`enqueue`, `claim` with `FOR UPDATE SKIP LOCKED`, `complete`, `fail`, `release_expired_leases`). Retry/dead decision, exponential backoff (30 s doubling, cap 1 h) and lease-expiry predicate are pure functions in `services/job_policy.py`. `enqueue` only flushes in the caller's session, so the job commits with the work's data; `enqueue(dedupe_key=...)` uses `ON CONFLICT DO NOTHING` and returns the existing active job. An expired lease counts as a failed attempt (so crash loops end `dead`).
+
+**Why:** Redis `BLPOP` queues lose work on a crash and enqueue outside the DB transaction; a durable table fixes both (E5).
+
+**Alternatives rejected:** Redis streams (second durable store, no transactional enqueue); `SELECT` then `UPDATE` without row locking (double claims); a lease expiry that does not consume an attempt (poison jobs would loop forever).
+
 ## 2026-12-25 · Usage over all model calls, provider timeout, runtime LLM logging, one provider policy module (E3-T10)
 
 **What:** (1) `ModelClient` has `usage()`: the sum of its `complete` calls. `ChatService` folds it into `RunResult.usage`, so the response `usage`, the `ChatEvent` and `quota_service.record` cover the agent loop plus the RAG generation, guardrail and PII calls (all use the request's one client; no global state). (2) New setting `PROVIDER_REQUEST_TIMEOUT_SECONDS` (default 60) is passed as `timeout=` to every provider model, so a hung connection fails fast and the runtime retry can act. (3) `_Caller` in `langgraph_adapter.py` calls `interceptors/llm_logging` (request/response previews, errors) on every model call; active when the logger `apex.services.chat_service.llm` is enabled for DEBUG (`LOG_LEVEL=DEBUG`), never logs keys. (4) `services/model_factory.py` moved to `runtime/providers.py` (allowed/keyless/test-only providers, `resolve_api_key`); services and `runtime/guard.py` import from it. (5) Docs: fixed T5/T9 dates and format, marked T4B superseded; `AGENT_RUNTIME=conduit` upgrade note in README and `.env.example`.
