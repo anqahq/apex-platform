@@ -21,6 +21,20 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
+## 2026-12-25 — Reject the test-only `mock` provider when a Connection/ModelRef is saved (E6-T8)
+
+**What:** `ConnectionService.create/update_connection` and `ModelRefService.create/update_model_ref`
+call `ensure_provider_allowed` (via `ensure_connection_provider_allowed`) on the connection's
+`provider` and `connection_type` and raise `ValidationError` (HTTP 400) outside `environment == "test"`.
+`resolve_api_key` now checks the provider before the `auth_type == "none"` shortcut, so a `mock`
+connection with `auth_type=none` no longer slips past chat-time validation. Chat routes already map
+the resulting `ValueError` to 400; pinned by a unit test.
+
+**Why:** `mock` could be saved in production and only failed at chat time.
+
+**Alternative rejected:** a schema-level validator on `ConnectionCreate` (would not cover ModelRef
+or legacy rows, and would couple schemas to runtime settings).
+
 ## 2026-12-25 · Usage over all model calls, provider timeout, runtime LLM logging, one provider policy module (E3-T10)
 
 **What:** (1) `ModelClient` has `usage()`: the sum of its `complete` calls. `ChatService` folds it into `RunResult.usage`, so the response `usage`, the `ChatEvent` and `quota_service.record` cover the agent loop plus the RAG generation, guardrail and PII calls (all use the request's one client; no global state). (2) New setting `PROVIDER_REQUEST_TIMEOUT_SECONDS` (default 60) is passed as `timeout=` to every provider model, so a hung connection fails fast and the runtime retry can act. (3) `_Caller` in `langgraph_adapter.py` calls `interceptors/llm_logging` (request/response previews, errors) on every model call; active when the logger `apex.services.chat_service.llm` is enabled for DEBUG (`LOG_LEVEL=DEBUG`), never logs keys. (4) `services/model_factory.py` moved to `runtime/providers.py` (allowed/keyless/test-only providers, `resolve_api_key`); services and `runtime/guard.py` import from it. (5) Docs: fixed T5/T9 dates and format, marked T4B superseded; `AGENT_RUNTIME=conduit` upgrade note in README and `.env.example`.
