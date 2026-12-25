@@ -57,17 +57,29 @@ async def lifespan(app: FastAPI):
     logger.info("APEX API STARTING UP")
     logger.info("=" * 80)
     
+    from apex.ml.rag.openai_compatible_embeddings import EmbeddingDimensionError
+
     # Preload embedding model
     print("Preloading embedding model...", flush=True)
     logger.info(f"Preloading embedding model: {settings.embedding_model}")
     try:
-        from apex.ml.rag.embeddings import create_embedding_service_from_settings
+        from apex.ml.rag.embeddings import (
+            create_embedding_service_from_settings,
+            probe_embedding_dimension,
+        )
+        from apex.ml.rag.openai_compatible_embeddings import EmbeddingDimensionError
         from apex.storage.vector_store import create_vector_store
         
         # Preload embedding service
         embedding_service = create_embedding_service_from_settings()
         # Warm up the model with a dummy embedding to ensure it's loaded
-        await embedding_service.embed("warmup")
+        try:
+            await probe_embedding_dimension(embedding_service, settings.embedding_dimension)
+        except EmbeddingDimensionError:
+            raise
+        except Exception as probe_error:
+            # Unreachable service: keep the instance and retry lazily on first use
+            logger.warning(f"Embedding probe failed, will retry lazily: {probe_error}")
         
         # Preload vector store (pgvector or memory per config)
         vector_store = create_vector_store()
@@ -78,6 +90,9 @@ async def lifespan(app: FastAPI):
 
         print(f"✓ Embedding model '{settings.embedding_model}' loaded successfully", flush=True)
         logger.info(f"Embedding model '{settings.embedding_model}' preloaded successfully")
+    except EmbeddingDimensionError:
+        logger.critical("Embedding dimension mismatch: fix EMBEDDING_DIMENSION or the model", exc_info=True)
+        raise
     except Exception as e:
         print(f"⚠ Failed to preload embedding model: {e}", flush=True)
         logger.error(f"Failed to preload embedding model: {e}", exc_info=True)
