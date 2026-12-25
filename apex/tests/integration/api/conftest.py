@@ -23,19 +23,56 @@ def _test_doubles(monkeypatch):
     """Run the API with the scripted mock LLM provider and fake embeddings (no network, no keys)."""
     from apex.api import providers
     from apex.core.config import settings
-    from apex.services import document_ingestion_tasks
+    from apex.jobs import handlers
     from apex.storage.vector_store import create_vector_store
 
     monkeypatch.setattr(settings, "environment", "test")
     monkeypatch.setattr(settings, "embedding_provider", "fake")
     monkeypatch.setattr(providers, "_embedding_service", None)
     # With the in-memory store every create_vector_store() call is a separate instance, so the
-    # ingestion task and the search route would not see each other's vectors; share one.
+    # embed handler and the search route would not see each other's vectors; share one.
     shared_store = create_vector_store()
     monkeypatch.setattr(providers, "_vector_store", shared_store)
-    monkeypatch.setattr(document_ingestion_tasks, "create_vector_store", lambda: shared_store)
+    monkeypatch.setattr(handlers, "create_vector_store", lambda: shared_store)
     yield
     providers._embedding_service = None
+
+
+async def run_embed_jobs() -> int:
+    """Claim and run every queued ``embed_documents`` job through the registered handler
+    (what the worker does); returns how many ran."""
+    from apex.core.config import settings
+    from apex.core.database import AsyncSessionLocal
+    from apex.jobs.context import JobContext
+    from apex.jobs.enqueue import EMBED_DOCUMENTS
+    from apex.jobs.handlers import build_default_handlers
+    from apex.repositories.job_repository import JobRepository
+
+    async def _extend_lease() -> bool:
+        return True
+
+    def _no_runtime():
+        raise AssertionError("embed_documents must not need an agent runtime")
+
+    handler = build_default_handlers(None)[EMBED_DOCUMENTS]  # type: ignore[arg-type]
+    ran = 0
+    while True:
+        async with AsyncSessionLocal() as session:
+            repo = JobRepository(session)
+            job = await repo.claim("test-worker", [EMBED_DOCUMENTS], 60)
+            await session.commit()
+            if job is None:
+                return ran
+            job_id, payload, attempt = job.id, dict(job.payload), job.attempts
+        ctx = JobContext(AsyncSessionLocal, settings, attempt, _no_runtime, _extend_lease)
+        await handler(payload, ctx)
+        async with AsyncSessionLocal() as session:
+            repo = JobRepository(session)
+            done = await repo.get(job_id)
+            assert done is not None
+            await repo.complete(done)
+            await session.commit()
+        ran += 1
 
 
 @pytest_asyncio.fixture(autouse=True)
@@ -193,6 +230,7 @@ async def kb_with_docs(client: AsyncClient, org_with_agent: OrgWithAgent) -> KbW
         json={"documents": DEFAULT_DOCS},
     )
     assert up.status_code == 201, up.text
+    await run_embed_jobs()
     for _ in range(50):
         docs = await client.get(
             f"/api/v1/knowledge/knowledge-bases/{kb_id}/documents", headers=headers

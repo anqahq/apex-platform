@@ -72,9 +72,16 @@ class Settings(BaseSettings):
     provider_request_timeout_seconds: float = 60.0
 
     # Embedding configuration
-    embedding_provider: str = "huggingface"  # "fake" is only honoured when environment == "test"
-    embedding_model: str = "all-MiniLM-L6-v2"
+    # "openai_compatible" (default, e.g. the TEI `embeddings` compose service) | "local" (alias "huggingface",
+    # needs the `local-embeddings` extra); "fake" is only honoured when environment == "test"
+    embedding_provider: str = "openai_compatible"
+    embedding_model: str = "BAAI/bge-small-en-v1.5"
     embedding_batch_size: int = 32
+    # openai_compatible backend: POST {embedding_base_url}/embeddings (EMBEDDING_BASE_URL, EMBEDDING_API_KEY)
+    embedding_base_url: str = "http://localhost:8080/v1"
+    embedding_api_key: str = ""
+    # Prepended to search queries (used by retrieval)
+    embedding_query_prefix: str = ""
 
     # Conversation state backend: "postgres" (durable, default) or "memory" (in-process dict; tests and local dev)
     conversation_state_backend: str = "postgres"
@@ -117,6 +124,13 @@ class Settings(BaseSettings):
     embedding_dimension: int = 384
     # Table name for pgvector store (easy to change if migrating to another schema)
     vector_embeddings_table: str = "vector_embeddings"
+    # Retrieval: "vector" (cosine only) or "hybrid" (full-text + vector, RRF; pgvector only)
+    search_mode: str = "vector"
+    # Optional cross-encoder rerank (TEI /rerank) of the top fused results; off by default
+    reranker_enabled: bool = False
+    reranker_base_url: str = "http://reranker:8080"
+    reranker_model: str = "BAAI/bge-reranker-base"
+    rerank_top_n: int = 20
 
     model_config = SettingsConfigDict(
         env_file=".env",

@@ -42,14 +42,19 @@ class AgentService:
         from sqlalchemy import select
 
         for kb_id in knowledge_base_ids:
+            result = await self.tool_repo.session.execute(
+                select(KnowledgeBase).where(
+                    KnowledgeBase.id == kb_id,
+                    KnowledgeBase.organization_id == organization_id,
+                )
+            )
+            kb = result.scalar_one_or_none()
+            if kb is None:
+                raise ValueError(f"Knowledge base {kb_id} not found")
             tool_name = f"kb-rag-{kb_id}"
             tool = await self.tool_repo.get_by_name(tool_name, organization_id)
             if not tool:
-                result = await self.tool_repo.session.execute(
-                    select(KnowledgeBase).where(KnowledgeBase.id == kb_id)
-                )
-                kb = result.scalar_one_or_none()
-                kb_name = kb.name if kb else str(kb_id)
+                kb_name = kb.name
 
                 tool = await self.tool_repo.create(
                     name=tool_name,
