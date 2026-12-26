@@ -85,3 +85,10 @@ async def test_non_http_scope_passes_through():
 
     await app({"type": "lifespan", "path": "", "headers": []}, noop, noop)
     assert calls == [""]
+
+
+def test_chat_paths_allow_base64_attachments_up_to_upload_size():
+    for path in ("/api/v1/agents/abc/chat", "/api/v1/public/chat"):
+        assert LIMITS.for_path(path) == 1333
+    assert LIMITS.for_path("/api/v1/agents/abc/chat/extra") == 100
+    assert LIMITS.for_path("/api/v1/agents") == 100

@@ -11,6 +11,8 @@ from apex.api.middleware import REQUEST_ID_HEADER, resolve_request_id
 
 MULTIPART_OVERHEAD_BYTES = 64 * 1024
 UPLOAD_PATH = re.compile(r"^/api/v1/knowledge/knowledge-bases/[^/]+/documents/upload-files/?$")
+# Chat requests carry attachments as base64 inside JSON (4/3 of the raw size).
+CHAT_PATH = re.compile(r"^/api/v1/(agents/[^/]+/chat|public/chat)/?$")
 
 
 @dataclass(frozen=True)
@@ -19,7 +21,11 @@ class BodyLimits:
     upload_bytes: int
 
     def for_path(self, path: str) -> int:
-        return self.upload_bytes if UPLOAD_PATH.match(path) else self.general_bytes
+        if UPLOAD_PATH.match(path):
+            return self.upload_bytes
+        if CHAT_PATH.match(path):
+            return max(self.general_bytes, self.upload_bytes * 4 // 3)
+        return self.general_bytes
 
 
 def limits_from_mb(max_request_body_mb: int, max_upload_size_mb: int) -> BodyLimits:
