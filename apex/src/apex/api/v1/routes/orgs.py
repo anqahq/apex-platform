@@ -57,7 +57,9 @@ async def get_org_quota(
 
 
 @router.put(
-    "/{org_id}/quota", response_model=QuotaResponse
+    "/{org_id}/quota",
+    response_model=QuotaResponse,
+    dependencies=[Depends(require_permission("org:manage"))],
 )
 async def set_org_quota(
     org_id: UUID,
