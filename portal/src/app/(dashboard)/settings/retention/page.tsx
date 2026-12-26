@@ -127,7 +127,7 @@ export default function RetentionPage() {
 
       {error && (
         <div className="text-destructive text-sm py-4">
-          Failed to load retention policy. This feature requires an Enterprise licence.
+          Failed to load retention policy. Check that the feature is enabled (APEX_FEATURES) and you have access.
         </div>
       )}
 

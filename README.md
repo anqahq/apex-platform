@@ -66,18 +66,7 @@ Switched by the comma-separated `APEX_FEATURES` variable (commented out in `.env
 - `agent_versioning` — version history and rollback
 - `retention` — data retention policies (on by default)
 
-### Enterprise (license required)
-
-Set `APEX_LICENSE_KEY` to a valid key. Without it, the routes below answer 403 (`require_enterprise`, `apex/src/apex/api/dependencies.py`), even when the feature switch is on:
-
-- `/api/v1/audit-logs` — audit log viewer (org admins)
-- `/api/v1/orgs/quota` and `/api/v1/orgs/{org_id}/quota` — org quota
-- `/api/v1/orgs/retention` and `/api/v1/orgs/{org_id}/retention` — retention policy (also needs `retention`)
-- `/api/v1/auth/sso` — SSO configuration (also needs `sso`; the SAML login/ACS/metadata endpoints need only the switch)
-- `/api/v1/roles` — custom roles (also needs `custom_roles`)
-- `/api/v1/agents/{id}/versions...` — agent version history and restore (also needs `agent_versioning`)
-
-See [ENTERPRISE_LICENSE.md](ENTERPRISE_LICENSE.md) for details.
+All of these are free under AGPL-3.0 and controlled only by the `APEX_FEATURES` switches above; there is no licence key.
 
 ---
 
@@ -116,5 +105,4 @@ docs/       Architecture, deployment, API docs, decision log, roadmap
 
 ## License
 
-Apache 2.0 — see [LICENSE](LICENSE).  
-Enterprise features require a license key — see [ENTERPRISE_LICENSE.md](ENTERPRISE_LICENSE.md).
+AGPL-3.0 — see [LICENSE](LICENSE). If you run a modified version as a network service, you must offer its users the corresponding source code.

@@ -55,7 +55,7 @@ async def _register_login(client: AsyncClient, suffix: str) -> tuple[str, str]:
 # ── GET/PUT /orgs/retention ────────────────────────────────────────────────────
 
 @pytest.mark.asyncio
-async def test_get_retention_defaults(client: AsyncClient, enterprise):
+async def test_get_retention_defaults(client: AsyncClient):
     """GET returns null/false defaults when no policy row exists."""
     token, _ = await _register_login(client, str(uuid.uuid4())[:8])
     resp = await client.get(
@@ -70,7 +70,7 @@ async def test_get_retention_defaults(client: AsyncClient, enterprise):
 
 
 @pytest.mark.asyncio
-async def test_put_retention_saves_and_returns(client: AsyncClient, enterprise):
+async def test_put_retention_saves_and_returns(client: AsyncClient):
     token, org_id = await _register_login(client, str(uuid.uuid4())[:8])
     resp = await client.put(
         f"/api/v1/orgs/{org_id}/retention",
@@ -91,7 +91,7 @@ async def test_put_retention_saves_and_returns(client: AsyncClient, enterprise):
 
 
 @pytest.mark.asyncio
-async def test_put_retention_audit_floor_rejected(client: AsyncClient, enterprise):
+async def test_put_retention_audit_floor_rejected(client: AsyncClient):
     """retain_audit_logs_days below floor → 400."""
     token, org_id = await _register_login(client, str(uuid.uuid4())[:8])
     resp = await client.put(
@@ -109,7 +109,7 @@ async def test_put_retention_audit_floor_rejected(client: AsyncClient, enterpris
 
 
 @pytest.mark.asyncio
-async def test_put_retention_cross_org_forbidden(client: AsyncClient, enterprise):
+async def test_put_retention_cross_org_forbidden(client: AsyncClient):
     """Org A token cannot set policy for org B."""
     token_a, _ = await _register_login(client, str(uuid.uuid4())[:8])
     _, org_b = await _register_login(client, str(uuid.uuid4())[:8])

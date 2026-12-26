@@ -1,4 +1,4 @@
-"""Roles and role-assignment endpoints (enterprise, admin-only)."""
+"""Roles and role-assignment endpoints (admin-only)."""
 
 from typing import List, Optional
 from uuid import UUID
@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from apex.api.dependencies import require_enterprise, require_feature, require_permission
+from apex.api.dependencies import require_feature, require_permission
 from apex.core.database import get_db
 from apex.models.role import Role, RoleAssignment
 from apex.models.user import OrganizationMember
@@ -17,7 +17,7 @@ from apex.repositories.role_repository import RoleRepository
 router = APIRouter(
     prefix="/roles",
     tags=["roles"],
-    dependencies=[Depends(require_feature("custom_roles")), Depends(require_enterprise)],
+    dependencies=[Depends(require_feature("custom_roles"))],
 )
 
 

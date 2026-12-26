@@ -109,7 +109,6 @@ services:
       APEX_SHARED_KEY_ENV_VARS: ${APEX_SHARED_KEY_ENV_VARS:-}
       # true = allow localhost/private/compose-service base URLs for ollama/openai_compatible connections
       APEX_ALLOW_PRIVATE_MODEL_URLS: ${APEX_ALLOW_PRIVATE_MODEL_URLS:-false}
-      APEX_LICENSE_KEY: ${APEX_LICENSE_KEY:-}
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8000}
       PORTAL_URL: ${PORTAL_URL:-http://localhost:3000}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}

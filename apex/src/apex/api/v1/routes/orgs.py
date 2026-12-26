@@ -1,4 +1,4 @@
-"""Org-level quota endpoints (enterprise)."""
+"""Org-level quota endpoints."""
 
 from typing import Optional
 from uuid import UUID
@@ -9,7 +9,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from apex.api.dependencies import (
     get_current_principal,
-    require_enterprise,
     require_feature,
     require_permission,
 )
@@ -48,7 +47,7 @@ def _get_quota_service(request: Request, db: AsyncSession = Depends(get_db)) -> 
     return QuotaService(repo=OrgQuotaRepository(db), redis=redis)
 
 
-@router.get("/quota", response_model=QuotaResponse, dependencies=[Depends(require_enterprise)])
+@router.get("/quota", response_model=QuotaResponse)
 async def get_org_quota(
     user_data: dict = Depends(get_current_principal),
     svc: QuotaService = Depends(_get_quota_service),
@@ -58,7 +57,9 @@ async def get_org_quota(
 
 
 @router.put(
-    "/{org_id}/quota", response_model=QuotaResponse, dependencies=[Depends(require_enterprise)]
+    "/{org_id}/quota",
+    response_model=QuotaResponse,
+    dependencies=[Depends(require_permission("org:manage"))],
 )
 async def set_org_quota(
     org_id: UUID,
@@ -97,7 +98,7 @@ class RetentionUpdate(BaseModel):
 @router.get(
     "/retention",
     response_model=RetentionResponse,
-    dependencies=[Depends(require_feature("retention")), Depends(require_enterprise)],
+    dependencies=[Depends(require_feature("retention"))],
 )
 async def get_org_retention(
     user_data: dict = Depends(get_current_principal),
@@ -125,7 +126,6 @@ async def get_org_retention(
     response_model=RetentionResponse,
     dependencies=[
         Depends(require_feature("retention")),
-        Depends(require_enterprise),
         Depends(require_permission("org:manage")),
     ],
 )

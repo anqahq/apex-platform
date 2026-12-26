@@ -17,7 +17,6 @@ pytestmark = [
         not os.getenv("DATABASE_URL"),
         reason="DATABASE_URL not set — skipping integration tests",
     ),
-    pytest.mark.usefixtures("enterprise"),
 ]
 
 
@@ -160,16 +159,15 @@ async def test_versions_org_isolation(client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_versions_require_enterprise(client: AsyncClient, monkeypatch):
+async def test_versions_feature_switch_off_returns_404(client: AsyncClient, monkeypatch):
     from apex.core.config import settings
 
     token, _ = await _register_login(client, uuid.uuid4().hex[:8])
     agent = await _create_agent(client, token)
-    agent_id = agent["id"]
 
-    monkeypatch.setattr(settings, "apex_license_key", "")
+    monkeypatch.setattr(settings, "apex_features", "")
     resp = await client.get(
-        f"/api/v1/agents/{agent_id}/versions",
+        f"/api/v1/agents/{agent['id']}/versions",
         headers={"Authorization": f"Bearer {token}"},
     )
-    assert resp.status_code == 403
+    assert resp.status_code == 404

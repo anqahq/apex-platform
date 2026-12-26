@@ -1338,3 +1338,11 @@ pattern) is simpler and correct. `min_judge_score` is therefore a post-fetch fil
 - *New `ExportJob` ORM model* — no state to persist; export is fire-and-forget per request.
 - *Separate `/fine-tuning/export` prefix* — `POST /evaluation/export` is the natural home since
   the data comes entirely from the evaluation pipeline; avoids a detached route namespace.
+
+---
+
+## 2026-12-26 · Relicense to AGPL-3.0-only; remove enterprise licence-key gate
+**What:** `LICENSE` is now the GNU AGPL-3.0 text (`license = "AGPL-3.0-only"` in `apex/pyproject.toml` and `portal/package.json`). Removed `ENTERPRISE_LICENSE.md`, `require_enterprise`, `Settings.apex_license_key`/`is_enterprise`, the HMAC key and `APEX_LICENSE_KEY` (compose files, `.env.example`, docs). All formerly gated routes now depend only on their `require_feature(...)` switch and permission checks; `APEX_FEATURES` is unchanged. Portal error messages no longer mention a licence.
+**Why:** Operator decision (ask_bf924c60-65c): licence = AGPL-3.0, enterprise gating = remove. The HMAC key was hard-coded in the public source, so the gate protected nothing.
+**Supersedes:** the 2026-06-11 Phase 0 entry (Apache 2.0 + HMAC-signed enterprise key).
+**Alternatives rejected:** keeping the gate with a real licence server (needless complexity for a free, AGPL product).

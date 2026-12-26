@@ -1,7 +1,5 @@
 """Shared fixtures for API integration tests."""
 
-import hmac
-import hashlib
 import asyncio
 import os
 import uuid
@@ -84,29 +82,6 @@ async def _dispose_engine():
         from apex.core.database import engine
 
         await engine.dispose()
-
-
-def _signed_license_key() -> str:
-    from apex.core.config import _LICENSE_HMAC_KEY
-
-    payload = "integration-tests"
-    return f"{payload}." + hmac.new(_LICENSE_HMAC_KEY, payload.encode(), hashlib.sha256).hexdigest()
-
-
-@pytest.fixture
-def enterprise(monkeypatch):
-    """Turn enterprise mode on by setting the underlying license key (is_enterprise is a
-    read-only property derived from it)."""
-    from apex.core.config import settings
-
-    monkeypatch.setattr(settings, "apex_license_key", _signed_license_key())
-
-
-@pytest.fixture
-def community(monkeypatch):
-    from apex.core.config import settings
-
-    monkeypatch.setattr(settings, "apex_license_key", "")
 
 
 @pytest_asyncio.fixture

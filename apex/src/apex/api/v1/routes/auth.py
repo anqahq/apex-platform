@@ -6,7 +6,7 @@ from typing import Annotated
 from fastapi import APIRouter, Body, Depends, Request, Response, status
 from fastapi.responses import RedirectResponse
 
-from apex.api.dependencies import require_enterprise, require_feature, require_permission
+from apex.api.dependencies import require_feature, require_permission
 from apex.api.middleware import get_request_id
 from apex.api.providers import AuthServiceDep, CurrentUser
 from apex.api.rate_limit import ip_rate_limit
@@ -120,7 +120,7 @@ async def invite_user(
 
 # ---------------------------------------------------------------------------
 # SAML SSO endpoints  (public — no JWT; login/acs/metadata work before a
-# session exists.  Config CRUD is separately gated by require_enterprise.)
+# session exists.  Config CRUD needs org:manage.)
 # ---------------------------------------------------------------------------
 
 def _saml_request_meta(request: Request) -> dict:
@@ -207,7 +207,7 @@ async def saml_metadata(org_slug: str, request: Request, service: AuthServiceDep
 
 
 # ---------------------------------------------------------------------------
-# SSO config CRUD (org-admin + enterprise-gated)
+# SSO config CRUD (org-admin)
 # ---------------------------------------------------------------------------
 
 @router.get(
@@ -216,7 +216,6 @@ async def saml_metadata(org_slug: str, request: Request, service: AuthServiceDep
 async def get_sso_config(
     current_user: CurrentUser,
     service: AuthServiceDep,
-    _: None = Depends(require_enterprise),
     __p: dict = Depends(require_permission("org:manage")),
 ):
     """Return the SSO config for the caller's current org."""
@@ -232,7 +231,6 @@ async def upsert_sso_config(
     current_user: CurrentUser,
     service: AuthServiceDep,
     audit: Audit,
-    _: None = Depends(require_enterprise),
     __p: dict = Depends(require_permission("org:manage")),
 ):
     """Create or update the SSO config for the caller's current org."""

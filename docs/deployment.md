@@ -69,7 +69,6 @@ The optional cross-encoder `reranker` service (`BAAI/bge-reranker-base`) is off 
 | `APEX_ALLOW_PRIVATE_MODEL_URLS` | No (`false`) | Set `true` to let `ollama` / `openai_compatible` connections use localhost, private-range or compose-service URLs (local Ollama, vLLM). Link-local and cloud-metadata addresses are always blocked; other providers never get private URLs |
 | A provider key | Yes | Either paste it in the portal (needs `APEX_ENCRYPTION_KEY`), or set e.g. `OPENAI_API_KEY` and list it in `APEX_SHARED_KEY_ENV_VARS` |
 | `POSTGRES_PASSWORD` | Yes (bundled stack) | Password of the bundled Postgres; the compose default is the placeholder `postgres` |
-| `APEX_LICENSE_KEY` | No | Enterprise license key. Required for the enterprise routes listed in README "Enterprise (license required)" (`require_enterprise`) |
 
 See `.env.example` for the full list with comments.
 

@@ -27,7 +27,7 @@ async def _register(client: AsyncClient, email: str, password: str = "Test1234!"
 # ── Built-in roles seeded on org creation ────────────────────────────────────
 
 @pytest.mark.asyncio
-async def test_builtin_roles_seeded_on_register(client: AsyncClient, enterprise):
+async def test_builtin_roles_seeded_on_register(client: AsyncClient):
     data = await _register(client, "rbac-seed@test.com")
     token = data["access_token"]
 
@@ -43,7 +43,7 @@ async def test_builtin_roles_seeded_on_register(client: AsyncClient, enterprise)
 # ── System role protection ────────────────────────────────────────────────────
 
 @pytest.mark.asyncio
-async def test_system_role_cannot_be_deleted(client: AsyncClient, enterprise):
+async def test_system_role_cannot_be_deleted(client: AsyncClient):
     data = await _register(client, "rbac-sysrole@test.com")
     token = data["access_token"]
 
@@ -58,7 +58,7 @@ async def test_system_role_cannot_be_deleted(client: AsyncClient, enterprise):
 
 
 @pytest.mark.asyncio
-async def test_system_role_cannot_be_patched(client: AsyncClient, enterprise):
+async def test_system_role_cannot_be_patched(client: AsyncClient):
     data = await _register(client, "rbac-syspatch@test.com")
     token = data["access_token"]
 
@@ -76,7 +76,7 @@ async def test_system_role_cannot_be_patched(client: AsyncClient, enterprise):
 # ── Custom role creation ──────────────────────────────────────────────────────
 
 @pytest.mark.asyncio
-async def test_create_custom_role(client: AsyncClient, enterprise):
+async def test_create_custom_role(client: AsyncClient):
     data = await _register(client, "rbac-custom@test.com")
     token = data["access_token"]
 
@@ -95,7 +95,7 @@ async def test_create_custom_role(client: AsyncClient, enterprise):
 # ── Org isolation ─────────────────────────────────────────────────────────────
 
 @pytest.mark.asyncio
-async def test_org_isolation(client: AsyncClient, enterprise):
+async def test_org_isolation(client: AsyncClient):
     data_a = await _register(client, "rbac-org-a@test.com", org_name="Org-A")
     data_b = await _register(client, "rbac-org-b@test.com", org_name="Org-B")
 
