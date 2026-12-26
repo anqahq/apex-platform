@@ -23,13 +23,17 @@ Certain features are gated behind an enterprise license key
 but return HTTP 403 when accessed without a valid key. The source is visible
 to encourage auditability, not redistribution of those specific features.
 
-Enterprise-gated features include (subject to change as the roadmap evolves):
+Enterprise-gated features (`require_enterprise`; subject to change as the roadmap evolves). Where a feature switch is also needed, it is listed:
 
-- **Single Sign-On (SSO)** — SAML / OIDC integration
-- **Advanced RBAC** — custom roles beyond admin/member/end_user
-- **Audit log export** — compliance-grade event export (CSV/JSON/SIEM)
-- **API key management** — programmatic access without UI login
-- **Priority support SLA**
+- **Audit log viewer** — `GET /api/v1/audit-logs` (org admins)
+- **Agent version history and restore** — `/api/v1/agents/{id}/versions...` (also needs `agent_versioning`)
+- **Custom roles** — `/api/v1/roles` (also needs `custom_roles`)
+- **Org quota** — `GET /api/v1/orgs/quota`, `PUT /api/v1/orgs/{org_id}/quota`
+- **Retention policy** — `GET /api/v1/orgs/retention`, `PUT /api/v1/orgs/{org_id}/retention` (also needs `retention`)
+- **SSO configuration** — `GET/PUT /api/v1/auth/sso` (also needs `sso`); the SAML login, ACS and metadata endpoints need only `sso`. There is no OIDC.
+- **Priority support SLA** — a service, not a code feature
+
+This list is generated from the code (`require_enterprise`); if they differ, the code is authoritative.
 
 ## How to obtain an Enterprise License
 

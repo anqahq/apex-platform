@@ -72,7 +72,7 @@ Set `APEX_LICENSE_KEY` to a valid key. Without it, the routes below answer 403 (
 
 - `/api/v1/audit-logs` — audit log viewer (org admins)
 - `/api/v1/orgs/quota` and `/api/v1/orgs/{org_id}/quota` — org quota
-- `/api/v1/orgs/{org_id}/retention` — retention policy (also needs `retention`)
+- `/api/v1/orgs/retention` and `/api/v1/orgs/{org_id}/retention` — retention policy (also needs `retention`)
 - `/api/v1/auth/sso` — SSO configuration (also needs `sso`; the SAML login/ACS/metadata endpoints need only the switch)
 - `/api/v1/roles` — custom roles (also needs `custom_roles`)
 - `/api/v1/agents/{id}/versions...` — agent version history and restore (also needs `agent_versioning`)
