@@ -61,6 +61,7 @@ class Settings(BaseSettings):
 
     # Input validation
     max_upload_size_mb: int = 50
+    max_request_body_mb: int = 2  # every non-upload route
     max_pdf_pages: int = 500
     max_chat_message_chars: int = 8000
 

@@ -36,6 +36,7 @@ from apex.core.config import settings
 from apex.core.database import close_db, engine
 from apex.core.telemetry import setup_telemetry_safely, shutdown_telemetry
 
+from apex.api.body_limit import body_limit_middleware, limits_from_mb
 from apex.api.middleware import (
     REQUEST_ID_HEADER,
     get_request_id,
@@ -231,6 +232,12 @@ async def log_requests(request: Request, call_next):
 
 # Registered last so it is the outermost user middleware (sets request_id for all others)
 app.middleware("http")(request_id_middleware)
+
+# Outermost: oversized bodies are rejected before any parsing or spooling
+app.add_middleware(
+    body_limit_middleware,
+    limits=lambda: limits_from_mb(settings.max_request_body_mb, settings.max_upload_size_mb),
+)
 
 # Exception handler for database connection errors
 @app.exception_handler(OperationalError)
