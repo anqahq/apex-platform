@@ -27,7 +27,7 @@ env:
 jobs:
   pip-audit:
     name: pip-audit
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubicloud-standard-2' }}
     defaults:
       run:
         working-directory: apex
@@ -43,7 +43,7 @@ jobs:
 
   osv-scanner:
     name: osv-scanner
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubicloud-standard-2' }}
     steps:
       - uses: actions/checkout@v7
       - name: Install osv-scanner

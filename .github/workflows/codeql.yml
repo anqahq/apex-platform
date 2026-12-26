@@ -18,7 +18,7 @@ permissions:
 jobs:
   analyze:
     name: codeql (${{ matrix.language }})
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubicloud-standard-2' }}
     permissions:
       contents: read
       security-events: write

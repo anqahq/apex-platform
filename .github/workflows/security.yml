@@ -16,7 +16,7 @@ permissions:
 jobs:
   gitleaks:
     name: gitleaks
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubicloud-standard-2' }}
     env:
       GITLEAKS_VERSION: "8.30.1"
     steps:

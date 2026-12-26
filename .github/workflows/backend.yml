@@ -26,7 +26,7 @@ env:
 jobs:
   lint:
     name: backend-lint
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubicloud-standard-2' }}
     defaults:
       run:
         working-directory: apex
@@ -41,7 +41,7 @@ jobs:
 
   typecheck:
     name: backend-typecheck
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubicloud-standard-2' }}
     defaults:
       run:
         working-directory: apex
@@ -52,7 +52,7 @@ jobs:
 
   unit:
     name: backend-unit
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubicloud-standard-2' }}
     defaults:
       run:
         working-directory: apex
@@ -63,7 +63,7 @@ jobs:
 
   migrations:
     name: backend-migrations
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubicloud-standard-2' }}
     services:
       postgres:
         image: pgvector/pgvector:pg16
@@ -90,7 +90,7 @@ jobs:
 
   integration:
     name: backend-integration
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubicloud-standard-2' }}
     services:
       postgres:
         image: pgvector/pgvector:pg16
