@@ -151,7 +151,7 @@ export default function UsagePage() {
 
       {error && (
         <div className="text-destructive text-sm py-4">
-          Failed to load usage. This feature requires an Enterprise licence.
+          Failed to load usage. Check that you have access.
         </div>
       )}
 

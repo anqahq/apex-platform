@@ -6,7 +6,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, status
 
-from apex.api.dependencies import get_current_principal, require_enterprise, require_feature
+from apex.api.dependencies import get_current_principal, require_feature
 from apex.api.v1.agent_providers import (
     AgentServiceDep,
     OrgId,
@@ -216,7 +216,7 @@ async def update_agent(
 @router.get(
     "/{agent_id}/versions",
     response_model=list[AgentVersionResponse],
-    dependencies=[Depends(require_feature("agent_versioning")), Depends(require_enterprise)],
+    dependencies=[Depends(require_feature("agent_versioning"))],
 )
 async def list_agent_versions(agent_id: UUID, org_id: OrgId, agent_service: AgentServiceDep):
     versions = await agent_service.list_versions(agent_id, org_id)
@@ -228,7 +228,7 @@ async def list_agent_versions(agent_id: UUID, org_id: OrgId, agent_service: Agen
 @router.get(
     "/{agent_id}/versions/{version_number}",
     response_model=AgentVersionResponse,
-    dependencies=[Depends(require_feature("agent_versioning")), Depends(require_enterprise)],
+    dependencies=[Depends(require_feature("agent_versioning"))],
 )
 async def get_agent_version(
     agent_id: UUID, version_number: int, org_id: OrgId, agent_service: AgentServiceDep
@@ -242,7 +242,7 @@ async def get_agent_version(
 @router.post(
     "/{agent_id}/versions/{version_number}/restore",
     response_model=AgentResponse,
-    dependencies=[Depends(require_feature("agent_versioning")), Depends(require_enterprise)],
+    dependencies=[Depends(require_feature("agent_versioning"))],
 )
 async def restore_agent_version(
     request: Request,

@@ -160,7 +160,7 @@ export default function AuditLogsPage() {
       )}
       {error && (
         <div className="text-destructive text-sm py-4">
-          Failed to load audit logs. This feature requires an Enterprise licence and org-admin access.
+          Failed to load audit logs. Check that you have org-admin access.
         </div>
       )}
 

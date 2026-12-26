@@ -124,5 +124,6 @@ repo.get_by_id(id)  # missing org_id
 ## Contributor License Agreement
 
 By submitting a pull request you certify that your contribution is your own
-original work and that you have the right to license it under the Apache 2.0
-License. No separate CLA is required.
+original work and that you have the right to license it under the GNU AGPL-3.0
+(the project's licence), so contributions are inbound = outbound. No separate CLA
+is required.

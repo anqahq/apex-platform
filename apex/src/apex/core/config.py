@@ -1,7 +1,5 @@
 """Application configuration."""
 
-import hashlib
-import hmac
 from typing import Literal
 
 from pydantic import Field, SecretStr
@@ -9,30 +7,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from apex.core.features import DEFAULT_FEATURES, parse_features
 
-_LICENSE_HMAC_KEY = b"apex-license-v1"
-
-
-def _validate_license_key(key: str) -> bool:
-    """Check that key has the form <payload>.<hex-signature> signed with the shared secret."""
-    if not key:
-        return False
-    try:
-        payload, sig = key.rsplit(".", 1)
-        expected = hmac.new(_LICENSE_HMAC_KEY, payload.encode(), hashlib.sha256).hexdigest()
-        return hmac.compare_digest(expected, sig)
-    except (ValueError, Exception):
-        return False
-
-
 class Settings(BaseSettings):
     """Application settings."""
-
-    # Enterprise license (optional — omit for community edition)
-    apex_license_key: str = ""
-
-    @property
-    def is_enterprise(self) -> bool:
-        return _validate_license_key(self.apex_license_key)
 
     # Database
     # Default uses 'postgres' service name for Docker, override with DATABASE_URL env var for local dev

@@ -41,14 +41,6 @@ class AgentSession:
     token_id: UUID    # which AgentPublicToken authenticated this request
 
 
-def require_enterprise() -> None:
-    if not settings.is_enterprise:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="This feature requires an Apex Enterprise license.",
-        )
-
-
 def require_feature(name: str) -> Callable[[], None]:
     """Dependency factory: 404 (same shape as an unknown route) when the feature is off."""
 

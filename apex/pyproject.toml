@@ -1,6 +1,7 @@
 [tool.poetry]
 name = "apex"
 version = "0.1.0"
+license = "AGPL-3.0-only"
 description = "A SaaS platform for building, training, and deploying AI chat agents"
 authors = ["Your Name <you@example.com>"]
 readme = "README.md"

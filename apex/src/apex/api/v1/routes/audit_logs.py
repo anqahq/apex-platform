@@ -1,4 +1,4 @@
-"""Audit log viewer — enterprise-only, org-admin."""
+"""Audit log viewer — org-admin."""
 
 import logging
 from datetime import datetime
@@ -7,7 +7,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from apex.api.dependencies import get_current_principal, require_enterprise
+from apex.api.dependencies import get_current_principal
 from apex.core.audit_actions import Action
 from apex.core.database import get_db
 from apex.core.security import has_permission
@@ -18,7 +18,6 @@ logger = logging.getLogger(__name__)
 router = APIRouter(
     prefix="/audit-logs",
     tags=["audit"],
-    dependencies=[Depends(require_enterprise)],
 )
 
 

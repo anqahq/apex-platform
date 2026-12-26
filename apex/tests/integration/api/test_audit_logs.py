@@ -22,7 +22,7 @@ async def _register(client: AsyncClient, email: str, org: str) -> str:
 
 
 @pytest.mark.asyncio
-async def test_create_agent_writes_audit_row(client: AsyncClient, enterprise):
+async def test_create_agent_writes_audit_row(client: AsyncClient):
     token = await _register(client, "audit_agent@test.com", "AuditOrg")
     headers = {"Authorization": f"Bearer {token}"}
 
@@ -40,7 +40,7 @@ async def test_create_agent_writes_audit_row(client: AsyncClient, enterprise):
 
 
 @pytest.mark.asyncio
-async def test_audit_logs_filter_by_action(client: AsyncClient, enterprise):
+async def test_audit_logs_filter_by_action(client: AsyncClient):
     token = await _register(client, "audit_filter@test.com", "FilterOrg")
     headers = {"Authorization": f"Bearer {token}"}
 
@@ -53,7 +53,7 @@ async def test_audit_logs_filter_by_action(client: AsyncClient, enterprise):
 
 
 @pytest.mark.asyncio
-async def test_audit_logs_org_isolation(client: AsyncClient, enterprise):
+async def test_audit_logs_org_isolation(client: AsyncClient):
     token_a = await _register(client, "audit_a@test.com", "OrgA")
     token_b = await _register(client, "audit_b@test.com", "OrgB")
 
@@ -71,8 +71,8 @@ async def test_audit_logs_org_isolation(client: AsyncClient, enterprise):
 
 
 @pytest.mark.asyncio
-async def test_audit_logs_community_edition_returns_403(client: AsyncClient, community):
-    token = await _register(client, "audit_comm@test.com", "CommOrg")
+async def test_audit_logs_work_without_any_licence_key(client: AsyncClient):
+    token = await _register(client, "audit_nokey@test.com", "NoKeyOrg")
     resp = await client.get("/api/v1/audit-logs",
                             headers={"Authorization": f"Bearer {token}"})
-    assert resp.status_code == 403
+    assert resp.status_code == 200
