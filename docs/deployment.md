@@ -154,6 +154,10 @@ server {
     listen 443 ssl;
     server_name your-domain.com;
 
+    # Match or exceed MAX_UPLOAD_SIZE_MB (default 50) plus multipart overhead; the API itself
+    # caps every other route at MAX_REQUEST_BODY_MB (default 2) and answers 413.
+    client_max_body_size 51m;
+
     location /api/ {
         proxy_pass http://localhost:8000;
         proxy_set_header Host $host;

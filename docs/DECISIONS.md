@@ -21,6 +21,14 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
+## 2026-12-26 — Request body size limit, poetry lock fix, Postgres conversation-state tests
+
+**What:** (1) `apex/api/body_limit.py`: pure ASGI middleware, outermost, answering 413 `{detail, request_id}` when `Content-Length` exceeds the limit (app never called) or when streamed bytes (chunked / no Content-Length) pass it. Limit: `MAX_UPLOAD_SIZE_MB` + 64 KiB multipart overhead for `.../documents/upload-files`; `MAX_REQUEST_BODY_MB` (new, default 2) elsewhere. nginx example in docs/deployment.md gets `client_max_body_size`. (2) Dropped `source = "pypi"` from the darwin torch line (no such source declared; PyPI is the default), `poetry lock` changed only the content-hash. (3) Integration tests for `PostgresConversationStateStore` built explicitly (update/TTL reset, restart survival, principal/org isolation, cleanup job), independent of `CONVERSATION_STATE_BACKEND`.
+
+**Why:** Starlette spools the whole multipart body before the per-file size check; `poetry check --lock` failed; CI runs the memory backend so the Postgres store was untested.
+
+**Alternatives rejected:** checking only Content-Length (chunked bodies bypass it); a BaseHTTPMiddleware (buffers, runs after parsing starts); declaring a `pypi` source (changes resolution semantics).
+
 ## 2026-12-25 — Close open self-registration by default outside development (APEX_ALLOW_SIGNUP)
 
 **What:** `Settings.allow_signup` (`APEX_ALLOW_SIGNUP`, tri-state). `core/signup.effective_allow_signup`: explicit value wins; unset means open for `development`/`test`, closed otherwise. When closed, `POST /auth/register` answers 403 "Sign-up is closed on this server. Ask an administrator for an invitation." except while no user exists (first-user bootstrap). The check takes a transaction-scoped Postgres advisory lock before counting users, so a concurrent second first-registration waits, then sees the first user and is refused. Invites, accept-invite, login, refresh and SAML provisioning are untouched. `GET /meta/features` gains `signup_open` (true when the policy is open or no user exists); the register page shows the closed message and a login link, the login page hides "Create account". Compose files default `APEX_ALLOW_SIGNUP` to `false` (they run as "development", so the environment default alone would not close them); `.env.example`, deployment checklist and README updated.
