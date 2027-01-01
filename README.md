@@ -2,7 +2,7 @@
 
 **Build, evaluate, and improve AI chat agents — without leaving your infrastructure.**
 
-Apex is an open-source platform for the full agent lifecycle: configure agents with your own knowledge base and tools, evaluate them automatically and with human review, track score trends, catch regressions, and monitor production usage. Multi-tenant. Self-hosted. Apache 2.0.
+Apex is an open-source platform for the full agent lifecycle: configure agents with your own knowledge base and tools, evaluate them automatically and with human review, track score trends, catch regressions, and monitor production usage. Multi-tenant. Self-hosted. AGPL-3.0.
 
 ---
 
@@ -40,7 +40,7 @@ Full deployment guide: [docs/deployment.md](docs/deployment.md)
 
 ## Features
 
-### Community (Apache 2.0)
+### Core features (AGPL-3.0)
 
 - **Agents** — CRUD; attach knowledge bases, tools, and a model
 - **Knowledge & RAG** — Upload documents; pgvector embeddings; semantic search
