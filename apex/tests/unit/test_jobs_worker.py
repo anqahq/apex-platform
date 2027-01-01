@@ -99,24 +99,37 @@ async def test_heartbeat_beats_while_job_runs(tmp_path: Path):
     import asyncio
 
     hb = tmp_path / "hb"
-    seen: list[float] = []
+    beats: list[int] = []
+    seen: list[int] = []
+    real_beat = worker.beat
+
+    def counting_beat(path: Path = hb) -> None:
+        real_beat(path)
+        beats.append(1)
 
     async def slow(payload, ctx):
-        await asyncio.sleep(0.12)
-        seen.append(worker.heartbeat_age(hb))
+        await asyncio.sleep(0)
+        start = len(beats)
+        for _ in range(500):
+            if len(beats) >= start + 2:
+                break
+            await asyncio.sleep(0.01)
+        seen.append(len(beats) - start)
 
     repo = MagicMock()
     job = _job()
     repo.claim = AsyncMock(return_value=job)
     repo.get = AsyncMock(return_value=job)
     repo.complete = AsyncMock()
-    with patch.object(worker, "JobRepository", return_value=repo):
+    with patch.object(worker, "JobRepository", return_value=repo), \
+            patch.object(worker, "beat", counting_beat):
         await worker.run_one(
             worker_id="w", handlers={"t": slow}, session_factory=_session_factory(),
             settings=None, runtime_factory=MagicMock(),
             heartbeat_path=hb, heartbeat_interval=0.02,
         )
-    assert seen and seen[0] < 0.1
+    assert seen and seen[0] >= 2
+    assert hb.exists()
 
 
 @pytest.mark.asyncio
