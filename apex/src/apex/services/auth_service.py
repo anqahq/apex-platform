@@ -519,16 +519,17 @@ class AuthService:
             )
         elif await self._is_unactivated(user):
             user = await self._claim_unactivated(user, get_password_hash(secrets.token_urlsafe(32)), name)
-            member = await self.memberships.get_any(user.id, cfg.organization_id)
-            if member is None:
+            invited = await self.memberships.get_any(user.id, cfg.organization_id)
+            if invited is None:
                 member = await self.memberships.add(
                     OrganizationMember(
                         user_id=user.id, organization_id=cfg.organization_id, role=role, is_active=True
                     )
                 )
             else:
-                self._activate(member)
-                member.role = role
+                self._activate(invited)
+                invited.role = role
+                member = invited
         else:
             if user.is_super_admin:
                 self._refuse_sso(cfg, "super admin account")
