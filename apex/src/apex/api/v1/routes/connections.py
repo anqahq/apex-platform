@@ -22,6 +22,7 @@ from apex.api.v1.schemas.connections import (
 )
 from apex.core.database import get_db
 from apex.repositories.connection_repository import ConnectionRepository
+from apex.repositories.model_ref_repository import ModelRefRepository
 from apex.services.connection_probe import ModelListCache, TestResult
 from apex.services.connection_service import ConnectionService
 
@@ -41,7 +42,9 @@ def get_model_cache() -> ModelListCache:
 def get_connection_service(
     db: AsyncSession = Depends(get_db), cache: ModelListCache = Depends(get_model_cache)
 ) -> ConnectionService:
-    return ConnectionService(ConnectionRepository(db), model_cache=cache)
+    return ConnectionService(
+        ConnectionRepository(db), model_refs=ModelRefRepository(db), model_cache=cache
+    )
 
 
 def _actor_id(principal: dict) -> Optional[UUID]:
@@ -79,7 +82,8 @@ async def create_connection(
     audit: AuditLogger = Depends(get_audit_logger),
 ):
     organization_id = UUID(user_data.get("org_id"))
-    conn = await svc.create_connection(
+    conn, model_ref = await svc.create_connection_with_model(
+        default_model=payload.default_model,
         organization_id=organization_id,
         name=payload.name,
         connection_type=payload.connection_type,
@@ -106,7 +110,9 @@ async def create_connection(
         principal=user_data,
         request=request,
     )
-    return connection_response(conn)
+    response = connection_response(conn)
+    response.default_model_ref_id = model_ref.id if model_ref else None
+    return response
 
 
 @router.post("/test", response_model=ConnectionTestResponse)

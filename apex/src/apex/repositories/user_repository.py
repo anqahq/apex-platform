@@ -49,6 +49,10 @@ class MembershipRepository:
         await self.session.flush()
         return organization
 
+    async def any_organization_exists(self) -> bool:
+        result = await self.session.execute(select(Organization.id).limit(1))
+        return result.first() is not None
+
     async def add(self, member: OrganizationMember) -> OrganizationMember:
         self.session.add(member)
         await self.session.flush()

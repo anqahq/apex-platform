@@ -25,9 +25,11 @@ interface ConnectionFormProps {
   connection?: Connection
   onSaved?: (connection: Connection) => void
   onCancel?: () => void
+  /** Ask for a model name and create its ModelRef together with the connection. */
+  withModel?: boolean
 }
 
-export function ConnectionForm({ mode = "create", connection, onSaved, onCancel }: ConnectionFormProps) {
+export function ConnectionForm({ mode = "create", connection, onSaved, onCancel, withModel = false }: ConnectionFormProps) {
   const queryClient = useQueryClient()
   const initialKind: ConnectionKind = connection ? kindFromConnection(connection) : "openai"
   const initialPreset = presetFor(initialKind)
@@ -36,6 +38,7 @@ export function ConnectionForm({ mode = "create", connection, onSaved, onCancel 
   const [name, setName] = useState(connection?.name ?? "")
   const [baseUrl, setBaseUrl] = useState(connection?.base_url ?? initialPreset.baseUrl)
   // The pasted key lives only in this component's state; it is cleared after a successful save.
+  const [model, setModel] = useState("")
   const [apiKey, setApiKey] = useState("")
   const [showKey, setShowKey] = useState(false)
   const [useEnv, setUseEnv] = useState(connection?.auth_type?.toLowerCase() === "env")
@@ -97,6 +100,7 @@ export function ConnectionForm({ mode = "create", connection, onSaved, onCancel 
     if (!isReplace && preset.urlEditable && kind !== "ollama" && !baseUrl.trim()) {
       return kind === "azure_openai" ? "Azure resource endpoint is required" : "Base URL is required"
     }
+    if (withModel && mode === "create" && !model.trim()) return "Model name is required"
     if (isReplace && !apiKey) return "Paste the new API key"
     if (mode === "create" && preset.needsKey && !apiKey && !useEnv) {
       return "Paste an API key, or use a server environment variable under Advanced"
@@ -132,6 +136,7 @@ export function ConnectionForm({ mode = "create", connection, onSaved, onCancel 
           base_url: effectiveUrl && (preset.sendUrl || preset.urlEditable) ? effectiveUrl : undefined,
           config,
         }
+        if (withModel && mode === "create" && model.trim()) payload.default_model = model.trim()
         if (kind === "ollama") {
           payload.auth_type = "none"
         } else if (apiKey) {
@@ -214,6 +219,18 @@ export function ConnectionForm({ mode = "create", connection, onSaved, onCancel 
             disabled={!preset.urlEditable}
             placeholder={kind === "azure_openai" ? "https://your-resource.openai.azure.com" : "http://localhost:8000/v1"}
             onChange={(e) => setBaseUrl(e.target.value)}
+          />
+        </div>
+      )}
+
+      {withModel && mode === "create" && (
+        <div className="space-y-2">
+          <Label htmlFor="conn_model">Model</Label>
+          <Input
+            id="conn_model"
+            placeholder="e.g., gpt-4o-mini, claude-sonnet-4-5, llama3.1"
+            value={model}
+            onChange={(e) => setModel(e.target.value)}
           />
         </div>
       )}

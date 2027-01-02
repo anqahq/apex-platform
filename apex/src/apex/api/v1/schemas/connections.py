@@ -20,6 +20,7 @@ class ConnectionCreate(BaseModel):
     api_key_env_var: Optional[str] = Field(None, max_length=255)
     api_key: Optional[SecretStr] = Field(None, min_length=1, max_length=2000, repr=False)  # write-only
     config: Optional[dict] = Field(default_factory=dict)
+    default_model: Optional[str] = Field(None, min_length=1, max_length=255, pattern=r"\S")  # also creates the ModelRef
 
 
 class ConnectionUpdate(BaseModel):
@@ -47,6 +48,7 @@ class ConnectionResponse(BaseModel):
     last_used_at: Optional[datetime] = None
     key_status: str = "unknown"
     config: Optional[dict] = None
+    default_model_ref_id: Optional[UUID] = None
     organization_id: UUID
     created_at: str
     updated_at: str
