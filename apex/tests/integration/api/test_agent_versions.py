@@ -243,7 +243,9 @@ async def test_partial_draft_ship_keeps_unsent_config(client: AsyncClient):
     assert (await client.post(f"{url}/ship", headers=h, json={})).status_code == 200
     agent = (await client.get(f"/api/v1/agents/{org.agent_id}", headers=h)).json()
     assert agent["system_message"] == "partial"
-    assert agent["pii_config"] == pii
     assert agent["max_iterations"] == 25
+    # AgentResponse does not expose pii_config, so read the shipped config from its version
     versions = (await client.get(f"/api/v1/agents/{org.agent_id}/versions", headers=h)).json()
-    assert versions[0]["config"]["knowledge_base_ids"] == [kb_id]
+    shipped = versions[0]["config"]
+    assert shipped["pii_config"] == pii
+    assert shipped["knowledge_base_ids"] == [kb_id]
