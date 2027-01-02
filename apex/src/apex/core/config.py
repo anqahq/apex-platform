@@ -131,7 +131,8 @@ class Settings(BaseSettings):
     judge_api_key_env_var: str = ""
 
     # Public base URL for this API — used to derive SAML SP entity_id and acs_url.
-    # Override in production: PUBLIC_BASE_URL=https://api.example.com
+    # Also the only source of the SAML request URL checks (Destination/ACS), never the Host header.
+    # Set it to the origin browsers and the IdP use (the portal origin when the portal proxies /api).
     public_base_url: str = "http://localhost:8000"
 
     # Portal frontend URL — used for SSO post-login redirect.
