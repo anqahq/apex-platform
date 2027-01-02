@@ -5,7 +5,8 @@ from uuid import uuid4
 
 import pytest
 
-from apex.services.audit_logger import AuditLogger, _client_ip
+from apex.core.client_ip import get_client_ip
+from apex.services.audit_logger import AuditLogger
 
 
 # ── helpers ──────────────────────────────────────────────────────────────────
@@ -95,11 +96,11 @@ async def test_log_api_key_principal():
     assert call_kwargs["user_email"] == "apikey:abc-123"
 
 
-def test_client_ip_uses_forwarded_for():
-    req = _make_request(forwarded_for="10.0.0.1, 172.16.0.1")
-    assert _client_ip(req) == "10.0.0.1"
+def test_client_ip_ignores_forwarded_for_from_untrusted_peer():
+    req = _make_request(forwarded_for="10.0.0.1, 172.16.0.1", client_host="9.8.7.6")
+    assert get_client_ip(req) == "9.8.7.6"
 
 
 def test_client_ip_falls_back_to_client_host():
     req = _make_request(client_host="9.8.7.6")
-    assert _client_ip(req) == "9.8.7.6"
+    assert get_client_ip(req) == "9.8.7.6"

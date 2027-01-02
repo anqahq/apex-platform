@@ -83,10 +83,13 @@ The optional cross-encoder `reranker` service (`BAAI/bge-reranker-base`) is off 
 | `APEX_ENCRYPTION_KEY` | To store provider keys in the portal | Fernet key encrypting stored API keys — generate with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. Comma-separated list rotates keys (first encrypts, all decrypt). Back it up: without it stored keys cannot be read |
 | `APEX_SHARED_KEY_ENV_VARS` | No (empty by default) | Comma-separated names of server env vars that connections may read as provider key, e.g. `OPENAI_API_KEY,ANTHROPIC_API_KEY`. Opt in only on a single-tenant server or with self-registration off: every registrant is admin of their own org and could otherwise spend your provider credit. Such keys are only sent to the provider's default URL (Azure: the endpoint in `AZURE_OPENAI_ENDPOINT`); a custom base URL needs a pasted key. `SECRET_KEY`, `APEX_ENCRYPTION_KEY`, `DATABASE_URL`, `REDIS_URL`, `POSTGRES_*`, `LANGFUSE_*` and names containing `PASSWORD`/`SECRET` are never usable |
 | `APEX_ALLOW_PRIVATE_MODEL_URLS` | No (`false`) | Set `true` to let `ollama` / `openai_compatible` connections use localhost, private-range or compose-service URLs (local Ollama, vLLM). Link-local and cloud-metadata addresses are always blocked; other providers never get private URLs |
+| `APEX_TRUSTED_PROXIES` | No (empty) | Set this only when a reverse proxy you control in front of Apex overwrites `X-Forwarded-For` with the real client IP, and trust that proxy's exact address (`/32`), not a subnet. Used for rate limits and the audit log; a bad entry stops the API at startup |
 | A provider key | Yes | Either paste it in the portal (needs `APEX_ENCRYPTION_KEY`), or set e.g. `OPENAI_API_KEY` and list it in `APEX_SHARED_KEY_ENV_VARS` |
 | `POSTGRES_PASSWORD` | Yes (bundled stack) | Password of the bundled Postgres; the compose default is the placeholder `postgres` |
 
 See `.env.example` for the full list with comments.
+
+**Known limit:** behind the portal alone, all browsers share one rate-limit bucket (the API sees the portal as the client; the portal drops client-sent `X-Forwarded-For`, `Forwarded` and `X-Real-IP`). Put a reverse proxy in front for per-client limits and set `APEX_TRUSTED_PROXIES` to its address.
 
 ### Using OpenRouter
 

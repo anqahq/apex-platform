@@ -1370,7 +1370,22 @@ pattern) is simpler and correct. `min_judge_score` is therefore a post-fetch fil
 
 ---
 
+## 2027-01-02 · A1: published images and a host-independent portal
+**What:** The portal calls a same-origin `/api/v1/*`; a Next route handler (`portal/src/app/api/v1/[...path]/route.ts`) forwards to `APEX_API_INTERNAL_URL` (read at runtime, default `http://apex:8000`) and streams bodies. `NEXT_PUBLIC_API_URL` still wins when set. New `release.yml` pushes `ghcr.io/anqahq/apex-api` and `apex-portal` (tags `main`, `sha-<short>`, `X.Y.Z` + `latest` on tags) with job-scoped `packages: write`, `GITHUB_TOKEN`, SHA-pinned actions.
+**Why:** The API base was baked at build time, so one published portal image could not serve every host. Operator approved the permission (Q6).
+**Alternatives rejected:** build-time API URL per install (needs a build per host); a runtime-rewritten `next.config` rewrite (evaluated at build time in standalone output).
 ## 2027-01-03 · Portal first run: 3-step wizard, home checklist (quality-loop A4)
+
 **What:** `/setup` is now Model → Agent → Try it (inline chat); the model step shows existing/bootstrapped models or one `ConnectionForm` (`withModel`) posting `default_model` to `POST /connections`. Knowledge and team invite are optional cards, not locks. `/home` is a checklist (model, agent, first chat, first test suite) and sends an org admin without agents to `/setup`; a new org admin lands on `/setup` after register. Step completion is a pure function in `portal/src/lib/setup/progress.ts`. "First chat" is a browser-local flag (`apex_first_chat_done`), set when the wizard chat gets a reply.
 **Why:** plan A4: first chat in minutes, no locked steps.
 **Alternatives rejected:** server-side first-chat tracking (needs a new endpoint/column for a hint); unit tests for `progress.ts` (portal has no unit test runner, only Playwright widget tests).
+
+## 2027-01-02 · A1 rework and A5: proxy hardening, trusted proxies, release build contexts
+**What:** Release workflow: the API image builds from the repo root (`apex/Dockerfile` copies `apex/...`), `latest` comes from metadata-action `latest=auto` (only X.Y.Z tags). Portal proxy: rejects `.`/`..`/slash segments (404) and asserts the upstream path stays under `/api/v1/`, drops `expect` and headers named in `Connection`, answers 502 with a fixed body when the API is down, passes `request.signal`, rewrites internal-base redirects to relative, and defaults `APEX_API_INTERNAL_URL` to `localhost:8000` outside production. New `APEX_TRUSTED_PROXIES` (default empty): when the direct peer is trusted, `apex.core.client_ip` takes the right-most untrusted `X-Forwarded-For` hop for IP rate limits and the audit log (audit logger no longer trusts the first hop from anyone). The release compose pins its network subnet and trusts it.
+**Why:** Behind the portal proxy every client shared one IP for rate limits; review found a path escape to `/docs`/`/openapi.json` and a wrong Docker context.
+**Alternatives rejected:** trusting all private ranges by default (spoofable if the API is ever exposed); trusting X-Forwarded-For unconditionally (the old audit behaviour). Login lockout is keyed by email, not IP, so it needed no change.
+
+## 2027-01-02 · Trusted proxies off by default; portal drops client address headers
+**What:** `docker-compose.release.yml` no longer sets `APEX_TRUSTED_PROXIES` (`${APEX_TRUSTED_PROXIES-}`, empty = off) and no longer pins the network subnet. The portal proxy drops incoming `x-forwarded-for`, `forwarded` and `x-real-ip`. `APEX_TRUSTED_PROXIES` is validated at settings load (bad entry fails startup). While walking X-Forwarded-For a hop that is not an IP (after stripping `[v6]:port` / `v4:port`, max 64 chars) ends the walk and the peer address is used.
+**Why:** Next only sets X-Forwarded-For when the client did not send one, so with the portal trusted any client could pick its own rate-limit key and forge audit IPs.
+**Alternatives rejected:** trusting the portal subnet (spoofable as above); making the portal set a real client IP (later item). Known limit: behind the portal alone all browsers share one rate-limit bucket.
