@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Any, Literal
 from uuid import UUID, uuid4
 
-from apex.core.exceptions import NotFoundError, ValidationError
+from apex.core.exceptions import ConflictError, NotFoundError, UnprocessableError, ValidationError
 from apex.manifest import (
     Lookup,
     Manifest,
@@ -108,7 +108,7 @@ class ManifestService:
         """(agent, created, draft_written, shipped)."""
         existing = await self.agent_repo.get_by_name(org_id, manifest.agent.name)
         if mode == "create" and existing is not None:
-            raise ValidationError(f"Agent {manifest.agent.name!r} already exists; use mode draft or ship")
+            raise ConflictError(f"Agent {manifest.agent.name!r} already exists; use mode draft or ship")
         if existing is None:
             return await self._create_agent(org_id, user_id, manifest, config), True, False, False
         await self.agents.put_draft(existing.id, org_id, config)
@@ -178,13 +178,13 @@ class ManifestService:
     ) -> ApplyResult:
         resolved = manifest_to_config(manifest, await self._lookup(org_id))
         if resolved.errors:
-            raise ValidationError("; ".join(resolved.errors))
+            raise UnprocessableError("; ".join(resolved.errors))
         try:
             agent, created, draft, shipped = await self._write_agent(
                 org_id, user_id, manifest, resolved.config, mode
             )
         except ValueError as e:
-            raise ValidationError(str(e))
+            raise UnprocessableError(str(e))
         judge_id = (
             await self._upsert_judge(
                 org_id,

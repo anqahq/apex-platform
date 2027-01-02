@@ -97,7 +97,7 @@ async def test_create_export_round_trip_and_ship(client: AsyncClient):
     assert created.status_code == 200, created.text
     assert created.json()["created"] is True
     agent_id = created.json()["agent_id"]
-    assert (await _apply(client, h, manifest, "create")).status_code == 422
+    assert (await _apply(client, h, manifest, "create")).status_code == 409
 
     exported = await client.get(f"/api/v1/agents/{agent_id}/manifest", headers=h, params={"judge": "quality"})
     assert exported.status_code == 200, exported.text

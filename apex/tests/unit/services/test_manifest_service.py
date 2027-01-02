@@ -7,7 +7,7 @@ from uuid import uuid4
 
 import pytest
 
-from apex.core.exceptions import ValidationError
+from apex.core.exceptions import ConflictError, UnprocessableError
 from apex.manifest import Manifest
 from apex.services.manifest_service import ManifestService
 
@@ -67,7 +67,7 @@ async def test_ship_mode_writes_the_draft_then_ships_it():
 @pytest.mark.asyncio
 async def test_create_mode_refuses_an_existing_agent():
     service, agents, _ = _service(MagicMock(id=uuid4()))
-    with pytest.raises(ValidationError):
+    with pytest.raises(ConflictError):
         await service.apply(ORG, None, _manifest(), "create")
     agents.put_draft.assert_not_awaited()
 
@@ -78,7 +78,7 @@ async def test_unknown_names_fail_before_anything_is_written():
     manifest = Manifest.model_validate(
         {"version": 1, "agent": {"name": "a", "tools": ["ghost"], "knowledge": ["void"]}}
     )
-    with pytest.raises(ValidationError) as err:
+    with pytest.raises(UnprocessableError) as err:
         await service.apply(ORG, None, manifest, "draft")
     assert "ghost" in err.value.message and "void" in err.value.message
     agents.put_draft.assert_not_awaited()
