@@ -171,3 +171,61 @@ async def test_versions_feature_switch_off_returns_404(client: AsyncClient, monk
         headers={"Authorization": f"Bearer {token}"},
     )
     assert resp.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_draft_put_get_ship_delete(client: AsyncClient):
+    token, _ = await _register_login(client, uuid.uuid4().hex[:8])
+    h = {"Authorization": f"Bearer {token}"}
+    agent = await _create_agent(client, token, system_message="live")
+    agent_id = agent["id"]
+    url = f"/api/v1/agents/{agent_id}/draft"
+
+    assert (await client.get(url, headers=h)).status_code == 404
+
+    body = {"model_ref_id": agent["model_ref_id"], "system_message": "drafted"}
+    resp = await client.put(url, headers=h, json=body)
+    assert resp.status_code == 200, resp.text
+    assert (await client.get(url, headers=h)).json()["system_message"] == "drafted"
+
+    resp = await client.post(f"{url}/ship", headers=h, json={"note": "go"})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["system_message"] == "drafted"
+    assert (await client.get(url, headers=h)).status_code == 404
+
+    versions = (await client.get(f"/api/v1/agents/{agent_id}/versions", headers=h)).json()
+    assert versions[0]["note"] == "go"
+    assert versions[0]["config"]["system_message"] == "live"
+
+    await client.put(url, headers=h, json=body)
+    assert (await client.delete(url, headers=h)).status_code == 204
+    assert (await client.delete(url, headers=h)).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_draft_rejects_foreign_model_ref(client: AsyncClient):
+    token, _ = await _register_login(client, uuid.uuid4().hex[:8])
+    other_token, _ = await _register_login(client, uuid.uuid4().hex[:8])
+    agent = await _create_agent(client, token)
+    foreign_ref = await create_model_ref(client, other_token)
+
+    resp = await client.put(
+        f"/api/v1/agents/{agent['id']}/draft",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"model_ref_id": foreign_ref},
+    )
+    assert resp.status_code in (400, 422), resp.text
+
+
+@pytest.mark.asyncio
+async def test_draft_other_org_is_404(client: AsyncClient):
+    token, _ = await _register_login(client, uuid.uuid4().hex[:8])
+    other_token, _ = await _register_login(client, uuid.uuid4().hex[:8])
+    agent = await _create_agent(client, token)
+
+    resp = await client.put(
+        f"/api/v1/agents/{agent['id']}/draft",
+        headers={"Authorization": f"Bearer {other_token}"},
+        json={"model_ref_id": agent["model_ref_id"]},
+    )
+    assert resp.status_code == 404, resp.text

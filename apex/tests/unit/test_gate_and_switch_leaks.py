@@ -43,9 +43,6 @@ GATED_ROUTES = [
     ("sso", "GET", "/api/v1/auth/saml/acme/metadata"),
     ("sso", "GET", "/api/v1/auth/sso"),
     ("sso", "PUT", "/api/v1/auth/sso"),
-    ("agent_versioning", "GET", f"/api/v1/agents/{A}/versions"),
-    ("agent_versioning", "GET", f"/api/v1/agents/{A}/versions/1"),
-    ("agent_versioning", "POST", f"/api/v1/agents/{A}/versions/1/restore"),
     ("retention", "GET", "/api/v1/orgs/retention"),
     ("retention", "PUT", f"/api/v1/orgs/{A}/retention"),
 ]

@@ -145,4 +145,4 @@ curl http://localhost:8000/api/v1/monitoring/usage \
 
 ## Optional features
 
-`GET /api/v1/meta/features` (public) returns the enabled `APEX_FEATURES` set. Routes of `schedules`, `webhooks`, `sso`, `custom_roles`, `agent_versioning` (off by default) and `retention` (on by default) answer `404` while their switch is off.
+`GET /api/v1/meta/features` (public) returns the enabled `APEX_FEATURES` set. Routes of `schedules`, `webhooks`, `sso`, `custom_roles` (off by default) and `retention` (on by default) answer `404` while their switch is off.

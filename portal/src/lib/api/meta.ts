@@ -5,7 +5,6 @@ export type FeatureName =
   | "webhooks"
   | "sso"
   | "custom_roles"
-  | "agent_versioning"
   | "retention"
 
 export interface FeaturesResponse {

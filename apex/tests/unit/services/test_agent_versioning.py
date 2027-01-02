@@ -222,3 +222,99 @@ async def test_create_agent_writes_v1():
 
     version_repo.create_version.assert_awaited_once()
     assert version_repo.create_version.call_args.kwargs["note"] == "initial"
+
+
+def _draft(model_ref_id=None, system_message="drafted"):
+    return {
+        "system_message": system_message,
+        "model_ref_id": str(model_ref_id or uuid4()),
+        "tool_ids": [],
+        "knowledge_base_ids": [],
+        "max_iterations": 7,
+    }
+
+
+@pytest.mark.asyncio
+async def test_put_draft_stores_on_agent():
+    agent = _make_agent()
+    svc, _ = _make_service(agent)
+    draft = _draft()
+
+    result = await svc.put_draft(agent.id, agent.organization_id, draft)
+
+    assert result == agent.draft_config
+    svc.agent_repo.update.assert_awaited_once_with(agent.id, draft_config=draft)
+
+
+@pytest.mark.asyncio
+async def test_put_draft_rejects_foreign_model_ref():
+    agent = _make_agent()
+    svc, _ = _make_service(agent)
+    svc.model_ref_repo.get_for_org.return_value = None
+
+    with pytest.raises(ValueError, match="ModelRef"):
+        await svc.put_draft(agent.id, agent.organization_id, _draft())
+    svc.agent_repo.update.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_put_draft_rejects_foreign_tool():
+    agent = _make_agent()
+    svc, _ = _make_service(agent)
+    foreign = MagicMock()
+    foreign.organization_id = uuid4()
+    svc.tool_repo.get.return_value = foreign
+
+    with pytest.raises(ValueError, match="Tool"):
+        await svc.put_draft(
+            agent.id, agent.organization_id, {**_draft(), "tool_ids": [str(uuid4())]}
+        )
+
+
+@pytest.mark.asyncio
+async def test_put_draft_other_org_is_none():
+    agent = _make_agent()
+    svc, _ = _make_service(agent)
+    assert await svc.put_draft(agent.id, uuid4(), _draft()) is None
+    assert await svc.get_draft(agent.id, uuid4()) is None
+
+
+@pytest.mark.asyncio
+async def test_ship_applies_draft_records_version_and_clears():
+    agent = _make_agent(system_message="live")
+    agent.draft_config = _draft(model_ref_id=agent.model_ref_id, system_message="drafted")
+    svc, version_repo = _make_service(agent)
+    user_id = uuid4()
+
+    result = await svc.ship_draft(agent.id, agent.organization_id, user_id, note="ship it")
+
+    assert result is agent
+    call_kwargs = version_repo.create_version.call_args.kwargs
+    assert call_kwargs["config"]["system_message"] == "live"
+    assert call_kwargs["note"] == "ship it"
+    updates = [c.kwargs for c in svc.agent_repo.update.call_args_list]
+    assert any(u.get("system_message") == "drafted" for u in updates)
+    assert updates[-1] == {"draft_config": None}
+
+
+@pytest.mark.asyncio
+async def test_ship_without_draft_is_none():
+    agent = _make_agent()
+    agent.draft_config = None
+    svc, version_repo = _make_service(agent)
+
+    assert await svc.ship_draft(agent.id, agent.organization_id, uuid4()) is None
+    version_repo.create_version.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_delete_draft():
+    agent = _make_agent()
+    agent.draft_config = _draft()
+    svc, _ = _make_service(agent)
+
+    assert await svc.delete_draft(agent.id, agent.organization_id) is True
+    svc.agent_repo.update.assert_awaited_once_with(agent.id, draft_config=None)
+
+    agent.draft_config = None
+    assert await svc.delete_draft(agent.id, agent.organization_id) is False
