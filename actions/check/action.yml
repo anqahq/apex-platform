@@ -1,0 +1,106 @@
+name: Apex agent check
+description: Push apex.yaml as a draft, test it against the live agent, comment the score diff on the pull request, fail on regression.
+
+inputs:
+  apex-url:
+    description: Base URL of your Apex API, without /api/v1.
+    required: true
+  api-key:
+    description: Org API key with agents, knowledge and evaluation write scopes. Pass it from your own repository secret.
+    required: true
+  directory:
+    description: Directory that holds apex.yaml (and knowledge/).
+    default: "."
+  suites:
+    description: Comma-separated suite names. Default, all suites in apex.yaml.
+    default: ""
+  max-drop:
+    description: Largest allowed fall of the overall score (1-5 scale).
+    default: "0.3"
+  min-score:
+    description: Lowest allowed overall score. Default, no floor.
+    default: ""
+  max-regressed-items:
+    description: Most items allowed to regress. Default, no limit.
+    default: ""
+  timeout:
+    description: Seconds to wait for the checks.
+    default: "1800"
+  comment:
+    description: Post or update one comment on the pull request ("true" or "false").
+    default: "true"
+  github-token:
+    description: Token used only to post the comment. Needs pull-requests write.
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+      with:
+        python-version: "3.12"
+    - name: Install the apex CLI
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      run: python -m pip install --quiet "$ACTION_PATH/../../cli"
+    - name: Push apex.yaml as a draft
+      shell: bash
+      env:
+        APEX_URL: ${{ inputs.apex-url }}
+        APEX_API_KEY: ${{ inputs.api-key }}
+        DIRECTORY: ${{ inputs.directory }}
+      run: apex push "$DIRECTORY"
+    - name: Test the draft against live
+      id: test
+      shell: bash
+      env:
+        APEX_URL: ${{ inputs.apex-url }}
+        APEX_API_KEY: ${{ inputs.api-key }}
+        DIRECTORY: ${{ inputs.directory }}
+        SUITES: ${{ inputs.suites }}
+        MAX_DROP: ${{ inputs.max-drop }}
+        MIN_SCORE: ${{ inputs.min-score }}
+        MAX_REGRESSED: ${{ inputs.max-regressed-items }}
+        TIMEOUT: ${{ inputs.timeout }}
+      run: |
+        args=(--max-drop "$MAX_DROP" --timeout "$TIMEOUT" --markdown "$RUNNER_TEMP/apex-check.md")
+        [ -n "$MIN_SCORE" ] && args+=(--min-score "$MIN_SCORE")
+        [ -n "$MAX_REGRESSED" ] && args+=(--max-regressed-items "$MAX_REGRESSED")
+        IFS=',' read -ra names <<< "$SUITES"
+        for name in "${names[@]}"; do
+          name="${name#"${name%%[![:space:]]*}"}"; name="${name%"${name##*[![:space:]]}"}"
+          [ -n "$name" ] && args+=(--suite "$name")
+        done
+        code=0
+        apex test "$DIRECTORY" "${args[@]}" || code=$?
+        echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+    - name: Show and post the result
+      if: always()
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        COMMENT: ${{ inputs.comment }}
+        REPO: ${{ github.repository }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+      run: |
+        [ -f "$RUNNER_TEMP/apex-check.md" ] || exit 0
+        cat "$RUNNER_TEMP/apex-check.md" >> "$GITHUB_STEP_SUMMARY"
+        [ "$COMMENT" = "true" ] && [ -n "$PR_NUMBER" ] || exit 0
+        marker='<!-- apex-check -->'
+        comments="repos/$REPO/issues/$PR_NUMBER/comments"
+        id=$(gh api --paginate "$comments" \
+          --jq "[.[] | select(.body | startswith(\"$marker\"))] | first | .id // empty" \
+          | head -n1) || id=""
+        if [ -n "$id" ]; then
+          gh api --method PATCH "repos/$REPO/issues/comments/$id" -F "body=@$RUNNER_TEMP/apex-check.md" > /dev/null \
+            || echo "::warning::could not update the PR comment (needs pull-requests: write)"
+        else
+          gh api --method POST "$comments" -F "body=@$RUNNER_TEMP/apex-check.md" > /dev/null \
+            || echo "::warning::could not post the PR comment (needs pull-requests: write; fork PRs get a read-only token)"
+        fi
+    - name: Fail on regression
+      shell: bash
+      env:
+        EXIT_CODE: ${{ steps.test.outputs.exit-code }}
+      run: exit "${EXIT_CODE:-1}"

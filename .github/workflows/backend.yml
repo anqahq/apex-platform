@@ -133,3 +133,19 @@ jobs:
       - run: poetry run alembic upgrade head
       # -rsp lists skipped (with reason) and passed tests, so a skipped drill is visible.
       - run: poetry run pytest tests/integration -q -rsp
+
+  cli:
+    name: cli
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cli
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: pip install -e ".[dev]"
+      - run: ruff check .
+      - run: mypy src
+      - run: pytest -q
