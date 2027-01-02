@@ -7,6 +7,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from apex.core.config import settings
+from apex.core.exceptions import ValidationError
 from apex.ml.evaluation.judge import DEFAULT_JUDGE_PROMPT_TEMPLATE
 from apex.repositories.connection_repository import ConnectionRepository
 from apex.repositories.evaluation_repository import EvaluationJudgeConfigRepository
@@ -61,6 +62,8 @@ class ModelBootstrap:
         try:
             async with self.session.begin_nested():
                 await self._create(organization_id, actor_id)
+        except (ValidationError, ValueError):
+            logger.warning("Model bootstrap skipped: invalid APEX_BOOTSTRAP_* configuration")
         except Exception as e:
             logger.warning("Model bootstrap skipped (%s)", type(e).__name__)
 

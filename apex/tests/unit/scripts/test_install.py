@@ -15,11 +15,11 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-def _run(target: Path, **env: str) -> subprocess.CompletedProcess[str]:
+def _run(target: Path, *flags: str, **env: str) -> subprocess.CompletedProcess[str]:
     base = {k: v for k, v in os.environ.items() if not k.startswith("APEX_")}
     base.update(APEX_INSTALL_DIR=str(target), **env)
     return subprocess.run(
-        ["sh", str(INSTALL), "--non-interactive", "--no-start"],
+        ["sh", str(INSTALL), "--non-interactive", "--no-start", *flags],
         env=base, capture_output=True, text=True, check=False,
     )
 
@@ -57,7 +57,7 @@ def test_existing_env_is_never_overwritten(tmp_path):
 def test_cloud_install_keeps_key_out_of_output(tmp_path):
     res = _run(
         tmp_path, APEX_INSTALL_MODE="cloud", APEX_BOOTSTRAP_PROVIDER="anthropic",
-        APEX_BOOTSTRAP_MODEL="claude-3-5-haiku-latest", APEX_BOOTSTRAP_API_KEY="sk-test-123",
+        APEX_BOOTSTRAP_MODEL="claude-haiku-4-5", APEX_BOOTSTRAP_API_KEY="sk-test-123",
     )
     assert res.returncode == 0, res.stderr
     env = _parse(tmp_path / ".env")
@@ -66,10 +66,31 @@ def test_cloud_install_keeps_key_out_of_output(tmp_path):
     assert "sk-test-123" not in res.stdout + res.stderr
 
 
-def test_cloud_without_key_fails(tmp_path):
+def test_cloud_without_key_fails_unless_no_key(tmp_path):
     res = _run(tmp_path, APEX_INSTALL_MODE="cloud")
-    assert res.returncode != 0
+    assert res.returncode != 0 and "--no-key" in res.stderr
     assert not (tmp_path / ".env").exists()
+
+
+def test_no_key_install_writes_no_bootstrap_vars(tmp_path):
+    res = _run(tmp_path, "--no-key", APEX_INSTALL_MODE="cloud", APEX_BOOTSTRAP_PROVIDER="openai")
+    assert res.returncode == 0, res.stderr
+    env = _parse(tmp_path / ".env")
+    assert not [k for k in env if k.startswith("APEX_BOOTSTRAP_")]
+    assert "COMPOSE_PROFILES" not in env and env["SECRET_KEY"]
+
+
+@pytest.mark.parametrize("key", ["sk bad", "sk'bad"])
+def test_malformed_key_fails(tmp_path, key):
+    res = _run(tmp_path, APEX_INSTALL_MODE="cloud", APEX_BOOTSTRAP_API_KEY=key)
+    assert res.returncode != 0 and "malformed" in res.stderr
+    assert not (tmp_path / ".env").exists()
+
+
+def test_key_is_trimmed(tmp_path):
+    res = _run(tmp_path, APEX_INSTALL_MODE="cloud", APEX_BOOTSTRAP_API_KEY="  sk-x  ")
+    assert res.returncode == 0, res.stderr
+    assert _parse(tmp_path / ".env")["APEX_BOOTSTRAP_API_KEY"] == "sk-x"
 
 
 def test_unsupported_provider_fails(tmp_path):
@@ -77,11 +98,40 @@ def test_unsupported_provider_fails(tmp_path):
     assert res.returncode != 0 and not (tmp_path / ".env").exists()
 
 
-def test_cloud_model_defaults_per_provider(tmp_path):
-    res = _run(tmp_path, APEX_INSTALL_MODE="cloud", APEX_BOOTSTRAP_PROVIDER="anthropic", APEX_BOOTSTRAP_API_KEY="k$1")
+@pytest.mark.parametrize(
+    ("provider", "model"),
+    [
+        ("openai", "gpt-4o-mini"),
+        ("anthropic", "claude-haiku-4-5"),
+        ("groq", "openai/gpt-oss-20b"),
+        ("openrouter", "openai/gpt-4o-mini"),
+    ],
+)
+def test_cloud_model_defaults_per_provider(tmp_path, provider, model):
+    res = _run(tmp_path, APEX_INSTALL_MODE="cloud", APEX_BOOTSTRAP_PROVIDER=provider, APEX_BOOTSTRAP_API_KEY="k$1")
     assert res.returncode == 0, res.stderr
     env = _parse(tmp_path / ".env")
-    assert env["APEX_BOOTSTRAP_MODEL"].startswith("claude") and env["APEX_BOOTSTRAP_API_KEY"] == "k$1"
+    assert env["APEX_BOOTSTRAP_MODEL"] == model and env["APEX_BOOTSTRAP_API_KEY"] == "k$1"
+
+
+def test_project_name_and_embeddings_tag(tmp_path):
+    res = _run(tmp_path, APEX_PROJECT="apex-two")
+    assert res.returncode == 0, res.stderr
+    env = _parse(tmp_path / ".env")
+    assert env["APEX_PROJECT"] == "apex-two"
+    assert env["APEX_EMBEDDINGS_TAG"] in {"cpu-1.10", "cpu-arm64-1.10"}
+
+
+def test_default_project_and_bad_project(tmp_path):
+    assert _run(tmp_path).returncode == 0
+    assert _parse(tmp_path / ".env")["APEX_PROJECT"] == "apex-release"
+    bad = tmp_path / "bad"
+    assert _run(bad, APEX_PROJECT="Bad Name").returncode != 0
+
+
+def test_local_model_with_quote_fails(tmp_path):
+    res = _run(tmp_path, APEX_LOCAL_MODEL="qwen'x")
+    assert res.returncode != 0 and not (tmp_path / ".env").exists()
 
 
 def test_no_terminal_without_flag_fails(tmp_path):

@@ -42,7 +42,12 @@ def _bootstrap(config: BootstrapConfig, *, enc_key: str | None = None):
 
 
     conn_repo = MagicMock(create=AsyncMock(side_effect=conn_create))
-    model_refs = MagicMock(create=AsyncMock(side_effect=lambda **kw: created.setdefault("model_ref", kw) and SimpleNamespace(id=uuid4(), **kw)))
+    async def ref_create(**kw):
+        created["model_ref"] = kw
+        created["model_ref_result"] = SimpleNamespace(id=uuid4(), **kw)
+        return created["model_ref_result"]
+
+    model_refs = MagicMock(create=AsyncMock(side_effect=ref_create))
     judges = MagicMock(create=AsyncMock(side_effect=lambda **kw: created.setdefault("judge", kw)))
     connections = ConnectionService(
         conn_repo,
@@ -78,6 +83,8 @@ async def test_bootstrap_keyless_local_model():
     conn = created["connection"]
     assert conn["connection_type"] == "ollama" and conn["auth_type"] == "none"
     assert conn["base_url"] == "http://ollama:11434/v1" and "api_key_encrypted" not in conn
+    assert created["model_ref"]["runtime_id"] == "qwen2.5:3b"
+    assert created["judge"]["model_ref_id"] == created["model_ref_result"].id
 
 
 @pytest.mark.asyncio
@@ -86,7 +93,7 @@ async def test_bad_config_is_swallowed_and_key_never_logged(caplog):
     with caplog.at_level(logging.DEBUG):
         await boot.run(uuid4(), uuid4())
     assert "model_ref" not in created
-    assert "Model bootstrap skipped" in caplog.text
+    assert "Model bootstrap skipped: invalid APEX_BOOTSTRAP_* configuration" in caplog.text
     assert KEY not in caplog.text
 
 
