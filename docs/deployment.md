@@ -89,7 +89,9 @@ The optional cross-encoder `reranker` service (`BAAI/bge-reranker-base`) is off 
 
 See `.env.example` for the full list with comments.
 
-**Known limit:** behind the portal alone, all browsers share one rate-limit bucket (the API sees the portal as the client; the portal drops client-sent `X-Forwarded-For`, `Forwarded` and `X-Real-IP`). Put a reverse proxy in front for per-client limits and set `APEX_TRUSTED_PROXIES` to its address.
+**Known limit:** behind the portal alone, all browsers share one rate-limit bucket (the API sees the portal as the client; the portal drops client-sent `X-Forwarded-For`, `Forwarded` and `X-Real-IP`). A reverse proxy in front of the portal does not change that, because the portal does not pass the client address on. For per-client limits the proxy must reach the API directly (route `/api/` to the API, as in the nginx example below), overwrite `X-Forwarded-For` with the real client IP, and be listed in `APEX_TRUSTED_PROXIES`.
+
+**SAML SSO URLs:** the SP entity id, ACS URL and the Destination check are built from `PUBLIC_BASE_URL`, not from the request's Host, so they hold behind the portal proxy. Set `PUBLIC_BASE_URL` to the origin the browser and the IdP use (the portal origin when the browser only talks to the portal, e.g. `https://apex.example.com`) and `PORTAL_URL` to the portal origin; register `<PUBLIC_BASE_URL>/api/v1/auth/saml/<org-slug>/acs` at the IdP. After changing `PUBLIC_BASE_URL`, save the SSO config again so the stored entity id and ACS URL follow.
 
 ### Using OpenRouter
 

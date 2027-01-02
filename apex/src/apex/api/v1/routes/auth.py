@@ -30,7 +30,7 @@ from apex.core.config import settings
 from apex.core.error_safety import redact_secrets
 from apex.core.exceptions import NotFoundError, ProcessingError, ValidationError, AuthenticationError
 from apex.services.audit_logger import AuditLogger, get_audit_logger
-from apex.services.sso_registry import get_sso_handler, sign_relay_state, verify_relay_state
+from apex.services.sso_registry import get_sso_handler, saml_request_meta, sign_relay_state, verify_relay_state
 
 logger = logging.getLogger(__name__)
 
@@ -124,17 +124,7 @@ async def invite_user(
 # ---------------------------------------------------------------------------
 
 def _saml_request_meta(request: Request) -> dict:
-    scheme = request.url.scheme
-    host = request.url.hostname or "localhost"
-    port = str(request.url.port or (443 if scheme == "https" else 80))
-    return {
-        "https": "on" if scheme == "https" else "off",
-        "http_host": host,
-        "server_port": port,
-        "script_name": request.url.path,
-        "get_data": dict(request.query_params),
-        "post_data": {},
-    }
+    return saml_request_meta(settings.public_base_url, request.url.path, request.query_params)
 
 
 def _sso_handler():

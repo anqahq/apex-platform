@@ -7,8 +7,10 @@ Enterprise registers a concrete SsoHandler at startup.
 import hmac as _hmac
 import json
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Optional, Protocol, runtime_checkable
+from urllib.parse import urlsplit
 
 from apex.core.config import settings
 from apex.core.security import hmac_sha256
@@ -64,6 +66,23 @@ class SsoHandler(Protocol):
     async def get_sp_metadata(self, cfg, request_meta: dict) -> str: ...
     def extract_name(self, assertion: SamlAssertion, cfg) -> Optional[str]: ...
     def extract_role(self, assertion: SamlAssertion, cfg) -> str: ...
+
+
+def saml_request_meta(public_base_url: str, path: str, query: Mapping[str, str]) -> dict:
+    """SAML request description built from the configured public URL, never from the
+    incoming Host/scheme: behind the portal proxy the API sees an internal host."""
+    base = urlsplit(public_base_url)
+    scheme = base.scheme or "http"
+    host = base.hostname or "localhost"
+    port = str(base.port or (443 if scheme == "https" else 80))
+    return {
+        "https": "on" if scheme == "https" else "off",
+        "http_host": host,
+        "server_port": port,
+        "script_name": f"{base.path.rstrip('/')}{path}",
+        "get_data": dict(query),
+        "post_data": {},
+    }
 
 
 # ---------------------------------------------------------------------------
