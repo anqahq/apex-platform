@@ -503,9 +503,7 @@ export default function EditAgentPage() {
             Update your AI agent configuration
           </p>
         </div>
-        <FeatureGate feature="agent_versioning">
-          <VersionHistoryDrawer agentId={agentId} />
-        </FeatureGate>
+        <VersionHistoryDrawer agentId={agentId} />
       </div>
 
       <Card className="max-w-2xl">

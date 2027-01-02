@@ -67,4 +67,4 @@ call must always be followed by `if not obj or obj.organization_id != org_id: 40
 | `portal/src/lib/api/` | Typed API client |
 | `apex/src/apex/runtime/` | AgentRuntime (LangGraph) |
 
-Optional features are switched by `APEX_FEATURES` (comma-separated): `schedules`, `webhooks`, `sso`, `custom_roles`, `agent_versioning` (off by default) and `retention` (on by default). A disabled feature's routes answer 404; `GET /api/v1/meta/features` lists the enabled set.
+Optional features are switched by `APEX_FEATURES` (comma-separated): `schedules`, `webhooks`, `sso`, `custom_roles` (off by default) and `retention` (on by default). A disabled feature's routes answer 404; `GET /api/v1/meta/features` lists the enabled set.

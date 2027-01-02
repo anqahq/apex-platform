@@ -116,7 +116,7 @@ class Settings(BaseSettings):
     saml_sp_key: str = ""
 
     # Feature switches: comma-separated names (schedules, webhooks, sso, custom_roles,
-    # agent_versioning, retention). Setting it replaces the default; empty = all off.
+    # retention). Setting it replaces the default; empty = all off.
     apex_features: str = DEFAULT_FEATURES
 
     @property

@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Any, Optional
 from uuid import UUID
 
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text, false
 from sqlalchemy.dialects.postgresql import JSON, JSONB, UUID as PostgresUUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -92,6 +92,10 @@ class TestSuite(BaseModel):
         default=list,
     )
 
+    run_on_change: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+
     __table_args__ = (Index("ix_test_suites_org_created", "organization_id", "created_at"),)
 
 
@@ -108,6 +112,8 @@ class EvaluationRun(BaseModel):
     judge_config_snapshot: Mapped[dict] = mapped_column(
         JSON, nullable=False
     )  # prompt_template, rubric, model_ref_id at run time
+    target: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    agent_version_number: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     status: Mapped[str] = mapped_column(
         String(50), nullable=False, default="pending", index=True
     )  # pending | running | completed | failed
@@ -163,6 +169,9 @@ class EvaluationScore(BaseModel):
     turn_index: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     scores: Mapped[dict] = mapped_column(JSON, nullable=False)  # e.g. {"accuracy": 4, "tone": 5}
     raw_judge_output: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    replayed_messages: Mapped[Optional[list[dict[str, Any]]]] = mapped_column(
+        JSONB(astext_type=Text()), nullable=True
+    )
     human_score: Mapped[Optional[float]] = mapped_column(nullable=True)
     human_comment: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     human_reviewed_at: Mapped[Optional[datetime]] = mapped_column(

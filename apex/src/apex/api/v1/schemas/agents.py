@@ -134,6 +134,25 @@ class PublicTokenCreateResponse(PublicTokenResponse):
     plaintext_token: str
 
 
+class AgentConfigSnapshot(BaseModel):
+    """Snapshot shape shared by agent versions and drafts (see AgentService._snapshot_config)."""
+
+    system_message: Optional[str] = None
+    model_ref_id: UUID
+    tool_ids: list[UUID] = Field(default_factory=list)
+    knowledge_base_ids: list[UUID] = Field(default_factory=list)
+    guardrail_config: Optional[dict] = None
+    pii_config: Optional[dict] = None
+    max_iterations: int = Field(10, ge=1, le=50)
+    temperature: Optional[float] = Field(None, ge=0.0, le=2.0)
+    max_tokens: Optional[int] = Field(None, ge=1)
+    config: Optional[dict] = None
+
+
+class DraftShipRequest(BaseModel):
+    note: Optional[str] = Field(None, max_length=500)
+
+
 class AgentVersionResponse(BaseModel):
     """Schema for an agent version snapshot."""
 
