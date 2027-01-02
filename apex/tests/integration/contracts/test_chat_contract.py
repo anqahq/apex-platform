@@ -55,6 +55,23 @@ async def test_chat_response_shape(client: AsyncClient, org_with_agent: OrgWithA
 
 
 @pytest.mark.asyncio
+async def test_chat_returns_the_supplied_conversation_id_or_a_new_one(
+    client: AsyncClient, conversation_store: MemoryConversationStateStore
+):
+    org = await create_org_with_agent(client)
+    supplied = str(uuid.uuid4())
+
+    assert (await _chat(client, org, message="hi", conversation_id=supplied))["conversation_id"] == supplied
+
+    fresh = (await _chat(client, org, message="hi"))["conversation_id"]
+    assert uuid.UUID(fresh) and fresh != supplied
+    state = await client.get(
+        f"/api/v1/agents/{org.agent_id}/conversations/{fresh}/state", headers=org.headers
+    )
+    assert state.status_code == 200, state.text
+
+
+@pytest.mark.asyncio
 async def test_chat_usage_fields_present(client: AsyncClient, org_with_agent: OrgWithAgent):
     usage = (await _chat(client, org_with_agent, message="hello"))["usage"]
 

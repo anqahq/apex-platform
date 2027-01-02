@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from typing import Any, Literal
 from uuid import UUID, uuid4
 
+from pydantic import ValidationError as SchemaError
+
 from apex.core.exceptions import ConflictError, NotFoundError, UnprocessableError, ValidationError
 from apex.manifest import (
     Lookup,
@@ -46,6 +48,12 @@ class ApplyResult:
     suite_ids: list[UUID]
 
 
+def made_by_manifest(saved: Any) -> bool:
+    """A manifest case holds user turns (plus the assistant turn marked `reference`); a transcript
+    saved from a chat has unmarked assistant turns and is never overwritten."""
+    return all(m.get("role") == "user" or m.get("reference") is True for m in saved.messages or [])
+
+
 def _first_by_name(items: list[Any]) -> dict[str, UUID]:
     """name -> id; the oldest item wins when names repeat."""
     return {item.name: item.id for item in reversed(items)}
@@ -70,11 +78,18 @@ class ManifestService:
         self.saved_repo = saved_repo
         self.suite_repo = suite_repo
 
+    async def _catalog(self, org_id: UUID) -> tuple[list[Any], list[Any], list[Any]]:
+        """(model refs, tools, knowledge bases) of the org."""
+        return (
+            await self.model_ref_repo.list_all_for_org(org_id),
+            await self.tool_repo.list_for_org(org_id),
+            await self.tool_repo.list_knowledge_bases(org_id),
+        )
+
     async def _lookup(self, org_id: UUID) -> Lookup:
+        models, tools, knowledge = await self._catalog(org_id)
         return Lookup(
-            models=_first_by_name(await self.model_ref_repo.list_all_for_org(org_id)),
-            tools=_first_by_name(await self.tool_repo.list_for_org(org_id)),
-            knowledge=_first_by_name(await self.tool_repo.list_knowledge_bases(org_id)),
+            models=_first_by_name(models), tools=_first_by_name(tools), knowledge=_first_by_name(knowledge)
         )
 
     async def _default_model_ref(self, org_id: UUID) -> UUID:
@@ -149,7 +164,7 @@ class ManifestService:
         current = await self.saved_repo.get_many_for_org(
             [UUID(str(i)) for i in (existing.saved_conversation_ids if existing else [])], org_id
         )
-        by_label = {s.label: s for s in current}
+        by_label = {s.label: s for s in current if made_by_manifest(s)}
         case_ids: list[str] = []
         for case in suite.cases:
             messages = case_to_messages(case)
@@ -179,6 +194,13 @@ class ManifestService:
     async def apply(
         self, org_id: UUID, user_id: UUID | None, manifest: Manifest, mode: ApplyMode
     ) -> ApplyResult:
+        """Write the agent (draft, ship or create) and upsert its judge and suites.
+
+        ``mode=draft`` only defers the agent config: the judge rubric and the suites (cases,
+        ``run_on_change``) are updated live. Cases overwrite only conversations a manifest made
+        (user turns only); a same-named transcript saved from a chat is left alone and a new
+        conversation is created.
+        """
         resolved = manifest_to_config(manifest, await self._lookup(org_id))
         if resolved.errors:
             raise UnprocessableError("; ".join(resolved.errors))
@@ -209,19 +231,31 @@ class ManifestService:
         config = (agent.draft_config if draft else None) or await self.agents.get_live_config(agent_id, org_id)
         if config is None:
             raise NotFoundError(f"Agent {agent_id} not found")
-        lookup = await self._lookup(org_id)
-        by_id = {str(i): n for n, i in lookup.models.items()}, {str(i): n for n, i in lookup.tools.items()}, {
-            str(i): n for n, i in lookup.knowledge.items()
-        }
-        judge = await self._export_judge(org_id, judge_name) if judge_name else None
-        return Manifest(
-            version=MANIFEST_VERSION,
-            agent=agent_to_manifest(agent.name, config, *by_id),
-            judge=judge,
-            suites=[await self._export_suite(org_id, s) for s in await self.suite_repo.list_for_agent(org_id, agent_id)],
-        )
+        # id -> name straight from the rows: inverting name -> id drops a model that shares its name
+        by_id = tuple({str(item.id): item.name for item in items} for items in await self._catalog(org_id))
+        judge = await self._export_judge(org_id, judge_name or await self._only_judge_name(org_id))
+        suites = [await self._export_suite(org_id, s) for s in await self.suite_repo.list_for_agent(org_id, agent_id)]
+        try:
+            return Manifest(
+                version=MANIFEST_VERSION,
+                agent=agent_to_manifest(agent.name, config, *by_id),
+                judge=judge,
+                suites=suites,
+            )
+        except SchemaError as e:
+            raise UnprocessableError(
+                "This agent cannot be exported as a manifest: "
+                + "; ".join(f"{'.'.join(map(str, err['loc']))}: {err['msg']}" for err in e.errors())
+            ) from e
 
-    async def _export_judge(self, org_id: UUID, name: str) -> ManifestJudge:
+    async def _only_judge_name(self, org_id: UUID) -> str | None:
+        """The org's judge when it has exactly one (no judge is linked to an agent), else None."""
+        judges = await self.judge_repo.get_by_organization(organization_id=org_id, skip=0, limit=2)
+        return judges[0].name if len(judges) == 1 else None
+
+    async def _export_judge(self, org_id: UUID, name: str | None) -> ManifestJudge | None:
+        if name is None:
+            return None
         judge = await self.judge_repo.get_by_name(org_id, name)
         if judge is None:
             raise NotFoundError(f"Judge config {name!r} not found")
@@ -232,6 +266,12 @@ class ManifestService:
             [UUID(str(i)) for i in suite.saved_conversation_ids or []], org_id
         )
         cases = [messages_to_case(s.label, s.messages) for s in saved]
-        return ManifestSuite(
-            name=suite.name, run_on_change=suite.run_on_change, cases=[c for c in cases if c]
-        )
+        try:
+            return ManifestSuite(
+                name=suite.name, run_on_change=suite.run_on_change, cases=[c for c in cases if c]
+            )
+        except SchemaError as e:
+            raise UnprocessableError(
+                f"Suite {suite.name!r} cannot be exported: "
+                + "; ".join(err["msg"] for err in e.errors())
+            ) from e

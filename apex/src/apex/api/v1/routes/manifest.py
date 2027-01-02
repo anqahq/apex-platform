@@ -6,7 +6,14 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
 
-from apex.api.v1.agent_providers import ManifestServiceDep, OrgId, Principal, UserId
+from apex.api.v1.agent_events import fire_agent_updated
+from apex.api.v1.agent_providers import (
+    AgentEditor,
+    ManifestServiceDep,
+    OrgId,
+    UserId,
+    WebhookServiceDep,
+)
 from apex.core.audit_actions import Action
 from apex.manifest import Manifest
 from apex.services.audit_logger import AuditLogger, get_audit_logger
@@ -37,12 +44,17 @@ async def apply_manifest(
     body: ManifestApplyRequest,
     org_id: OrgId,
     user_id: UserId,
-    user_data: Principal,
+    user_data: AgentEditor,
     service: ManifestServiceDep,
+    webhook_svc: WebhookServiceDep,
     audit: Audit,
 ):
     """Upsert the agent (draft, ship or create), its judge config and its test suites by name."""
     result = await service.apply(org_id, user_id, body.manifest, body.mode)
+    if result.shipped or result.created:
+        await fire_agent_updated(
+            webhook_svc, org_id, result.agent_id, body.manifest.agent.name, [f"manifest:{body.mode}"]
+        )
     await audit.log(
         action=Action.AGENT_UPDATED,
         resource_type="agent",

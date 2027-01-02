@@ -1,7 +1,7 @@
 """Chat endpoints."""
 
 import logging
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from apex.api.middleware import get_request_id
 from apex.core.error_safety import log_exc_info, redact_secrets
@@ -100,7 +100,7 @@ async def chat_with_agent(
             user_message=chat_request.message,
             organization_id=organization_id,
             principal=str(user_id),
-            conversation_id=chat_request.conversation_id,
+            conversation_id=chat_request.conversation_id or uuid4(),
             attachments=[a.model_dump() for a in chat_request.attachments] if chat_request.attachments else None,
             source="portal",
         )

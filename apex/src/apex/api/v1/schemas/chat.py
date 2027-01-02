@@ -68,6 +68,9 @@ class ChatResponse(BaseModel):
     iterations: int
     usage: Optional[UsageResponse] = None
     low_confidence: bool = False
+    conversation_id: Optional[str] = Field(
+        None, description="The conversation this turn belongs to: the one sent, else a new one"
+    )
 
 
 class ConversationStateMetadataResponse(BaseModel):
