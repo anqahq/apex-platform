@@ -62,7 +62,7 @@ def test_sync_pages_through_the_document_list_and_marks_uploads():
         return httpx.Response(200, json={})
 
     client = ApexClient("https://x", "k", httpx.MockTransport(handler))
-    plan = sync_kb(client, "k", {"a.md": h, "b.md": sha256_of("b")})
+    plan = sync_kb(client, "k", {"a.md": "a", "b.md": "b"})
     assert [s["skip"] for s in seen] == ["0", str(PAGE_SIZE)]
     assert plan.unchanged == ["a.md"] and plan.upload == ["b.md"]
     assert uploads[0]["documents"][0]["metadata"]["managed_by"] == "apex-cli"
