@@ -1356,6 +1356,13 @@ pattern) is simpler and correct. `min_judge_score` is therefore a post-fetch fil
 
 ---
 
+## 2027-01-03 · Bootstrap model on first registration; `POST /connections` takes `default_model` (quality-loop A3)
+**What:** `APEX_BOOTSTRAP_PROVIDER` / `_MODEL` / `_BASE_URL` / `_API_KEY` (optional). When the registering org is the first org on the server (checked under the signup advisory lock) and the provider is set, `AuthService.register` calls `ModelBootstrap`: Connection (key Fernet-encrypted through `ConnectionService`, same path as pasted keys), ModelRef, and a default judge config "Groundedness & helpfulness" (1-5 rubric). It runs in a savepoint; any failure logs a warning (key redacted, exception text only) and registration continues. The key is read once from settings (`SecretStr`), and `APEX_BOOTSTRAP_` is a hard-denied env prefix so it can never be allowlisted in `APEX_SHARED_KEY_ENV_VARS`. `POST /connections` accepts `default_model` and creates the ModelRef in the same transaction; the response gains `default_model_ref_id`.
+**Why:** one-command install needs a working model without manual connection + model-ref steps; the portal needs one call for "model".
+**Alternatives rejected:** an env-var connection (would expose the key through `APEX_SHARED_KEY_ENV_VARS`), failing registration on bad bootstrap config (locks the operator out), a separate `/model-refs` call from the portal (two steps, partial state on failure).
+
+---
+
 ## 2027-01-03 · Release compose + install script (quality-loop A2)
 **What:** `docker-compose.release.yml` (published `ghcr.io/anqahq/apex-*` images, no source mounts, only the portal port published, `ollama` + one-shot `ollama-pull` under profile `local`) and `scripts/install.sh` (POSIX sh; generates `SECRET_KEY`, `POSTGRES_PASSWORD`, Fernet `APEX_ENCRYPTION_KEY` with `openssl` only; writes `.env` mode 600 and never overwrites it; one question local/cloud; writes `APEX_BOOTSTRAP_*`; waits for `/health` via `compose exec` since the API port is not published). Required secrets use `${VAR:?}` in the release compose so a missing `.env` fails loudly instead of running with placeholder defaults. README Quick start is the one command; the manual path moved to `docs/deployment.md`.
 **Why:** Plan `planning/quality-loop/` A2: no hand-made secrets, one command to first chat.
@@ -1367,3 +1374,13 @@ pattern) is simpler and correct. `min_judge_score` is therefore a post-fetch fil
 **What:** The portal calls a same-origin `/api/v1/*`; a Next route handler (`portal/src/app/api/v1/[...path]/route.ts`) forwards to `APEX_API_INTERNAL_URL` (read at runtime, default `http://apex:8000`) and streams bodies. `NEXT_PUBLIC_API_URL` still wins when set. New `release.yml` pushes `ghcr.io/anqahq/apex-api` and `apex-portal` (tags `main`, `sha-<short>`, `X.Y.Z` + `latest` on tags) with job-scoped `packages: write`, `GITHUB_TOKEN`, SHA-pinned actions.
 **Why:** The API base was baked at build time, so one published portal image could not serve every host. Operator approved the permission (Q6).
 **Alternatives rejected:** build-time API URL per install (needs a build per host); a runtime-rewritten `next.config` rewrite (evaluated at build time in standalone output).
+## 2027-01-03 · Portal first run: 3-step wizard, home checklist (quality-loop A4)
+
+**What:** `/setup` is now Model → Agent → Try it (inline chat); the model step shows existing/bootstrapped models or one `ConnectionForm` (`withModel`) posting `default_model` to `POST /connections`. Knowledge and team invite are optional cards, not locks. `/home` is a checklist (model, agent, first chat, first test suite) and sends an org admin without agents to `/setup`; a new org admin lands on `/setup` after register. Step completion is a pure function in `portal/src/lib/setup/progress.ts`. "First chat" is a browser-local flag (`apex_first_chat_done`), set when the wizard chat gets a reply.
+**Why:** plan A4: first chat in minutes, no locked steps.
+**Alternatives rejected:** server-side first-chat tracking (needs a new endpoint/column for a hint); unit tests for `progress.ts` (portal has no unit test runner, only Playwright widget tests).
+
+## 2027-01-02 · A1 rework and A5: proxy hardening, trusted proxies, release build contexts
+**What:** Release workflow: the API image builds from the repo root (`apex/Dockerfile` copies `apex/...`), `latest` comes from metadata-action `latest=auto` (only X.Y.Z tags). Portal proxy: rejects `.`/`..`/slash segments (404) and asserts the upstream path stays under `/api/v1/`, drops `expect` and headers named in `Connection`, answers 502 with a fixed body when the API is down, passes `request.signal`, rewrites internal-base redirects to relative, and defaults `APEX_API_INTERNAL_URL` to `localhost:8000` outside production. New `APEX_TRUSTED_PROXIES` (default empty): when the direct peer is trusted, `apex.core.client_ip` takes the right-most untrusted `X-Forwarded-For` hop for IP rate limits and the audit log (audit logger no longer trusts the first hop from anyone). The release compose pins its network subnet and trusts it.
+**Why:** Behind the portal proxy every client shared one IP for rate limits; review found a path escape to `/docs`/`/openapi.json` and a wrong Docker context.
+**Alternatives rejected:** trusting all private ranges by default (spoofable if the API is ever exposed); trusting X-Forwarded-For unconditionally (the old audit behaviour). Login lockout is keyed by email, not IP, so it needed no change.

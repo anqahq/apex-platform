@@ -12,6 +12,7 @@ export interface Connection {
   last_used_at?: string | null
   key_status?: "ok" | "rejected" | "unknown" | string
   config?: Record<string, any> | null
+  default_model_ref_id?: string | null
   organization_id: string
   created_at: string
   updated_at: string
@@ -38,6 +39,8 @@ export interface ConnectionCreate {
   api_key_env_var?: string
   /** Write-only. Never kept in React Query or storage. */
   api_key?: string
+  /** Also creates the ModelRef for this model name. */
+  default_model?: string
   config?: Record<string, any>
 }
 

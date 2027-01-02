@@ -45,7 +45,7 @@ def ip_rate_limit(limit: int, window: int, prefix: str):
         redis = _get_redis(request)
         if redis is None:
             return
-        ip = request.client.host if request.client else "unknown"
+        ip = get_client_ip(request) or "unknown"
         await _check(redis, f"rl:{prefix}:{ip}", limit, window)
 
     return dependency

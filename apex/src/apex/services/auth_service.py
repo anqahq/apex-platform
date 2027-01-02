@@ -27,6 +27,7 @@ from apex.repositories.role_repository import RoleRepository
 from apex.repositories.sso_repository import SsoConfigRepository
 from apex.repositories.user_repository import MembershipRepository, MembershipRow, UserRepository
 from apex.services.auth_tokens import LoginThrottle, RefreshTokenStore
+from apex.services.model_bootstrap import ModelBootstrap
 from apex.services.role_service import RoleService
 
 
@@ -77,7 +78,9 @@ class AuthService:
         refresh_tokens: RefreshTokenStore,
         throttle: LoginThrottle,
         allow_signup: bool,
+        model_bootstrap: ModelBootstrap | None = None,
     ):
+        self.model_bootstrap = model_bootstrap
         self.allow_signup = allow_signup
         self.session = session
         self.users = users
@@ -144,6 +147,7 @@ class AuthService:
                 is_super_admin=False,
             )
         )
+        first_org = await self._is_first_org()
         org_name = organization_name or f"{name or 'My'} Organization"
         org_slug = org_name.lower().replace(" ", "-") + f"-{uuid4().hex[:8]}"
         organization = await self.memberships.add_organization(
@@ -158,10 +162,18 @@ class AuthService:
         admin_role = await self.role_repo.get_by_name(organization.id, "admin")
         if admin_role:
             await self.role_repo.assign(user.id, admin_role.id, organization.id)
+        if first_org and self.model_bootstrap:
+            await self.model_bootstrap.run(organization.id, user.id)
         await self.session.commit()
 
         orgs = [{"id": str(organization.id), "name": organization.name, "role": "org_admin"}]
         return await self._issue(user, organization, member, orgs)
+
+    async def _is_first_org(self) -> bool:
+        if not self.model_bootstrap:
+            return False
+        await self.users.lock_signup()
+        return not await self.memberships.any_organization_exists()
 
     async def login(self, email: str, password: str) -> AuthSession:
         await self.throttle.check(email)
