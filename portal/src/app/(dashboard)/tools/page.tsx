@@ -6,10 +6,12 @@ import { Plus, X } from "lucide-react"
 import { ToolList } from "@/components/tools/ToolList"
 import { ToolForm } from "@/components/tools/ToolForm"
 import type { Tool } from "@/lib/types/tools"
+import { NeedsPermission } from "@/components/auth/NeedsPermission"
 import { usePermissions } from "@/lib/hooks/usePermissions"
 
 export default function ToolsPage() {
-  const canCreate = usePermissions().hasPermission("tools:create")
+  const { hasPermission } = usePermissions()
+  const canCreate = hasPermission("tools:create")
   const [showCreateForm, setShowCreateForm] = useState(false)
   const [editingTool, setEditingTool] = useState<Tool | null>(null)
 
@@ -34,6 +36,8 @@ export default function ToolsPage() {
   }
 
   const showForm = showCreateForm || editingTool !== null
+
+  if (!hasPermission("tools:view")) return <NeedsPermission permission="tools:view" what="see tools" />
 
   return (
     <div className="space-y-6">

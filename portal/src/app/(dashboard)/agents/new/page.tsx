@@ -20,6 +20,7 @@ import { ArrowLeft, Loader2 } from "lucide-react"
 import Link from "next/link"
 import { PermissionGate } from "@/components/auth/PermissionGate"
 import { NeedsPermission } from "@/components/auth/NeedsPermission"
+import { usePermissions } from "@/lib/hooks/usePermissions"
 import { StartFromPack } from "@/components/packs/StartFromPack"
 import { Combobox } from "@/components/ui/combobox"
 import type { AgentCreate } from "@/lib/types/agent"
@@ -107,7 +108,8 @@ function CreateAgentForm() {
     },
   })
 
-  const { data: toolsList = [], isLoading: isLoadingTools } = useToolsList()
+  const canViewTools = usePermissions().hasPermission("tools:view")
+  const { data: toolsList = [], isLoading: isLoadingTools } = useToolsList(undefined, canViewTools)
 
   const { data: knowledgeBases = [] } = useQuery({
     queryKey: ["knowledge-bases"],
@@ -475,7 +477,9 @@ function CreateAgentForm() {
               <p className="text-xs text-muted-foreground">
                 Attach tools this agent can use (e.g. RAG search). Create tools from the Tools page.
               </p>
-              {isLoadingTools ? (
+              {!canViewTools ? (
+                <NeedsPermission permission="tools:view" what="change this agent's tools" />
+              ) : isLoadingTools ? (
                 <p className="text-sm text-muted-foreground">Loading tools...</p>
               ) : toolsList.length === 0 ? (
                 <p className="text-sm text-muted-foreground">

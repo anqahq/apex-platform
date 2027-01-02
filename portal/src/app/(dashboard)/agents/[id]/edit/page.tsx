@@ -12,6 +12,7 @@ import { modelRefsApi } from "@/lib/api/model-refs"
 import { knowledgeApi } from "@/lib/api/knowledge"
 import { useToolsList } from "@/lib/hooks/useTools"
 import { useAgentStore } from "@/lib/store/agentStore"
+import { NeedsPermission } from "@/components/auth/NeedsPermission"
 import { usePermissions } from "@/lib/hooks/usePermissions"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -294,7 +295,8 @@ export default function EditAgentPage() {
     },
   })
 
-  const { data: toolsList = [], isLoading: isLoadingTools } = useToolsList()
+  const canViewTools = usePermissions().hasPermission("tools:view")
+  const { data: toolsList = [], isLoading: isLoadingTools } = useToolsList(undefined, canViewTools)
 
   const { data: knowledgeBases = [] } = useQuery({
     queryKey: ["knowledge-bases"],
@@ -839,7 +841,9 @@ export default function EditAgentPage() {
               <p className="text-xs text-muted-foreground">
                 Attach tools this agent can use (e.g. RAG search). Create tools from the Tools page.
               </p>
-              {isLoadingTools ? (
+              {!canViewTools ? (
+                <NeedsPermission permission="tools:view" what="change this agent's tools" />
+              ) : isLoadingTools ? (
                 <p className="text-sm text-muted-foreground">Loading tools...</p>
               ) : toolsList.length === 0 ? (
                 <p className="text-sm text-muted-foreground">

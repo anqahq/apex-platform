@@ -114,6 +114,8 @@ class ToolService:
                 raise ValidationError("Knowledge base not found or does not belong to organization")
 
         if tool_type == "api":
+            if knowledge_base_id is not None:
+                raise ValidationError("API tools cannot be linked to a knowledge base")
             validate_api_tool_config(config or {})
 
         tool = await self.tool_repo.create(

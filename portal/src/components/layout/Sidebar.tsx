@@ -78,6 +78,7 @@ const navigationBase: {
     name: "Tools",
     href: "/tools",
     icon: Wrench,
+    permission: "tools:view",
   },
   {
     name: "Evaluation",

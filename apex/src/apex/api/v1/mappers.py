@@ -74,14 +74,14 @@ def document_row_to_response(doc: DocumentRow) -> DocumentResponse:
     )
 
 
-def tool_to_response(tool: Tool) -> ToolResponse:
+def tool_to_response(tool: Tool, with_config: bool = True) -> ToolResponse:
     return ToolResponse(
         id=tool.id,
         name=tool.name,
         description=tool.description,
         tool_type=tool.tool_type,
         knowledge_base_id=tool.knowledge_base_id,
-        config=tool.config,
+        config=tool.config if with_config else None,
         organization_id=tool.organization_id,
         created_at=_iso(tool.created_at),
         updated_at=_iso(tool.updated_at),

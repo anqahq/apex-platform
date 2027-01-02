@@ -14,9 +14,16 @@ vi.mock("@/components/tools/ToolForm", () => ({ ToolForm: () => null }))
 
 describe("tools", () => {
   it("hides Create Tool without tools:create", () => {
-    signInWith(["connections:view"], "analyst")
+    signInWith(["tools:view"], "analyst")
     render(<ToolsPage />)
     expect(screen.queryByText("Create Tool")).not.toBeInTheDocument()
+  })
+
+  it("shows only a notice without tools:view", () => {
+    signInWith(["evaluation:read", "connections:view"], "analyst")
+    render(<ToolsPage />)
+    expect(screen.getByRole("note")).toHaveTextContent("tools:view")
+    expect(screen.queryByText("lookup")).not.toBeInTheDocument()
   })
 
   it("shows Create Tool with tools:create", () => {
@@ -33,7 +40,7 @@ describe("tools", () => {
   })
 
   it("hides both for a read-only role", () => {
-    signInWith(["connections:view"], "analyst")
+    signInWith(["tools:view"], "analyst")
     render(<ToolList onEdit={() => undefined} />)
     expect(screen.queryByRole("button", { name: /lookup/ })).not.toBeInTheDocument()
   })

@@ -291,11 +291,14 @@ def _scopes_to_permissions(scopes: list[str]) -> list[str]:
     return perms
 
 
+_ORG_ADMIN_CORE = [p for p in ROLE_PERMISSIONS["org_admin"] if not p.startswith("evaluation:")]
+"""What makes a creator an org admin for cap_scopes_by_creator: the legacy org_admin set as it was
+before evaluation:* joined it, so a custom role that copied that set still counts as admin."""
+
+
 def _is_admin(permissions: list[str]) -> bool:
     expanded = expand_permissions(permissions)
-    return "*" in expanded or all(
-        has_permission(expanded, p) for p in expand_permissions(ROLE_PERMISSIONS["org_admin"])
-    )
+    return "*" in expanded or all(has_permission(expanded, p) for p in expand_permissions(_ORG_ADMIN_CORE))
 
 
 def cap_scopes_by_creator(scopes: list[str], creator_permissions: list[str]) -> list[str]:

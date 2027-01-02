@@ -34,4 +34,14 @@ describe("sidebar", () => {
     render(<Sidebar />)
     expect(link("Evaluation")).not.toBeInTheDocument()
   })
+
+  it("shows Tools only with tools:view", () => {
+    signInWith(["evaluation:read", "connections:view"], "analyst")
+    const { unmount } = render(<Sidebar />)
+    expect(link("Tools")).not.toBeInTheDocument()
+    unmount()
+    signInWith(["tools:view"])
+    render(<Sidebar />)
+    expect(link("Tools")).toBeInTheDocument()
+  })
 })

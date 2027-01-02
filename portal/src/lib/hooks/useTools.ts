@@ -4,7 +4,7 @@ import type { ToolCreate, ToolUpdate } from "@/lib/types/tools"
 
 const TOOLS_QUERY_KEY = "tools-list"
 
-export function useToolsList(params?: { skip?: number; limit?: number }) {
+export function useToolsList(params?: { skip?: number; limit?: number }, enabled = true) {
   return useQuery({
     queryKey: [TOOLS_QUERY_KEY, params?.skip ?? 0, params?.limit ?? 100],
     queryFn: async () => {
@@ -12,6 +12,7 @@ export function useToolsList(params?: { skip?: number; limit?: number }) {
       return response.data
     },
     staleTime: 30 * 1000, // 30 seconds
+    enabled,
   })
 }
 
