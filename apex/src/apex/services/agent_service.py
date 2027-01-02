@@ -9,6 +9,7 @@ from apex.repositories.agent_repository import AgentRepository
 from apex.repositories.agent_version_repository import AgentVersionRepository
 from apex.repositories.model_ref_repository import ModelRefRepository
 from apex.repositories.tool_repository import AgentToolRepository, ToolRepository
+from apex.services.name_conflicts import agent_name_taken
 
 logger = logging.getLogger(__name__)
 
@@ -159,19 +160,20 @@ class AgentService:
                     )
 
         # Create agent
-        agent = await self.agent_repo.create(
-            name=name,
-            description=description,
-            model_ref_id=model_ref_id,
-            system_message=system_message,
-            max_iterations=max_iterations,
-            temperature=temperature,
-            max_tokens=max_tokens,
-            config=config or {},
-            organization_id=organization_id,
-            self_querying_enabled=self_querying_enabled,
-            accepted_mime_types=accepted_mime_types,
-        )
+        async with agent_name_taken(name):
+            agent = await self.agent_repo.create(
+                name=name,
+                description=description,
+                model_ref_id=model_ref_id,
+                system_message=system_message,
+                max_iterations=max_iterations,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                config=config or {},
+                organization_id=organization_id,
+                self_querying_enabled=self_querying_enabled,
+                accepted_mime_types=accepted_mime_types,
+            )
 
         logger.info(f"Created agent: {name} (id: {agent.id})")
 
@@ -326,7 +328,8 @@ class AgentService:
 
         # Update agent
         if update_data:
-            agent = await self.agent_repo.update(agent_id, **update_data)
+            async with agent_name_taken(update_data.get("name")):
+                agent = await self.agent_repo.update(agent_id, **update_data)
             logger.info(f"Updated agent {agent_id}")
 
         # Update tools if provided
@@ -401,7 +404,8 @@ class AgentService:
             update_data["model_ref_id"] = UUID(str(cfg["model_ref_id"]))
 
         if update_data:
-            await self.agent_repo.update(agent_id, **update_data)
+            async with agent_name_taken(update_data.get("name")):
+                await self.agent_repo.update(agent_id, **update_data)
 
         existing_tools = await self.agent_tool_repo.get_by_agent(agent_id)
         for at in existing_tools:
