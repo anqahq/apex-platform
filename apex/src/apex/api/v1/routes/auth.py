@@ -196,7 +196,7 @@ async def saml_acs(org_slug: str, request: Request, service: AuthServiceDep):
         f"&sso_refresh_token={session.refresh_token}"
     )
     return RedirectResponse(
-        f"{portal}/auth/sso-callback#{fragment}",
+        f"{portal}/sso-callback#{fragment}",
         status_code=status.HTTP_302_FOUND,
     )
 

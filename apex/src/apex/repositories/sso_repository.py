@@ -22,6 +22,15 @@ class SsoConfigRepository(BaseRepository[SsoConfig]):
         )
         return result.scalar_one_or_none()
 
+    async def any_for_orgs(self, org_ids: set[UUID]) -> bool:
+        """True if any of the orgs has an SSO config (enabled or not)."""
+        if not org_ids:
+            return False
+        result = await self.session.execute(
+            select(SsoConfig.id).where(SsoConfig.organization_id.in_(org_ids)).limit(1)
+        )
+        return result.first() is not None
+
     async def get_forced(self, org_id: UUID) -> Optional[SsoConfig]:
         """Enabled config that forces SSO for the org, if any."""
         result = await self.session.execute(

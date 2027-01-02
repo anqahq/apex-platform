@@ -178,7 +178,7 @@ class AuthService:
         self, email: str, name: str | None, password: str, organization_name: str | None
     ) -> AuthSession:
         await self._require_signup_open()
-        if await self.users.get_by_email(email):
+        if await self.users.find_by_email_ci(email):
             raise ValidationError("Email already registered")
 
         user = await self.users.add(
@@ -315,6 +315,8 @@ class AuthService:
         if existing:
             if await self.memberships.get_any(existing.id, org_id):
                 raise ValidationError("User is already a member of this organization")
+            if await self.sso_configs.any_for_orgs(await self.memberships.org_ids_any(existing.id)):
+                raise ValidationError("This account cannot be added to another organization")
             await self.memberships.add(
                 OrganizationMember(
                     user_id=existing.id, organization_id=org_id, role="end_user", is_active=True

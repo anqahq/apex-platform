@@ -24,7 +24,7 @@ class UserRepository:
 
     async def find_by_email_ci(self, email: str) -> list[User]:
         """Every user whose email matches ignoring case (EmailStr only lowercases the domain)."""
-        result = await self.session.execute(select(User).where(func.lower(User.email) == email.lower()))
+        result = await self.session.execute(select(User).where(func.lower(User.email) == func.lower(email)))
         return list(result.scalars().all())
 
     async def get_by_invite_token(self, token: str) -> User | None:

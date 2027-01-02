@@ -7,7 +7,7 @@ from uuid import uuid4
 import fakeredis.aioredis as fakeredis
 import pytest
 import pytest_asyncio
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from apex.core.exceptions import AuthenticationError, ForbiddenError
 from apex.core.security import decode_access_token
@@ -353,3 +353,53 @@ async def test_same_assertion_id_is_tracked_per_org(db):
     await service.sso_login(cfg_a, Assertion(email, assertion_id), FakeHandler())
     with pytest.raises(ForbiddenError):  # not replay (other org's key space): linking refusal
         await service.sso_login(cfg_b, Assertion(email, assertion_id), FakeHandler())
+
+
+@pytest.mark.asyncio
+async def test_register_refuses_a_case_variant_of_an_existing_email(db):
+    from apex.core.exceptions import ValidationError
+
+    org, _ = await _org(db, "acme")
+    local = f"Reg.User-{uuid4().hex[:6]}"
+    await _user(db, f"{local}@example.com", org)
+
+    with pytest.raises(ValidationError, match="Email already registered"):
+        await _service(db, fakeredis.FakeRedis()).register(
+            f"{local.lower()}@example.com", None, "Test1234!", None
+        )
+
+
+@pytest.mark.asyncio
+async def test_invite_refuses_an_account_that_belongs_to_an_sso_org(db):
+    from apex.core.exceptions import ValidationError
+    from apex.models.sso import SsoConfig
+
+    sso_org, _ = await _org(db, "sso")
+    plain_org, _ = await _org(db, "plain")
+    await db.execute(delete(SsoConfig).where(SsoConfig.organization_id == plain_org.id))
+    await db.commit()
+    admin = await _user(db, f"adm-{uuid4().hex[:6]}@example.com", plain_org)
+    email = f"sso-{uuid4().hex[:6]}@example.com"
+    sso_user = await _user(db, email, sso_org)
+
+    with pytest.raises(ValidationError):
+        await _service(db, fakeredis.FakeRedis()).invite(admin, plain_org.id, email, None)
+    assert await _members(db, sso_user.id) == {sso_org.id}
+
+
+@pytest.mark.asyncio
+async def test_invite_still_adds_an_account_of_orgs_without_sso(db):
+    from apex.models.sso import SsoConfig
+
+    org_a, _ = await _org(db, "a")
+    org_b, _ = await _org(db, "b")
+    await db.execute(delete(SsoConfig).where(SsoConfig.organization_id.in_([org_a.id, org_b.id])))
+    await db.commit()
+    admin = await _user(db, f"adm-{uuid4().hex[:6]}@example.com", org_b)
+    email = f"p-{uuid4().hex[:6]}@example.com"
+    user = await _user(db, email, org_a)
+
+    result, _ = await _service(db, fakeredis.FakeRedis()).invite(admin, org_b.id, email, None)
+
+    assert result.invite_token is None
+    assert await _members(db, user.id) == {org_a.id, org_b.id}
