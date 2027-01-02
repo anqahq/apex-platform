@@ -88,7 +88,7 @@ async def test_tool_service_update_returns_none_when_repo_returns_none() -> None
 def _tool_service_fixtures():
     kb_id, tool_id = uuid4(), uuid4()
     tool = SimpleNamespace(
-        id=tool_id, name="t", description="old", knowledge_base_id=kb_id, config={"a": 1}
+        id=tool_id, name="t", description="old", knowledge_base_id=kb_id, tool_type="rag", config={"a": 1}
     )
     tool_repo = MagicMock()
     tool_repo.get = AsyncMock(return_value=tool)
