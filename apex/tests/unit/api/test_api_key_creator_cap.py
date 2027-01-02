@@ -135,3 +135,10 @@ async def test_active_member_gets_the_resolved_role_permissions(monkeypatch):
     _patch_repos(monkeypatch, SimpleNamespace(is_active=True, is_super_admin=False), True)
     monkeypatch.setattr(RoleService, "resolve_permissions", AsyncMock(return_value=END_USER))
     assert await deps._creator_permissions(MagicMock(), uuid4(), uuid4()) == END_USER
+
+
+def test_star_key_stays_star_for_a_custom_role_that_copied_the_pre_evaluation_org_admin_set():
+    from apex.core.security import ROLE_PERMISSIONS
+
+    copied = [p for p in ROLE_PERMISSIONS["org_admin"] if not p.startswith("evaluation:")]
+    assert cap_scopes_by_creator(["*"], copied) == ["*"]

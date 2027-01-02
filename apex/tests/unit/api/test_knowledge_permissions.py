@@ -76,3 +76,34 @@ def test_write_requires_exact_permission(method, path, needed):
 
 def test_read_forbidden_for_unrelated_permission():
     assert _status(["agents:view"], "get", "/knowledge/knowledge-bases") == 403
+
+
+# ── KB tool config (API tool headers) only with tools:view ────────────────────
+
+def _kb_tools_client(permissions: list[str]) -> TestClient:
+    from datetime import datetime, timezone
+    from types import SimpleNamespace
+
+    from apex.api.providers import get_owned_knowledge_base
+
+    now = datetime.now(timezone.utc)
+    tool = SimpleNamespace(
+        id=TOOL, name="api", description="d", tool_type="api", knowledge_base_id=KB,
+        config={"headers": {"Authorization": "Bearer secret"}}, organization_id=uuid4(),
+        created_at=now, updated_at=now,
+    )
+    client = _client(permissions)
+    service = client.app.dependency_overrides[get_knowledge_service]()
+    service.list_tools = AsyncMock(return_value=[tool])
+    client.app.dependency_overrides[get_owned_knowledge_base] = lambda: SimpleNamespace(id=KB)
+    return client
+
+
+def test_kb_tools_config_is_left_out_without_tools_view():
+    body = _kb_tools_client(["knowledge:view"]).get(f"/knowledge/knowledge-bases/{KB}/tools").json()
+    assert body[0]["name"] == "api" and body[0]["config"] is None
+
+
+def test_kb_tools_config_is_returned_with_tools_view():
+    body = _kb_tools_client(["knowledge:view", "tools:view"]).get(f"/knowledge/knowledge-bases/{KB}/tools").json()
+    assert body[0]["config"]["headers"]["Authorization"] == "Bearer secret"

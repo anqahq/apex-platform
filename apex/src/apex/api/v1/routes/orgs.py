@@ -101,7 +101,7 @@ class RetentionUpdate(BaseModel):
     dependencies=[Depends(require_feature("retention"))],
 )
 async def get_org_retention(
-    user_data: dict = Depends(get_current_principal),
+    user_data: dict = Depends(require_permission("org:manage")),
     db: AsyncSession = Depends(get_db),
 ):
     org_id = UUID(user_data["org_id"])

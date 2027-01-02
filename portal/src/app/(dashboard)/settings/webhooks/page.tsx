@@ -1,9 +1,13 @@
 "use client"
 
 import { Webhook } from "lucide-react"
+import { NeedsPermission } from "@/components/auth/NeedsPermission"
 import { WebhooksCard } from "@/components/settings/WebhooksCard"
+import { usePermissions } from "@/lib/hooks/usePermissions"
 
 export default function WebhooksPage() {
+  const canManage = usePermissions().hasPermission("org:manage")
+
   return (
     <div className="space-y-6">
       <div className="flex items-center gap-3">
@@ -16,7 +20,11 @@ export default function WebhooksPage() {
         </div>
       </div>
 
-      <WebhooksCard />
+      {canManage ? (
+        <WebhooksCard />
+      ) : (
+        <NeedsPermission permission="org:manage" what="view or manage webhooks" />
+      )}
     </div>
   )
 }

@@ -7,6 +7,8 @@ import { evaluationApi } from "@/lib/api/evaluation"
 import { modelRefsApi } from "@/lib/api/model-refs"
 import type { ModelRef } from "@/lib/types/model"
 import type { Agent } from "@/lib/types/agent"
+import { usePermissions } from "@/lib/hooks/usePermissions"
+import { EVALUATION_READ } from "@/lib/permissions"
 import { FIRST_CHAT_KEY, type SetupFacts } from "./progress"
 
 export function useSetupFacts(): {
@@ -16,6 +18,7 @@ export function useSetupFacts(): {
   isLoading: boolean
   markChatted: () => void
 } {
+  const canReadEvaluation = usePermissions().hasAnyPermission(EVALUATION_READ)
   const [chatted, setChatted] = useState(false)
   useEffect(() => {
     setChatted(localStorage.getItem(FIRST_CHAT_KEY) === "1")
@@ -27,6 +30,7 @@ export function useSetupFacts(): {
     queryKey: ["test-suites", "count"],
     queryFn: async () => (await evaluationApi.listTestSuites({ limit: 1 })).data,
     retry: false,
+    enabled: canReadEvaluation,
   })
 
   return {

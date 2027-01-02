@@ -22,4 +22,26 @@ describe("sidebar", () => {
     render(<Sidebar />)
     for (const name of ["Team", "Webhooks", "API Keys", "Audit Logs"]) expect(link(name)).toBeInTheDocument()
   })
+
+  it("shows Evaluation to readers and builders, hides it from end users", () => {
+    for (const permissions of [["evaluation:read"], ["agents:edit"], ["evaluation:view"]]) {
+      signInWith(permissions)
+      const { unmount } = render(<Sidebar />)
+      expect(link("Evaluation")).toBeInTheDocument()
+      unmount()
+    }
+    signInWith(["chat:send", "chat:view_own"], "end_user")
+    render(<Sidebar />)
+    expect(link("Evaluation")).not.toBeInTheDocument()
+  })
+
+  it("shows Tools only with tools:view", () => {
+    signInWith(["evaluation:read", "connections:view"], "analyst")
+    const { unmount } = render(<Sidebar />)
+    expect(link("Tools")).not.toBeInTheDocument()
+    unmount()
+    signInWith(["tools:view"])
+    render(<Sidebar />)
+    expect(link("Tools")).toBeInTheDocument()
+  })
 })

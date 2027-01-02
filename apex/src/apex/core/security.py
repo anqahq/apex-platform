@@ -38,6 +38,7 @@ ROLE_PERMISSIONS: Dict[str, List[str]] = {
         "org:manage",
         "connections:manage",
         "connections:view",
+        "evaluation:*",
         "org:billing",
         "org:members",
         "chat:*",
@@ -68,6 +69,7 @@ ROLE_PERMISSIONS: Dict[str, List[str]] = {
         "connections:view",
     ],
     "analyst": [
+        "evaluation:read",
         "monitoring:view",
         "agents:view",
         "connections:view",
@@ -165,11 +167,6 @@ def has_permission(
     if "*" in expanded_permissions:
         return True
 
-    # Check resource wildcard (e.g., "agents:create" matches "agents:*")
-    resource, action = required_permission.split(":", 1)
-    if f"{resource}:*" in expanded_permissions:
-        return True
-
     return False
 
 
@@ -265,7 +262,7 @@ _SCOPE_TO_PERMISSIONS: dict[str, list[str]] = {
     "knowledge:read":   ["knowledge:view"],
     "knowledge:write":  ["knowledge:create", "knowledge:edit", "knowledge:delete"],
     "evaluation:read":  ["evaluation:view"],
-    "evaluation:write": ["evaluation:create", "evaluation:edit", "evaluation:delete"],
+    "evaluation:write": ["evaluation:view", "evaluation:create", "evaluation:edit", "evaluation:delete"],
     "chat:send":        ["chat:send"],
     "monitoring:read":  ["monitoring:view"],
     "*":                ["*"],
@@ -294,11 +291,14 @@ def _scopes_to_permissions(scopes: list[str]) -> list[str]:
     return perms
 
 
+_ORG_ADMIN_CORE = [p for p in ROLE_PERMISSIONS["org_admin"] if not p.startswith("evaluation:")]
+"""What makes a creator an org admin for cap_scopes_by_creator: the legacy org_admin set as it was
+before evaluation:* joined it, so a custom role that copied that set still counts as admin."""
+
+
 def _is_admin(permissions: list[str]) -> bool:
     expanded = expand_permissions(permissions)
-    return "*" in expanded or all(
-        has_permission(expanded, p) for p in expand_permissions(ROLE_PERMISSIONS["org_admin"])
-    )
+    return "*" in expanded or all(has_permission(expanded, p) for p in expand_permissions(_ORG_ADMIN_CORE))
 
 
 def cap_scopes_by_creator(scopes: list[str], creator_permissions: list[str]) -> list[str]:

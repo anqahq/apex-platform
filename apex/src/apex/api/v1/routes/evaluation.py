@@ -139,6 +139,7 @@ def _check_response(report: CheckReport) -> CheckResponse:
 
 @router.get("/judge-configs", response_model=ListJudgeConfigsResponse)
 async def list_judge_configs(
+    _: EvaluationReader,
     org_id: OrgId,
     catalog: CatalogDep,
     skip: int = Query(0, ge=0),
@@ -155,7 +156,7 @@ async def list_judge_configs(
 
 
 @router.get("/judge-configs/{config_id}", response_model=JudgeConfigResponse)
-async def get_judge_config(config_id: UUID, org_id: OrgId, catalog: CatalogDep):
+async def get_judge_config(_: EvaluationReader, config_id: UUID, org_id: OrgId, catalog: CatalogDep):
     """Get a judge config by ID (must belong to your organization)."""
     return judge_config_to_response(await catalog.get_judge_config(config_id, org_id))
 
@@ -203,6 +204,7 @@ async def delete_judge_config(
 
 @router.get("/saved-conversations", response_model=ListSavedConversationsResponse)
 async def list_saved_conversations(
+    _: EvaluationReader,
     org_id: OrgId,
     catalog: CatalogDep,
     skip: int = Query(0, ge=0),
@@ -219,7 +221,7 @@ async def list_saved_conversations(
 
 
 @router.get("/saved-conversations/{saved_id}", response_model=SavedConversationResponse)
-async def get_saved_conversation(saved_id: UUID, org_id: OrgId, catalog: CatalogDep):
+async def get_saved_conversation(_: EvaluationReader, saved_id: UUID, org_id: OrgId, catalog: CatalogDep):
     """Get a saved conversation by ID (must belong to your organization)."""
     return saved_conversation_to_detail(await catalog.get_saved_conversation(saved_id, org_id))
 
@@ -313,14 +315,14 @@ async def create_evaluation_run(
 
 
 @router.get("/runs/{run_id}", response_model=RunDetailResponse)
-async def get_evaluation_run(run: OwnedRun, catalog: CatalogDep):
+async def get_evaluation_run(_: EvaluationReader, run: OwnedRun, catalog: CatalogDep):
     """Get run status and summary (e.g. score count)."""
     return run_to_detail(run, await catalog.score_count(run.id))
 
 
 @router.get("/runs/{run_id}/scores", response_model=ListScoresResponse)
 async def list_evaluation_scores(
-    run: OwnedRun, catalog: CatalogDep, skip: int = 0, limit: int = 100
+    _: EvaluationReader, run: OwnedRun, catalog: CatalogDep, skip: int = 0, limit: int = 100
 ):
     """List scores for a run (paginated)."""
     scores, total = await catalog.list_scores(run.id, skip, limit)
@@ -355,6 +357,7 @@ async def submit_human_score(
 
 @router.get("/runs", response_model=ListRunsResponse)
 async def list_evaluation_runs(
+    _: EvaluationReader,
     org_id: OrgId,
     catalog: CatalogDep,
     run_status: str | None = Query(None, alias="status", description="Filter by run status"),
@@ -377,6 +380,7 @@ async def list_evaluation_runs(
 
 @router.get("/trends", response_model=TrendsResponse)
 async def get_score_trends(
+    _: EvaluationReader,
     org_id: OrgId,
     catalog: CatalogDep,
     days: int = Query(30, ge=1, le=365, description="Lookback window in days"),
@@ -391,6 +395,7 @@ async def get_score_trends(
 
 @router.get("/test-suites", response_model=ListTestSuitesResponse)
 async def list_test_suites(
+    _: EvaluationReader,
     org_id: OrgId,
     catalog: CatalogDep,
     skip: int = Query(0, ge=0),
@@ -416,7 +421,7 @@ async def create_test_suite(
 
 
 @router.get("/test-suites/{suite_id}", response_model=TestSuiteResponse)
-async def get_test_suite(suite_id: UUID, org_id: OrgId, catalog: CatalogDep):
+async def get_test_suite(_: EvaluationReader, suite_id: UUID, org_id: OrgId, catalog: CatalogDep):
     return suite_to_response(await catalog.get_suite(suite_id, org_id))
 
 
@@ -489,13 +494,14 @@ async def run_test_suite(
 
 
 @router.get("/test-suites/{suite_id}/runs", response_model=list[SuiteRunListItem])
-async def list_suite_runs(suite_id: UUID, org_id: OrgId, catalog: CatalogDep):
+async def list_suite_runs(_: EvaluationReader, suite_id: UUID, org_id: OrgId, catalog: CatalogDep):
     runs = await catalog.list_suite_runs(suite_id, org_id)
     return [run_to_suite_item(run, count) for run, count in runs]
 
 
 @router.get("/test-suites/{suite_id}/compare", response_model=SuiteCompareResponse)
 async def compare_suite_runs(
+    _: EvaluationReader,
     suite_id: UUID,
     org_id: OrgId,
     catalog: CatalogDep,
@@ -562,7 +568,7 @@ async def start_check(
 
 
 @router.get("/checks/{check_id}", response_model=CheckResponse)
-async def get_check(check_id: UUID, org_id: OrgId, checks: CheckServiceDep):
+async def get_check(_: EvaluationReader, check_id: UUID, org_id: OrgId, checks: CheckServiceDep):
     return _check_response(await checks.report(await checks.get_check(check_id, org_id)))
 
 

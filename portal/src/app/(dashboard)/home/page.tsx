@@ -7,6 +7,7 @@ import { CheckCircle2, Circle, Loader2 } from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { usePermissions } from "@/lib/hooks/usePermissions"
 import { needsSetup, setupSteps, type SetupStepId } from "@/lib/setup/progress"
+import { EVALUATION_READ } from "@/lib/permissions"
 import { useSetupFacts } from "@/lib/setup/useSetupFacts"
 
 const ITEMS: Record<SetupStepId, { title: string; href: string; cta: string }> = {
@@ -18,7 +19,7 @@ const ITEMS: Record<SetupStepId, { title: string; href: string; cta: string }> =
 
 export default function HomePage() {
   const router = useRouter()
-  const { hasPermission } = usePermissions()
+  const { hasPermission, hasAnyPermission } = usePermissions()
   const { facts, isLoading } = useSetupFacts()
   const redirect = !isLoading && needsSetup(facts) && hasPermission("connections:manage")
 
@@ -30,7 +31,8 @@ export default function HomePage() {
     return <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" aria-label="Loading" />
   }
 
-  const steps = setupSteps(facts)
+  const canReadEvaluation = hasAnyPermission(EVALUATION_READ)
+  const steps = setupSteps(facts).filter((s) => s.id !== "suite" || canReadEvaluation)
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <div>

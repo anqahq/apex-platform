@@ -14,6 +14,7 @@ from fastapi import (
 )
 
 from apex.api.dependencies import get_current_principal, require_permission
+from apex.core.security import has_permission
 from apex.api.v1.evaluation_providers import RunOnChangeDep
 from apex.api.providers import KnowledgeServiceDep, OwnedKnowledgeBase
 from apex.api.rate_limit import org_rate_limit
@@ -339,10 +340,15 @@ async def upload_files(
 
 
 @router.get("/knowledge-bases/{kb_id}/tools", response_model=list[ToolResponse], dependencies=_view)
-async def list_tools(kb: OwnedKnowledgeBase, knowledge_service: KnowledgeServiceDep):
-    """List all tools for a knowledge base."""
+async def list_tools(
+    kb: OwnedKnowledgeBase,
+    knowledge_service: KnowledgeServiceDep,
+    user_data: dict = Depends(get_current_principal),
+):
+    """List all tools for a knowledge base; config (may hold API headers) only with tools:view."""
     tools = await knowledge_service.list_tools(kb.id)
-    return [tool_to_response(tool) for tool in tools]
+    with_config = has_permission(user_data.get("permissions", []), "tools:view")
+    return [tool_to_response(tool, with_config) for tool in tools]
 
 
 @router.put("/knowledge-bases/{kb_id}/tools/{tool_id}", response_model=ToolResponse, dependencies=_edit)
@@ -371,7 +377,7 @@ async def update_tool(
         principal=user_data,
         request=request,
     )
-    return tool_to_response(tool)
+    return tool_to_response(tool, has_permission(user_data.get("permissions", []), "tools:view"))
 
 
 @router.delete(

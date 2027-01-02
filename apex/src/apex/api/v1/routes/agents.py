@@ -339,7 +339,7 @@ async def create_public_token(
 
 
 @router.get("/{agent_id}/public-tokens", response_model=list[PublicTokenResponse])
-async def list_public_tokens(agent_id: UUID, org_id: OrgId, tokens: PublicTokenServiceDep):
+async def list_public_tokens(_: AgentEditor, agent_id: UUID, org_id: OrgId, tokens: PublicTokenServiceDep):
     """List all public tokens for an agent (no plaintext, no hashes)."""
     return [public_token_response(t) for t in await tokens.list(agent_id, org_id)]
 

@@ -10,6 +10,7 @@ from apex.api.dependencies import get_current_principal, require_permission
 from apex.api.v1.schemas.connections import connection_response
 from apex.api.v1.schemas.model_refs import ModelRefCreate, ModelRefResponse, ModelRefUpdate
 from apex.core.database import get_db
+from apex.core.security import has_permission
 from apex.repositories.connection_repository import ConnectionRepository
 from apex.repositories.model_ref_repository import ModelRefRepository
 from apex.services.model_ref_service import ModelRefService
@@ -23,8 +24,10 @@ def get_model_ref_service(db: AsyncSession = Depends(get_db)) -> ModelRefService
     return ModelRefService(ModelRefRepository(db), ConnectionRepository(db))
 
 
-def _to_response(mr) -> ModelRefResponse:
-    conn = getattr(mr, "connection", None)
+def _to_response(mr, show_connection: bool = True) -> ModelRefResponse:
+    """Readers without connections:view get the model ref without its embedded connection
+    (base_url, key env var and last4, config), which /connections refuses them."""
+    conn = getattr(mr, "connection", None) if show_connection else None
     return ModelRefResponse(
         id=mr.id,
         name=mr.name,
@@ -64,7 +67,8 @@ async def list_model_refs(
 ):
     organization_id = UUID(user_data.get("org_id"))
     refs = await svc.list_model_refs(organization_id, skip=skip, limit=limit)
-    return [_to_response(mr) for mr in refs]
+    show = has_permission(user_data.get("permissions", []), "connections:view")
+    return [_to_response(mr, show) for mr in refs]
 
 
 @router.get("/{model_ref_id}", response_model=ModelRefResponse)
@@ -77,7 +81,7 @@ async def get_model_ref(
     mr = await svc.get_model_ref(model_ref_id, organization_id)
     if not mr:
         raise HTTPException(status_code=404, detail="ModelRef not found")
-    return _to_response(mr)
+    return _to_response(mr, has_permission(user_data.get("permissions", []), "connections:view"))
 
 
 @router.put("/{model_ref_id}", response_model=ModelRefResponse)
