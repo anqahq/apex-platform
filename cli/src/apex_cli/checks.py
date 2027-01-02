@@ -16,8 +16,12 @@ class Thresholds:
     min_score: float | None = None
     max_regressed_items: int | None = None
 
-    def body(self, target: str) -> dict[str, Any]:
-        optional = {"min_score": self.min_score, "max_regressed_items": self.max_regressed_items}
+    def body(self, target: str, judge_config_id: str | None = None) -> dict[str, Any]:
+        optional = {
+            "min_score": self.min_score,
+            "max_regressed_items": self.max_regressed_items,
+            "judge_config_id": judge_config_id,
+        }
         return {
             "target": target,
             "max_drop": self.max_drop,
@@ -30,6 +34,13 @@ def find_agent_id(client: ApexClient, name: str) -> str:
         if agent["name"] == name:
             return str(agent["id"])
     raise ApexError(f"agent {name!r} not found; run `apex push` first")
+
+
+def find_judge_id(client: ApexClient, name: str) -> str:
+    for judge in client.get("/evaluation/judge-configs", limit=500)["items"]:
+        if judge["name"] == name:
+            return str(judge["id"])
+    raise ApexError(f"judge {name!r} not found; add `judge` to apex.yaml and run `apex push`")
 
 
 def select_suites(
@@ -58,6 +69,7 @@ def run_checks(
     target: str,
     thresholds: Thresholds,
     timeout: float,
+    judge_config_id: str | None = None,
     poll_interval: float = 5.0,
     sleep: Callable[[float], None] = time.sleep,
     clock: Callable[[], float] = time.monotonic,
@@ -66,7 +78,7 @@ def run_checks(
 
     Returns (suite, check) pairs in input order."""
     started = {
-        s["id"]: client.post(f"/evaluation/test-suites/{s['id']}/check", thresholds.body(target))["check_id"]
+        s["id"]: client.post(f"/evaluation/test-suites/{s['id']}/check", thresholds.body(target, judge_config_id))["check_id"]
         for s in suites
     }
     deadline = clock() + timeout

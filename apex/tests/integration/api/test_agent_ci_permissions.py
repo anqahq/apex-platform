@@ -58,7 +58,7 @@ async def test_write_key_passes_the_permission_check(client: AsyncClient):
     headers = await _key_headers(client, org.headers, ["agents:write"])
 
     resp = await client.put(
-        f"/api/v1/agents/{org.agent_id}/draft", headers=headers, json={"system_message": "x"}
+        f"/api/v1/agents/{org.agent_id}/draft", headers=headers, json={"model_ref_id": org.model_ref_id, "system_message": "x"}
     )
 
     assert resp.status_code == 200, resp.text

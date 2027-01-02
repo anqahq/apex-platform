@@ -70,6 +70,33 @@ def test_test_passes_and_writes_markdown(api, runner, tmp_path):
     assert api.posted("/evaluation/test-suites/s2/check") == []
 
 
+def test_test_uses_the_named_judge_for_a_suite_without_runs(api, runner, tmp_path):
+    _wire_check(api, {"status": "completed", "passed": True, "baseline_overall": 4, "new_overall": 4,
+                      "delta": 0, "reasons": [], "regressed_items": []})
+    api.on("GET", "/evaluation/judge-configs", {"items": [{"id": "j1", "name": "quality"}]})
+    result = runner.invoke(app, ["test", str(project(tmp_path)), "--judge", "quality"])
+    assert result.exit_code == 0, result.output
+    assert api.posted("/evaluation/test-suites/s1/check")[0]["judge_config_id"] == "j1"
+
+
+def test_test_takes_the_judge_of_apex_yaml(api, runner, tmp_path):
+    _wire_check(api, {"status": "completed", "passed": True, "baseline_overall": 4, "new_overall": 4,
+                      "delta": 0, "reasons": [], "regressed_items": []})
+    api.on("GET", "/evaluation/judge-configs", {"items": [{"id": "j9", "name": "house"}]})
+    (tmp_path / "apex.yaml").write_text(MANIFEST + "judge: {name: house}\n")
+    result = runner.invoke(app, ["test", str(tmp_path)])
+    assert result.exit_code == 0, result.output
+    assert api.posted("/evaluation/test-suites/s1/check")[0]["judge_config_id"] == "j9"
+
+
+def test_test_unknown_judge_exits_2(api, runner, tmp_path):
+    _wire_check(api, {})
+    api.on("GET", "/evaluation/judge-configs", {"items": []})
+    result = runner.invoke(app, ["test", str(project(tmp_path)), "--judge", "nope"])
+    assert result.exit_code == 2 and "judge 'nope' not found" in result.output
+    assert api.posted("/evaluation/test-suites/s1/check") == []
+
+
 def test_test_exits_1_on_regression(api, runner, tmp_path):
     _wire_check(api, {"status": "completed", "passed": False, "baseline_overall": 4, "new_overall": 2,
                       "delta": -2, "reasons": ["overall fell by 2.00"], "regressed_items": []})

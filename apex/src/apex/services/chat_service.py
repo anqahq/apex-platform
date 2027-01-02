@@ -538,6 +538,7 @@ class ChatService:
             "iterations": result.iterations,
             "usage": usage_response,
             "low_confidence": low_confidence,
+            "conversation_id": str(conversation_id) if conversation_id else None,
         }
 
     async def _audit_pii(

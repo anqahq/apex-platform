@@ -151,7 +151,7 @@ async def test_export_of_unexportable_names_is_422_not_500():
     service, agents, saved_repo = _service(agent)
     service.agent_repo.get.return_value = agent
     agents.get_live_config.return_value = {"system_message": "x"}
-    suite = MagicMock(saved_conversation_ids=["1", "2"], run_on_change=None)
+    suite = MagicMock(saved_conversation_ids=[str(uuid4()), str(uuid4())], run_on_change=None)
     suite.name = "s"
     service.suite_repo.list_for_agent.return_value = [suite]
     same = [_saved([{"role": "user", "content": "q"}]) for _ in range(2)]
@@ -161,3 +161,29 @@ async def test_export_of_unexportable_names_is_422_not_500():
 
     with pytest.raises(UnprocessableError, match="cannot be exported"):
         await service.export(ORG, agent.id)
+
+
+def _named(id_, name):
+    item = MagicMock(id=id_)
+    item.name = name
+    return item
+
+
+@pytest.mark.asyncio
+async def test_export_includes_the_model_even_when_names_repeat_and_the_only_judge():
+    agent = MagicMock(id=uuid4(), organization_id=ORG, draft_config=None)
+    agent.name = "a"
+    service, agents, _ = _service(agent)
+    service.agent_repo.get.return_value = agent
+    older, newer = uuid4(), uuid4()
+    service.model_ref_repo.list_all_for_org.return_value = [_named(older, "gpt"), _named(newer, "gpt")]
+    agents.get_live_config.return_value = {"system_message": "x", "model_ref_id": str(newer)}
+    judge = MagicMock(rubric={"accuracy": "1-5"}, prompt_template="p")
+    judge.name = "quality"
+    service.judge_repo.get_by_organization.return_value = [judge]
+    service.judge_repo.get_by_name.return_value = judge
+
+    manifest = await service.export(ORG, agent.id)
+
+    assert manifest.agent.model == "gpt"
+    assert manifest.judge is not None and manifest.judge.name == "quality"
