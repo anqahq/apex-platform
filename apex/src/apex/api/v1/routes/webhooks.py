@@ -10,7 +10,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from apex.api.dependencies import get_current_principal
+from apex.api.dependencies import get_current_principal, require_permission
 from apex.api.middleware import get_request_id
 from apex.core.audit_actions import Action
 from apex.core.error_safety import redact_secrets
@@ -73,7 +73,7 @@ def _delivery_to_response(delivery) -> WebhookDeliveryResponse:
 async def create_webhook(
     request: Request,
     data: WebhookCreate,
-    user_data: dict = Depends(get_current_principal),
+    user_data: dict = Depends(require_permission("org:manage")),
     svc: WebhookService = Depends(_get_webhook_service),
     audit: AuditLogger = Depends(get_audit_logger),
 ):
@@ -134,7 +134,7 @@ async def update_webhook(
     request: Request,
     webhook_id: UUID,
     data: WebhookUpdate,
-    user_data: dict = Depends(get_current_principal),
+    user_data: dict = Depends(require_permission("org:manage")),
     svc: WebhookService = Depends(_get_webhook_service),
     audit: AuditLogger = Depends(get_audit_logger),
 ):
@@ -167,7 +167,7 @@ async def update_webhook(
 async def delete_webhook(
     request: Request,
     webhook_id: UUID,
-    user_data: dict = Depends(get_current_principal),
+    user_data: dict = Depends(require_permission("org:manage")),
     svc: WebhookService = Depends(_get_webhook_service),
     audit: AuditLogger = Depends(get_audit_logger),
 ):
@@ -204,7 +204,7 @@ async def list_deliveries(
 async def test_webhook(
     request: Request,
     webhook_id: UUID,
-    user_data: dict = Depends(get_current_principal),
+    user_data: dict = Depends(require_permission("org:manage")),
     svc: WebhookService = Depends(_get_webhook_service),
 ):
     org_id = UUID(user_data["org_id"])
