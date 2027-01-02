@@ -460,3 +460,30 @@ class CheckResponse(BaseModel):
     errored_items: list[CheckItem] = Field(
         default_factory=list, description="items with no score on one side; they fail the gate"
     )
+
+
+# --- Fix suggester ---
+
+
+class ImprovementRequest(BaseModel):
+    """Body of POST /evaluation/improvements: the items of one weak-spot cluster."""
+
+    agent_id: UUID
+    score_ids: list[UUID] = Field(..., min_length=1, max_length=20)
+    judge_config_id: Optional[UUID] = Field(
+        None, description="Model that writes the suggestion; default: the org's first judge config"
+    )
+    theme: Optional[str] = Field(
+        None, min_length=1, max_length=120, description="Suite name suffix; default: first user message"
+    )
+
+
+class ImprovementResponse(BaseModel):
+    diagnosis: str
+    kind: str = Field(description="prompt | knowledge | both")
+    instructions: Optional[str] = None
+    missing_topics: list[str]
+    rationale: str
+    draft_saved: bool = Field(description="True when instructions were written to the agent's draft")
+    suite_id: UUID
+    check_id: Optional[UUID] = Field(None, description="Check of the draft on the weak-spot suite")
