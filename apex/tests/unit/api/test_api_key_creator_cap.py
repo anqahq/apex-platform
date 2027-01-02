@@ -10,6 +10,8 @@ from fastapi.testclient import TestClient
 
 import apex.api.dependencies as deps
 from apex.core.database import get_db
+from apex.repositories.user_repository import MembershipRepository, UserRepository
+from apex.services.role_service import RoleService
 from apex.core.security import ROLE_PERMISSIONS, cap_scopes_by_creator, expand_permissions
 
 ADMIN = ["*"]
@@ -100,10 +102,12 @@ def test_star_key_of_a_legacy_org_admin_reaches_tools(monkeypatch):
     assert _client(monkeypatch, ["*"], legacy_admin).post("/tools", headers=AUTH).status_code == 200
 
 
-def _creator_db(user, member):
-    db = MagicMock()
-    db.get = AsyncMock(return_value=user)
-    return db, member
+def _patch_repos(monkeypatch, user, member):
+    """Patch the real repository classes (autospec), so a misnamed method fails here."""
+    monkeypatch.setattr(UserRepository, "get", AsyncMock(return_value=user))
+    monkeypatch.setattr(
+        MembershipRepository, "get_active", AsyncMock(return_value=(object(), object()) if member else None)
+    )
 
 
 @pytest.mark.asyncio
@@ -116,14 +120,18 @@ def _creator_db(user, member):
     ],
 )
 async def test_creator_must_be_an_active_user_with_an_active_membership(monkeypatch, user, member):
-    db, member = _creator_db(user, member)
-    repo = MagicMock()
-    repo.get_active = AsyncMock(return_value=object() if member else None)
-    monkeypatch.setattr("apex.repositories.user_repository.UserRepository", lambda _db: repo)
-    assert await deps._creator_permissions(db, uuid4(), uuid4()) is None
+    _patch_repos(monkeypatch, user, member)
+    assert await deps._creator_permissions(MagicMock(), uuid4(), uuid4()) is None
 
 
 @pytest.mark.asyncio
-async def test_active_super_admin_needs_no_membership():
-    db, _ = _creator_db(SimpleNamespace(is_active=True, is_super_admin=True), False)
-    assert await deps._creator_permissions(db, uuid4(), uuid4()) == ["*"]
+async def test_active_super_admin_needs_no_membership(monkeypatch):
+    _patch_repos(monkeypatch, SimpleNamespace(is_active=True, is_super_admin=True), False)
+    assert await deps._creator_permissions(MagicMock(), uuid4(), uuid4()) == ["*"]
+
+
+@pytest.mark.asyncio
+async def test_active_member_gets_the_resolved_role_permissions(monkeypatch):
+    _patch_repos(monkeypatch, SimpleNamespace(is_active=True, is_super_admin=False), True)
+    monkeypatch.setattr(RoleService, "resolve_permissions", AsyncMock(return_value=END_USER))
+    assert await deps._creator_permissions(MagicMock(), uuid4(), uuid4()) == END_USER

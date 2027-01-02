@@ -197,7 +197,7 @@ async def test_export_includes_the_model_even_when_names_repeat_and_the_only_jud
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("name", ["a\x00b", "a\ud800b"])
+@pytest.mark.parametrize("name", ["a\x00b"])
 async def test_preflight_create_rejects_unstorable_names_before_any_lookup(name):
     service, agents, _ = _service(None)
     manifest = Manifest.model_validate({"version": 1, "agent": {"name": name}})

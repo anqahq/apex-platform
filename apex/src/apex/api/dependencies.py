@@ -136,16 +136,15 @@ async def get_agent_session(
 async def _creator_permissions(db: AsyncSession, user_id: UUID, org_id: UUID) -> list[str] | None:
     """The key creator's current permissions in the org; None unless the creator is an active
     user with an active membership there (a super admin needs no membership)."""
-    from apex.models.user import User
-    from apex.repositories.user_repository import UserRepository
+    from apex.repositories.user_repository import MembershipRepository, UserRepository
     from apex.services.role_service import RoleService
 
-    user = await db.get(User, user_id)
+    user = await UserRepository(db).get(user_id)
     if user is None or not user.is_active:
         return None
     if user.is_super_admin:
         return ["*"]
-    if await UserRepository(db).get_active(user_id, org_id) is None:
+    if await MembershipRepository(db).get_active(user_id, org_id) is None:
         return None
     return await RoleService(db).resolve_permissions(user_id, org_id)
 
