@@ -73,11 +73,11 @@ async def test_bootstrap_creates_connection_model_ref_and_judge_with_encrypted_k
 
 @pytest.mark.asyncio
 async def test_bootstrap_keyless_local_model():
-    boot, created = _bootstrap(BootstrapConfig("ollama", "qwen2.5:3b", base_url="http://ollama:11434"))
+    boot, created = _bootstrap(BootstrapConfig("ollama", "qwen2.5:3b", base_url="http://ollama:11434/v1"))
     await boot.run(uuid4(), uuid4())
     conn = created["connection"]
     assert conn["connection_type"] == "ollama" and conn["auth_type"] == "none"
-    assert conn["base_url"] == "http://ollama:11434" and "api_key_encrypted" not in conn
+    assert conn["base_url"] == "http://ollama:11434/v1" and "api_key_encrypted" not in conn
 
 
 @pytest.mark.asyncio
