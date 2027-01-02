@@ -88,12 +88,22 @@ async def test_bootstrap_keyless_local_model():
 
 
 @pytest.mark.asyncio
-async def test_bad_config_is_swallowed_and_key_never_logged(caplog):
+async def test_bad_encryption_key_is_swallowed_and_key_never_logged(caplog):
     boot, created = _bootstrap(BootstrapConfig("openai", "gpt-4o-mini", api_key=KEY), enc_key="not-a-key")
     with caplog.at_level(logging.DEBUG):
         await boot.run(uuid4(), uuid4())
     assert "model_ref" not in created
-    assert "Model bootstrap skipped: invalid APEX_BOOTSTRAP_* configuration" in caplog.text
+    assert "Model bootstrap skipped: Set APEX_ENCRYPTION_KEY" in caplog.text
+    assert KEY not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_missing_encryption_key_is_named_in_log(caplog):
+    boot, created = _bootstrap(BootstrapConfig("openai", "gpt-4o-mini", api_key=KEY), enc_key="")
+    with caplog.at_level(logging.DEBUG):
+        await boot.run(uuid4(), uuid4())
+    assert "model_ref" not in created
+    assert "APEX_ENCRYPTION_KEY" in caplog.text
     assert KEY not in caplog.text
 
 

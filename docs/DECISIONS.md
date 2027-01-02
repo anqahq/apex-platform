@@ -1404,3 +1404,8 @@ pattern) is simpler and correct. `min_judge_score` is therefore a post-fetch fil
 **What:** `release.yml` builds `apex-api` and `apex-portal` for `linux/amd64,linux/arm64` (`docker/setup-qemu-action` v3.7.0 pinned to its commit SHA, checked with `gh api`; no new permission or secret).
 **Why:** the Mac smoke run showed Apple Silicon and ARM Linux hosts would otherwise run x86-only images emulated.
 **Alternatives rejected:** native arm64 runners (different runner type, more workflow change); leaving amd64 only.
+
+## 2027-01-02 · PR #139 rework (installer probe, pinned binfmt image, no-key)
+**What:** The installer reads the published address from `docker compose port portal 3000` (wildcard binds map to `127.0.0.1`), so `APEX_BIND=<ip>` and `APEX_PORT` set only in the environment work; probes use `curl --noproxy '*'` / `wget --no-proxy`. `--non-interactive --no-key` without `APEX_INSTALL_MODE` means cloud-without-key, and `--no-key` unsets exported `APEX_BOOTSTRAP_*` so compose cannot pick them up. `release.yml` pins the QEMU step's `image` to `tonistiigi/binfmt@sha256:400a4873…1f0` (tag `qemu-v10.2.3`, digest read from the Docker Hub registry API `docker-content-digest` of that tag) instead of the floating `:latest`, which runs privileged in a job with `packages: write`. A missing or invalid `APEX_ENCRYPTION_KEY` is named in the bootstrap log line. Installer tests stub `docker` and `curl`, so they no longer depend on the host's volumes.
+**Why:** hand review of #139.
+**Alternatives rejected:** probing only `127.0.0.1` and the `.env` port (breaks on a specific bind IP, env-only port, proxies); keeping the floating binfmt tag.

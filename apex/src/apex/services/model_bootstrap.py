@@ -13,7 +13,7 @@ from apex.repositories.connection_repository import ConnectionRepository
 from apex.repositories.evaluation_repository import EvaluationJudgeConfigRepository
 from apex.repositories.model_ref_repository import ModelRefRepository
 from apex.runtime.providers import is_keyless_provider
-from apex.services.connection_service import ConnectionService
+from apex.services.connection_service import NO_ENCRYPTION_KEY_MESSAGE, ConnectionService
 
 logger = logging.getLogger(__name__)
 
@@ -62,7 +62,12 @@ class ModelBootstrap:
         try:
             async with self.session.begin_nested():
                 await self._create(organization_id, actor_id)
-        except (ValidationError, ValueError):
+        except ValidationError as e:
+            if str(e) == NO_ENCRYPTION_KEY_MESSAGE:
+                logger.warning("Model bootstrap skipped: %s", NO_ENCRYPTION_KEY_MESSAGE)
+            else:
+                logger.warning("Model bootstrap skipped: invalid APEX_BOOTSTRAP_* configuration")
+        except ValueError:
             logger.warning("Model bootstrap skipped: invalid APEX_BOOTSTRAP_* configuration")
         except Exception as e:
             logger.warning("Model bootstrap skipped (%s)", type(e).__name__)

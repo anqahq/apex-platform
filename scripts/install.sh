@@ -4,7 +4,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/anqahq/apex-platform/main/scripts/install.sh | sh
 #
 # Non-interactive variables:
-#   APEX_INSTALL_MODE       local | cloud                 (default local)
+#   APEX_INSTALL_MODE       local | cloud                 (default local; cloud with --no-key)
 #   APEX_LOCAL_MODEL        Ollama model                  (default qwen2.5:3b)
 #   APEX_BOOTSTRAP_PROVIDER openai | anthropic | groq | openrouter   (default openai)
 #   APEX_BOOTSTRAP_MODEL    cloud model                   (default per provider)
@@ -32,6 +32,11 @@ for arg in "$@"; do
 done
 
 die() { echo "error: $*" >&2; exit 1; }
+
+# --no-key: nothing from the caller's environment may reach compose as a bootstrap value.
+if [ "$no_key" = 1 ]; then
+  unset APEX_BOOTSTRAP_PROVIDER APEX_BOOTSTRAP_MODEL APEX_BOOTSTRAP_BASE_URL APEX_BOOTSTRAP_API_KEY
+fi
 
 script_dir=$(cd "$(dirname "$0")" 2>/dev/null && pwd || true)
 default_dir="$PWD/apex"
@@ -115,7 +120,7 @@ write_env() {
   mode="${APEX_INSTALL_MODE:-}"
   if [ -z "$mode" ]; then
     if [ "$interactive" = 0 ]; then
-      mode=local
+      if [ "$no_key" = 1 ]; then mode=cloud; else mode=local; fi
     elif (: < "$tty_in") 2>/dev/null; then
       echo "Which model should Apex use?" >&2
       echo "  1) local model (Ollama, ~2 GB download, runs on this machine, slow on CPU)" >&2
@@ -247,19 +252,31 @@ done
 
 compose up -d
 
+# host:port the portal is really published on (compose resolves APEX_BIND/APEX_PORT from .env
+# and the environment); a wildcard bind is reached through loopback.
+published_address() {
+  addr=$(compose port portal 3000 2>/dev/null | head -n 1)
+  [ -n "${APEX_PORT:-$(env_value APEX_PORT)}" ] || APEX_PORT=3000
+  [ -n "$addr" ] || { echo "127.0.0.1:${APEX_PORT:-$(env_value APEX_PORT)}"; return; }
+  addr_host="${addr%:*}"
+  addr_port="${addr##*:}"
+  case "$addr_host" in 0.0.0.0|::|"[::]") addr_host=127.0.0.1 ;; esac
+  echo "$addr_host:$addr_port"
+}
+
 probe_ready() {
-  url="http://127.0.0.1:$1/api/health/ready"
-  if command -v curl >/dev/null 2>&1; then curl -fsS -o /dev/null --max-time 5 "$url" 2>/dev/null
-  elif command -v wget >/dev/null 2>&1; then wget -q -O /dev/null -T 5 "$url" 2>/dev/null
+  url="http://$1/api/health/ready"
+  if command -v curl >/dev/null 2>&1; then curl -fsS --noproxy '*' -o /dev/null --max-time 5 "$url" 2>/dev/null
+  elif command -v wget >/dev/null 2>&1; then wget -q --no-proxy -O /dev/null -T 5 "$url" 2>/dev/null
   else compose exec -T apex curl -fsS http://localhost:8000/health/ready >/dev/null 2>&1
   fi
 }
 
-port=$(env_value APEX_PORT)
-port="${port:-3000}"
+address=$(published_address)
+port="${address##*:}"
 echo "Waiting for Apex to become ready (the first start downloads models, this can take a few minutes)..." >&2
 tries=0
-until probe_ready "$port"; do
+until probe_ready "$address"; do
   tries=$((tries + 1))
   [ "$tries" -lt 150 ] || die "Apex did not become ready; check: docker compose -p $project -f $COMPOSE_FILE_NAME logs apex portal"
   sleep 4
