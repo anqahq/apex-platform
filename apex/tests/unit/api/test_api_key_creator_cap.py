@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 import apex.api.dependencies as deps
 from apex.core.database import get_db
-from apex.core.security import cap_scopes_by_creator, expand_permissions
+from apex.core.security import ROLE_PERMISSIONS, cap_scopes_by_creator, expand_permissions
 
 ADMIN = ["*"]
 BUILDER = expand_permissions(["agents:*", "knowledge:*", "tools:*", "connections:view"])
@@ -23,6 +23,12 @@ def test_star_key_of_a_non_admin_creator_shrinks_to_what_the_creator_can_do():
         "agents:read", "agents:write", "knowledge:read", "knowledge:write",
     }
     assert cap_scopes_by_creator(["*"], END_USER) == ["chat:send"]
+
+
+def test_star_key_of_a_legacy_org_admin_stays_star():
+    legacy_admin = expand_permissions(ROLE_PERMISSIONS["org_admin"])
+    assert cap_scopes_by_creator(["*"], legacy_admin) == ["*"]
+    assert cap_scopes_by_creator(["*"], BUILDER) != ["*"]
 
 
 def test_named_scopes_are_kept_only_when_the_creator_still_holds_them():
@@ -81,9 +87,43 @@ def test_star_key_of_a_builder_keeps_agent_writes_but_not_tool_writes(monkeypatc
 def test_key_whose_creator_row_is_gone_is_unusable(monkeypatch):
     resp = _client(monkeypatch, ["*"], None).post("/tools", headers=AUTH)
     assert resp.status_code == 401
-    assert "owner no longer exists" in resp.json()["detail"]
+    assert "no longer an active member" in resp.json()["detail"]
 
 
 def test_key_without_an_owner_is_unusable(monkeypatch):
     client = _client(monkeypatch, ["*"], ADMIN, owner_id=None)
     assert client.post("/tools", headers=AUTH).status_code == 401
+
+
+def test_star_key_of_a_legacy_org_admin_reaches_tools(monkeypatch):
+    legacy_admin = expand_permissions(ROLE_PERMISSIONS["org_admin"])
+    assert _client(monkeypatch, ["*"], legacy_admin).post("/tools", headers=AUTH).status_code == 200
+
+
+def _creator_db(user, member):
+    db = MagicMock()
+    db.get = AsyncMock(return_value=user)
+    return db, member
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "user,member",
+    [
+        (None, True),
+        (SimpleNamespace(is_active=False, is_super_admin=False), True),
+        (SimpleNamespace(is_active=True, is_super_admin=False), False),
+    ],
+)
+async def test_creator_must_be_an_active_user_with_an_active_membership(monkeypatch, user, member):
+    db, member = _creator_db(user, member)
+    repo = MagicMock()
+    repo.get_active = AsyncMock(return_value=object() if member else None)
+    monkeypatch.setattr("apex.repositories.user_repository.UserRepository", lambda _db: repo)
+    assert await deps._creator_permissions(db, uuid4(), uuid4()) is None
+
+
+@pytest.mark.asyncio
+async def test_active_super_admin_needs_no_membership():
+    db, _ = _creator_db(SimpleNamespace(is_active=True, is_super_admin=True), False)
+    assert await deps._creator_permissions(db, uuid4(), uuid4()) == ["*"]

@@ -132,12 +132,12 @@ class ManifestService:
         """Raise what `apply(mode="create")` would raise, before anything is written.
 
         `new_knowledge`: names of knowledge bases the caller is about to create."""
+        if problem := unstorable(manifest.model_dump(), "apex.yaml"):
+            raise UnprocessableError(problem)
         if await self.agent_repo.get_by_name(org_id, manifest.agent.name) is not None:
             raise ConflictError(f"Agent {manifest.agent.name!r} already exists")
         if manifest.judge and await self.judge_repo.get_by_name(org_id, manifest.judge.name) is not None:
             raise ConflictError(f"Judge config {manifest.judge.name!r} already exists")
-        if problem := unstorable(manifest.model_dump(), "apex.yaml"):
-            raise UnprocessableError(problem)
         lookup = await self._lookup(org_id)
         planned = replace(lookup, knowledge={**lookup.knowledge, **{n: uuid4() for n in new_knowledge}})
         resolved = manifest_to_config(manifest, planned)
