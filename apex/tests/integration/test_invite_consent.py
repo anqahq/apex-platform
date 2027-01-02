@@ -352,6 +352,16 @@ async def test_sso_session_still_enters_its_forced_org(db):
 
 # --- claiming a never-activated account ---------------------------------------------------------
 
+async def _assign_role(db, user_id, org):
+    from apex.models.role import Role, RoleAssignment
+
+    role = Role(organization_id=org.id, name=f"r-{uuid4().hex[:6]}", permissions=[], is_system=False)
+    db.add(role)
+    await db.flush()
+    db.add(RoleAssignment(organization_id=org.id, user_id=user_id, role_id=role.id))
+    await db.commit()
+
+
 async def _invited_address(db, *orgs):
     """A new address invited by each org in turn; returns (email, [link tokens], user_id)."""
     service = _service(db)
@@ -361,6 +371,7 @@ async def _invited_address(db, *orgs):
         admin = await _user(db, org, prefix="adm")
         result, _ = await service.invite(admin, org.id, email, None)
         user_id = result.user_id
+        await _assign_role(db, user_id, org)
         if result.invite_token:
             tokens.append(result.invite_token)
     return email, tokens, user_id
@@ -376,13 +387,36 @@ async def test_registering_claims_a_never_activated_account_and_voids_links(db):
 
     assert session.user.id == user_id and session.organization.name == "Bob Inc"
     assert await _active(db, user_id) == {session.organization.id}
-    assert (await _row(db, user_id, outsider.id)).pending
-    assert (await _row(db, user_id, outsider.id)).invite_token is None
-    with pytest.raises(ValidationError):  # the outsider's link no longer works
-        await service.accept_invite(tokens[0], "Outsider-pass-1")
+    await _assert_invitations_gone(db, service, session.user, [outsider], tokens)
     login = await service.login(email, PASSWORD)
     assert [o["id"] for o in login.orgs] == [str(session.organization.id)]
-    await service.decline_invitation(session.user, outsider.id)
+
+
+async def _assert_invitations_gone(db, service, user, orgs, tokens):
+    """After a claim the inviting orgs hold nothing: no pending rows, no roles, no working link."""
+    from apex.models.role import RoleAssignment
+
+    assert await service.pending_invitations(user) == []
+    for org in orgs:
+        assert await _row(db, user.id, org.id) is None
+        with pytest.raises(NotFoundError):
+            await service.accept_invitation(user, org.id)
+        left = (await db.execute(select(RoleAssignment).where(
+            RoleAssignment.user_id == user.id, RoleAssignment.organization_id == org.id
+        ))).scalars().all()
+        assert left == []
+    for token in tokens:
+        with pytest.raises(ValidationError):
+            await service.accept_invite(token, "Outsider-pass-1")
+
+
+@pytest.mark.asyncio
+async def test_register_claim_takes_the_registered_email_spelling(db):
+    org = await _org(db, "o")
+    email, _, user_id = await _invited_address(db, org)
+    local, domain = email.split("@")
+    session = await _service(db).register(f"{local.title()}@{domain}", None, PASSWORD, None)
+    assert session.user.id == user_id and session.user.email == f"{local.title()}@{domain}"
 
 
 @pytest.mark.asyncio
@@ -406,15 +440,9 @@ async def test_sso_claims_a_never_activated_account_and_voids_every_link(db):
 
     assert session.organization.id == sso_org.id and session.user.id == user_id
     assert await _active(db, user_id) == {sso_org.id}
-    for org in (outsider_a, outsider_b):
-        row = await _row(db, user_id, org.id)
-        assert row.pending and row.invite_token is None
-    for token in tokens:
-        with pytest.raises(ValidationError):
-            await service.accept_invite(token, "Outsider-pass-1")
+    await _assert_invitations_gone(db, service, session.user, [outsider_a, outsider_b], tokens)
     with pytest.raises(AuthenticationError):  # SSO-only: the password is random
         await service.login(email, "Outsider-pass-1")
-    await service.decline_invitation(session.user, outsider_a.id)
 
 
 @pytest.mark.asyncio
@@ -472,3 +500,27 @@ async def test_me_refuses_a_password_session_of_a_forced_org(db):
     with pytest.raises(ForbiddenError):
         await _service(db).profile(user, org.id)
     await _service(db).profile(user, org.id, sso=True)
+
+
+@pytest.mark.asyncio
+async def test_force_sso_cannot_be_enabled_by_a_multi_org_admin(db):
+    from apex.models.user import OrganizationMember
+
+    org, other = await _org(db, "a"), await _org(db, "b")
+    admin = await _user(db, org, prefix="adm")
+    fields = dict(
+        attribute_mapping=None, provider="generic_saml", metadata_url=None, metadata_xml="<x/>",
+        enabled=True, force_sso=True,
+    )
+    db.add(OrganizationMember(user_id=admin.id, organization_id=other.id, role="end_user", is_active=True))
+    await db.commit()
+    service = _service(db)
+
+    with pytest.raises(ValidationError, match="lock yourself out"):
+        await service.upsert_sso_config(admin, org.id, **fields)
+
+    await service.upsert_sso_config(admin, org.id, **{**fields, "force_sso": False})
+    await db.delete(await _row(db, admin.id, other.id))
+    await db.commit()
+    cfg = await service.upsert_sso_config(admin, org.id, **fields)
+    assert cfg.force_sso is True

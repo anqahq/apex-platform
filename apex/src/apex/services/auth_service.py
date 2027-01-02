@@ -183,7 +183,9 @@ class AuthService:
             raise ValidationError("Email already registered")
 
         if matches:
-            user = await self._claim_unactivated(matches[0], get_password_hash(password), name)
+            user = await self._claim_unactivated(
+                matches[0], get_password_hash(password), name, email=email
+            )
         else:
             user = await self.users.add(
                 User(
@@ -226,15 +228,22 @@ class AuthService:
             and bool(await self.memberships.list_pending(user.id))
         )
 
-    async def _claim_unactivated(self, user: User, password_hash: str, name: str | None) -> User:
-        """Activate with the claimer's credentials and void every outstanding link token; the other
-        organizations' invitations stay pending (tokenless) for the new owner to decline."""
+    async def _claim_unactivated(
+        self, user: User, password_hash: str, name: str | None, email: str | None = None
+    ) -> User:
+        """Activate with the claimer's credentials. Every pending invitation (and any role
+        assignment for it) is deleted: proving an address here does not prove the invitee, so the
+        claimer must not inherit access the inviting org meant for someone else. Inviting orgs
+        re-invite the now-active account, which then goes through the accept flow."""
         user.password_hash = password_hash
         user.is_active = True
         if name:
             user.name = name
-        for member, _ in await self.memberships.list_pending(user.id):
-            member.invite_token = None
+        if email:
+            user.email = email
+        for member, organization in await self.memberships.list_pending(user.id):
+            await self.role_repo.delete_assignments(user.id, organization.id)
+            await self.memberships.delete(member)
         return user
 
     async def _is_first_org(self) -> bool:
@@ -519,17 +528,11 @@ class AuthService:
             )
         elif await self._is_unactivated(user):
             user = await self._claim_unactivated(user, get_password_hash(secrets.token_urlsafe(32)), name)
-            invited = await self.memberships.get_any(user.id, cfg.organization_id)
-            if invited is None:
-                member = await self.memberships.add(
-                    OrganizationMember(
-                        user_id=user.id, organization_id=cfg.organization_id, role=role, is_active=True
-                    )
+            member = await self.memberships.add(
+                OrganizationMember(
+                    user_id=user.id, organization_id=cfg.organization_id, role=role, is_active=True
                 )
-            else:
-                self._activate(invited)
-                invited.role = role
-                member = invited
+            )
         else:
             if user.is_super_admin:
                 self._refuse_sso(cfg, "super admin account")
@@ -562,6 +565,13 @@ class AuthService:
         _, organization = await self._require_member(user, org_id)
         if not fields["metadata_url"] and not fields["metadata_xml"]:
             raise ValidationError("Provide either metadata_url or metadata_xml")
+
+        if fields.get("force_sso") and len(await self.memberships.list_active(user.id)) > 1:
+            raise ValidationError(
+                "Force SSO cannot be enabled by an account that belongs to another organization: "
+                "SSO accounts have exactly one organization, so you would lock yourself out. "
+                "Use an account that belongs only to this organization."
+            )
 
         entity_id, acs_url = saml_sp_urls(organization.slug)
         cfg = await self.sso_configs.upsert(

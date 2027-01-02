@@ -350,10 +350,13 @@ async def test_invite_to_another_org_does_not_open_this_org_and_its_link_is_void
 
     session = await _service(db, fakeredis.FakeRedis()).sso_login(cfg, Assertion(email), FakeHandler())
     # A never-activated account is claimed by the first proven owner; the other org's invitation
-    # stays pending, its link voided (see test_invite_consent.py for the full claim rules).
+    # is deleted (see test_invite_consent.py for the full claim rules).
     await db.refresh(invitee)
-    member = await _member_row(db, invitee.id, invited_org.id)
-    assert invitee.is_active is True and member.pending and member.invite_token is None
+    from sqlalchemy.exc import NoResultFound
+
+    with pytest.raises(NoResultFound):  # the other org's invitation is deleted by the claim
+        await _member_row(db, invitee.id, invited_org.id)
+    assert invitee.is_active is True
     assert session.organization.id != invited_org.id
 
 

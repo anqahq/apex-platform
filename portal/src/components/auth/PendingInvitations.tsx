@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
+import { useState } from "react"
 import { authApi } from "@/lib/api/auth"
 import { useAuthStore } from "@/lib/store/authStore"
 
@@ -18,6 +19,7 @@ export function PendingInvitations() {
   const queryClient = useQueryClient()
   const signedIn = useAuthStore((s) => s.isAuthenticated)
   const updateUser = useAuthStore((s) => s.updateUser)
+  const [notice, setNotice] = useState("")
 
   const { data: invitations = [] } = useQuery({
     queryKey: QUERY_KEY,
@@ -28,8 +30,12 @@ export function PendingInvitations() {
   const accept = useMutation({
     mutationFn: (orgId: string) => authApi.acceptInvitation(orgId),
     onSuccess: async () => {
-      const refreshed = await authApi.getCurrentUser()
-      updateUser({ organizations: refreshed.organizations })
+      try {
+        const refreshed = await authApi.getCurrentUser()
+        updateUser({ organizations: refreshed.organizations })
+      } catch {
+        setNotice("Invitation accepted. Sign in again to see the new organization.")
+      }
       await queryClient.invalidateQueries({ queryKey: QUERY_KEY })
     },
   })
@@ -38,7 +44,7 @@ export function PendingInvitations() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: QUERY_KEY }),
   })
 
-  if (invitations.length === 0) return null
+  if (invitations.length === 0 && !notice) return null
   const failure = accept.error ?? decline.error
   const busy = accept.isPending || decline.isPending
 
@@ -63,6 +69,7 @@ export function PendingInvitations() {
           </CardContent>
         </Card>
       ))}
+      {notice ? <p role="status" className="text-sm text-muted-foreground">{notice}</p> : null}
       {failure ? (
         <p role="alert" className="text-sm text-destructive">
           {errorMessage(failure)}
