@@ -14,7 +14,7 @@ vi.mock("@/components/tools/ToolForm", () => ({ ToolForm: () => null }))
 
 describe("tools", () => {
   it("hides Create Tool without tools:create", () => {
-    signInWith(["tools:view"], "analyst")
+    signInWith(["connections:view"], "analyst")
     render(<ToolsPage />)
     expect(screen.queryByText("Create Tool")).not.toBeInTheDocument()
   })
@@ -33,7 +33,7 @@ describe("tools", () => {
   })
 
   it("hides both for a read-only role", () => {
-    signInWith(["tools:view"], "analyst")
+    signInWith(["connections:view"], "analyst")
     render(<ToolList onEdit={() => undefined} />)
     expect(screen.queryByRole("button", { name: /lookup/ })).not.toBeInTheDocument()
   })

@@ -1,5 +1,6 @@
 "use client"
 
+import { usePermissions } from "@/lib/hooks/usePermissions"
 import { KnowledgeBaseCard } from "./KnowledgeBaseCard"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -20,6 +21,7 @@ export function KnowledgeBaseList({
   onEdit,
 }: KnowledgeBaseListProps) {
   const { data: knowledgeBases, isLoading, error } = useKnowledgeBases()
+  const canCreate = usePermissions().hasPermission("knowledge:create")
 
   if (isLoading) {
     return (
@@ -49,7 +51,9 @@ export function KnowledgeBaseList({
             <Book className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
             <h3 className="text-lg font-semibold mb-2">No knowledge bases yet</h3>
             <p className="text-muted-foreground mb-4">
-              Create your first knowledge base to get started
+              {canCreate
+                ? "Create your first knowledge base to get started"
+                : "Ask an admin to create a knowledge base"}
             </p>
           </div>
         </CardContent>

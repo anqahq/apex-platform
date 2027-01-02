@@ -9,6 +9,7 @@ import { apiErrorMessage } from "@/lib/api/connections"
 import { ConnectionForm } from "@/components/connections/ConnectionForm"
 import { StartFromPack } from "@/components/packs/StartFromPack"
 import { SetupChat } from "@/components/setup/SetupChat"
+import { NeedsPermission } from "@/components/auth/NeedsPermission"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -182,7 +183,9 @@ export function OnboardingWizard() {
             </>
           ) : null}
           {activeStep === 1 && !agent ? (
-            modelRefs.length > 0 ? (
+            !hasPermission("agents:edit") ? (
+              <NeedsPermission permission="agents:edit" what="create an agent" />
+            ) : modelRefs.length > 0 ? (
               <AgentStep modelRefs={modelRefs} onCreated={next} />
             ) : (
               <p className="text-sm text-muted-foreground">Set up a model first.</p>

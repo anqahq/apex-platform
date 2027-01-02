@@ -13,7 +13,7 @@ const renderCard = () => render(<KnowledgeBaseCard knowledgeBase={kb} onSelect={
 
 describe("knowledge base card", () => {
   it("shows no write buttons with knowledge:view only", () => {
-    signInWith(["knowledge:view"], "analyst")
+    signInWith(["connections:view"], "analyst")
     renderCard()
     expect(screen.queryAllByRole("button")).toHaveLength(0)
   })

@@ -4,6 +4,8 @@ import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { ScrollText, ChevronDown, ChevronRight, Download } from "lucide-react"
 import { auditLogsApi, AuditLogEntry, AuditLogFilters } from "@/lib/api/audit-logs"
+import { PermissionGate } from "@/components/auth/PermissionGate"
+import { NeedsPermission } from "@/components/auth/NeedsPermission"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 
@@ -70,6 +72,17 @@ function AuditRow({ row }: { row: AuditLogEntry }) {
 }
 
 export default function AuditLogsPage() {
+  return (
+    <PermissionGate
+      permission="org:manage"
+      fallback={<NeedsPermission permission="org:manage" what="view audit logs" />}
+    >
+      <AuditLogs />
+    </PermissionGate>
+  )
+}
+
+function AuditLogs() {
   const [filters, setFilters] = useState<AuditLogFilters>({ limit: PAGE_SIZE, offset: 0 })
   const [page, setPage] = useState(0)
 

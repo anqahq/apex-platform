@@ -15,6 +15,9 @@ vi.mock("@/lib/api/agents", () => ({
 }))
 vi.mock("@/components/packs/StartFromPack", () => ({ StartFromPack: () => null }))
 
+// seeded built-in analyst (role_repository._BUILTIN_ROLES)
+const ANALYST = ["evaluation:read", "monitoring:read", "conversations:read", "connections:view"]
+
 const renderWithQuery = (ui: React.ReactElement) =>
   render(<QueryClientProvider client={new QueryClient()}>{ui}</QueryClientProvider>)
 
@@ -22,7 +25,7 @@ describe("agents list", () => {
   beforeEach(() => vi.clearAllMocks())
 
   it.each(["end_user", "analyst"] as const)("hides write actions for %s", async (role) => {
-    signInWith(role === "analyst" ? ["agents:view"] : ["chat:send"], role)
+    signInWith(role === "analyst" ? ANALYST : ["chat:send", "chat:view_own"], role)
     renderWithQuery(<AgentsPage />)
     expect(await screen.findByText("Support bot")).toBeInTheDocument()
     expect(screen.queryByText("Create Agent")).not.toBeInTheDocument()
@@ -39,7 +42,7 @@ describe("agents list", () => {
 
 describe("new agent page reached by URL", () => {
   it("shows a permission notice instead of the form without agents:edit", () => {
-    signInWith(["agents:view"], "analyst")
+    signInWith(ANALYST, "analyst")
     renderWithQuery(<NewAgentPage />)
     expect(screen.getByRole("note")).toHaveTextContent("agents:edit")
     expect(screen.queryByRole("button", { name: /create agent/i })).not.toBeInTheDocument()
