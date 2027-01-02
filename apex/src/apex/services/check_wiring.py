@@ -38,6 +38,7 @@ def build_check_service(session: AsyncSession, runtime: AgentRuntime) -> CheckSe
         run_repo=run_repo,
         score_repo=score_repo,
         model_ref_repo=model_ref_repo,
+        agent_repo=AgentRepository(session),
     )
     resolver = AgentConfigResolver(
         agent_repo=AgentRepository(session),

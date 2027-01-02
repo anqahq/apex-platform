@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from apex.api.dependencies import get_current_principal
+from apex.api.v1.agent_providers import AgentEditor
 from apex.api.v1.schemas.schedules import ScheduleCreate, ScheduleResponse, ScheduleUpdate
 from apex.core.database import get_db
 from apex.repositories.agent_repository import AgentRepository
@@ -49,6 +50,7 @@ async def list_schedules(
 async def create_schedule(
     agent_id: UUID,
     body: ScheduleCreate,
+    _: AgentEditor,
     db: AsyncSession = Depends(get_db),
     user_data: dict = Depends(get_current_principal),
     svc: ScheduleService = Depends(_get_service),
@@ -79,6 +81,7 @@ async def update_schedule(
     agent_id: UUID,
     schedule_id: UUID,
     body: ScheduleUpdate,
+    _: AgentEditor,
     db: AsyncSession = Depends(get_db),
     user_data: dict = Depends(get_current_principal),
     svc: ScheduleService = Depends(_get_service),
@@ -95,6 +98,7 @@ async def update_schedule(
 async def delete_schedule(
     agent_id: UUID,
     schedule_id: UUID,
+    _: AgentEditor,
     db: AsyncSession = Depends(get_db),
     user_data: dict = Depends(get_current_principal),
     svc: ScheduleService = Depends(_get_service),

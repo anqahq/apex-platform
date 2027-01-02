@@ -12,6 +12,7 @@ import { modelRefsApi } from "@/lib/api/model-refs"
 import { knowledgeApi } from "@/lib/api/knowledge"
 import { useToolsList } from "@/lib/hooks/useTools"
 import { useAgentStore } from "@/lib/store/agentStore"
+import { usePermissions } from "@/lib/hooks/usePermissions"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -257,6 +258,7 @@ export default function EditAgentPage() {
   const agentId = params.id as string
   const queryClient = useQueryClient()
   const { setSelectedAgent } = useAgentStore()
+  const canEdit = usePermissions().hasPermission("agents:edit")
 
   // Fetch agent data
   const { data: agent, isLoading: isLoadingAgent, error: agentError } = useQuery({
@@ -461,6 +463,28 @@ export default function EditAgentPage() {
     return (
       <div className="flex items-center justify-center min-h-[400px]">
         <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+      </div>
+    )
+  }
+
+  if (!canEdit) {
+    return (
+      <div className="space-y-6">
+        <div className="flex items-center gap-4">
+          <Link href="/agents">
+            <Button variant="ghost" size="icon">
+              <ArrowLeft className="h-4 w-4" />
+            </Button>
+          </Link>
+          <h1 className="text-3xl font-bold">Edit Agent</h1>
+        </div>
+        <Card>
+          <CardContent className="pt-6">
+            <p className="text-muted-foreground">
+              You do not have permission to edit agents. Ask an admin for the agent editor role.
+            </p>
+          </CardContent>
+        </Card>
       </div>
     )
   }
