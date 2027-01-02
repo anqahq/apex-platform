@@ -1,11 +1,32 @@
 """Application configuration."""
 
+import ipaddress
+from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from apex.core.features import DEFAULT_FEATURES, parse_features
+
+Network = ipaddress.IPv4Network | ipaddress.IPv6Network
+
+
+@lru_cache(maxsize=8)
+def parse_trusted_proxies(raw: str) -> tuple[Network, ...]:
+    networks: list[Network] = []
+    for part in raw.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        try:
+            networks.append(ipaddress.ip_network(part, strict=False))
+        except ValueError as exc:
+            raise ValueError(
+                f"APEX_TRUSTED_PROXIES entry {part!r} is not an IP address or CIDR network"
+            ) from exc
+    return tuple(networks)
+
 
 class Settings(BaseSettings):
     """Application settings."""
@@ -127,6 +148,12 @@ class Settings(BaseSettings):
 
     # Reverse proxies whose X-Forwarded-For is believed (comma list of IPs/CIDRs). Empty = trust none.
     apex_trusted_proxies: str = ""
+
+    @field_validator("apex_trusted_proxies")
+    @classmethod
+    def _check_trusted_proxies(cls, value: str) -> str:
+        parse_trusted_proxies(value)
+        return value
 
     @property
     def features(self) -> frozenset[str]:

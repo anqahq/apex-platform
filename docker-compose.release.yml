@@ -10,7 +10,7 @@ x-apex-env: &apex-env
   APEX_SHARED_KEY_ENV_VARS: ${APEX_SHARED_KEY_ENV_VARS:-}
   APEX_ALLOW_PRIVATE_MODEL_URLS: ${APEX_ALLOW_PRIVATE_MODEL_URLS:-false}
   APEX_FEATURES: ${APEX_FEATURES-retention}
-  APEX_TRUSTED_PROXIES: ${APEX_TRUSTED_PROXIES:-172.30.99.0/24}
+  APEX_TRUSTED_PROXIES: ${APEX_TRUSTED_PROXIES-}
   APEX_ALLOW_SIGNUP: ${APEX_ALLOW_SIGNUP:-false}
   REDIS_URL: redis://redis:6379/0
   LOG_LEVEL: ${LOG_LEVEL:-INFO}
@@ -154,10 +154,6 @@ services:
 networks:
   apex_network:
     driver: bridge
-    # Pinned so APEX_TRUSTED_PROXIES can name it: the portal proxy is the only way in.
-    ipam:
-      config:
-        - subnet: 172.30.99.0/24
 
 volumes:
   postgres_data:

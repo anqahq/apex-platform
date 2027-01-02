@@ -4,6 +4,7 @@ import {
   BAD_GATEWAY_BODY,
   buildUpstreamUrl,
   forwardHeaders,
+  forwardRequestHeaders,
   resolveApiBase,
   rewriteLocation,
 } from "@/lib/api/proxy"
@@ -25,7 +26,7 @@ async function proxy(request: NextRequest, { params }: { params: Promise<{ path:
   try {
     upstream = await fetch(url, {
       method: request.method,
-      headers: forwardHeaders(request.headers),
+      headers: forwardRequestHeaders(request.headers),
       body: hasBody ? request.body : undefined,
       redirect: "manual",
       cache: "no-store",

@@ -13,6 +13,9 @@ const HOP_BY_HOP = [
   "expect",
 ]
 
+/** Client-chosen address headers: the API must never see them through the portal. */
+const CLIENT_ADDRESS_HEADERS = ["x-forwarded-for", "forwarded", "x-real-ip"]
+
 const API_PREFIX = "/api/v1/"
 
 export const DEFAULT_API_INTERNAL_URL = "http://apex:8000"
@@ -73,3 +76,6 @@ export function rewriteLocation(location: string | null, base: string): string |
   if (location === root) return "/"
   return location.startsWith(`${root}/`) ? location.slice(root.length) : location
 }
+
+export const forwardRequestHeaders = (headers: Headers): Headers =>
+  forwardHeaders(headers, [...HOP_BY_HOP, ...CLIENT_ADDRESS_HEADERS])

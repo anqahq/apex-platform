@@ -4,23 +4,12 @@ from __future__ import annotations
 
 import ipaddress
 from collections.abc import Iterable
-from functools import lru_cache
 
 from fastapi import Request
 
-from apex.core.config import settings
+from apex.core.config import Network, parse_trusted_proxies, settings
 
-Network = ipaddress.IPv4Network | ipaddress.IPv6Network
-
-
-@lru_cache(maxsize=8)
-def parse_trusted_proxies(raw: str) -> tuple[Network, ...]:
-    networks: list[Network] = []
-    for part in raw.split(","):
-        part = part.strip()
-        if part:
-            networks.append(ipaddress.ip_network(part, strict=False))
-    return tuple(networks)
+MAX_HOP_LENGTH = 64
 
 
 def _is_trusted(ip: str, trusted: Iterable[Network]) -> bool:
@@ -31,18 +20,41 @@ def _is_trusted(ip: str, trusted: Iterable[Network]) -> bool:
     return any(addr in net for net in trusted)
 
 
+def _parse_hop(hop: str) -> str | None:
+    """Canonical IP of an X-Forwarded-For hop (`[v6]:port` and `v4:port` accepted), or None."""
+    if len(hop) > MAX_HOP_LENGTH:
+        return None
+    if hop.startswith("["):
+        host, _, _ = hop[1:].partition("]")
+    elif hop.count(":") == 1:
+        host = hop.partition(":")[0]
+    else:
+        host = hop
+    try:
+        return str(ipaddress.ip_address(host))
+    except ValueError:
+        return None
+
+
 def resolve_client_ip(
     peer: str | None, forwarded_for: str | None, trusted: Iterable[Network]
 ) -> str | None:
-    """Direct peer, unless it is a trusted proxy: then the right-most untrusted X-Forwarded-For hop."""
+    """Direct peer, unless it is a trusted proxy: then the right-most untrusted X-Forwarded-For hop.
+
+    A hop that is not an IP address ends the walk and the peer address is used.
+    """
     trusted = tuple(trusted)
     if not peer or not trusted or not _is_trusted(peer, trusted) or not forwarded_for:
         return peer
     hops = [h.strip() for h in forwarded_for.split(",") if h.strip()]
+    parsed: str | None = None
     for hop in reversed(hops):
-        if not _is_trusted(hop, trusted):
-            return hop
-    return hops[0] if hops else peer
+        parsed = _parse_hop(hop)
+        if parsed is None:
+            return peer
+        if not _is_trusted(parsed, trusted):
+            return parsed
+    return parsed or peer
 
 
 def get_client_ip(request: Request) -> str | None:
