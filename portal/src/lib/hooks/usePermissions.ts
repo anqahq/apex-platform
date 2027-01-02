@@ -12,17 +12,10 @@ export function usePermissions() {
    */
   const hasPermission = (permission: string): boolean => {
     if (!user) return false
-    if (user.isSuperAdmin) return true
-    if (user.permissions.includes("*")) return true
-
-    // Check exact match
-    if (user.permissions.includes(permission)) return true
-
-    // Check resource wildcard (e.g., "agents:create" matches "agents:*")
-    const [resource] = permission.split(":", 1)
-    if (user.permissions.includes(`${resource}:*`)) return true
-
-    return false
+    // Mirrors apex core.security.has_permission on the JWT's already-expanded
+    // permissions: literal match or "*". The API expands "x:*" at login, so a
+    // resource wildcard never grants a different action (e.g. org:manage).
+    return user.permissions.includes("*") || user.permissions.includes(permission)
   }
 
   /**

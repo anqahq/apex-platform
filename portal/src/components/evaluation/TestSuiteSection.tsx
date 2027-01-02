@@ -3,6 +3,7 @@
 import * as React from "react"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { Plus, Play, GitCompare, Trash2, Loader2, ChevronDown, ChevronRight } from "lucide-react"
+import { PermissionGate } from "@/components/auth/PermissionGate"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import {
@@ -254,6 +255,7 @@ function SuiteCard({ suite, onDelete }: SuiteCardProps) {
               {suite.saved_conversation_ids.length} conversation{suite.saved_conversation_ids.length !== 1 ? "s" : ""}
             </CardDescription>
           </div>
+          <PermissionGate permission="agents:edit">
           <div className="flex gap-1 shrink-0">
             <Button size="sm" variant="outline" onClick={() => setRunDialogOpen(true)}>
               <Play className="h-3.5 w-3.5 mr-1" />
@@ -268,6 +270,7 @@ function SuiteCard({ suite, onDelete }: SuiteCardProps) {
               <Trash2 className="h-3.5 w-3.5" />
             </Button>
           </div>
+          </PermissionGate>
         </div>
       </CardHeader>
 
@@ -406,10 +409,12 @@ export function TestSuiteSection() {
         <p className="text-sm text-muted-foreground">
           Group saved conversations into suites and run them together to catch regressions.
         </p>
-        <Button size="sm" onClick={() => setCreateOpen(true)}>
-          <Plus className="h-4 w-4 mr-1" />
-          New suite
-        </Button>
+        <PermissionGate permission="agents:edit">
+          <Button size="sm" onClick={() => setCreateOpen(true)}>
+            <Plus className="h-4 w-4 mr-1" />
+            New suite
+          </Button>
+        </PermissionGate>
       </div>
 
       {isLoading && (
@@ -423,10 +428,12 @@ export function TestSuiteSection() {
           <CardContent className="pt-6">
             <div className="flex flex-col items-center justify-center py-8 text-center">
               <p className="text-muted-foreground mb-4">No test suites yet.</p>
-              <Button size="sm" onClick={() => setCreateOpen(true)}>
-                <Plus className="h-4 w-4 mr-1" />
-                Create your first suite
-              </Button>
+              <PermissionGate permission="agents:edit">
+                <Button size="sm" onClick={() => setCreateOpen(true)}>
+                  <Plus className="h-4 w-4 mr-1" />
+                  Create your first suite
+                </Button>
+              </PermissionGate>
             </div>
           </CardContent>
         </Card>

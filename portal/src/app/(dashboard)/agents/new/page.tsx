@@ -18,6 +18,8 @@ import { Textarea } from "@/components/ui/textarea"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { ArrowLeft, Loader2 } from "lucide-react"
 import Link from "next/link"
+import { PermissionGate } from "@/components/auth/PermissionGate"
+import { NeedsPermission } from "@/components/auth/NeedsPermission"
 import { StartFromPack } from "@/components/packs/StartFromPack"
 import { Combobox } from "@/components/ui/combobox"
 import type { AgentCreate } from "@/lib/types/agent"
@@ -74,6 +76,17 @@ function transformFormDataToApi(data: AgentFormData): AgentCreate {
 }
 
 export default function CreateAgentPage() {
+  return (
+    <PermissionGate
+      permission="agents:edit"
+      fallback={<NeedsPermission permission="agents:edit" what="create agents" />}
+    >
+      <CreateAgentForm />
+    </PermissionGate>
+  )
+}
+
+function CreateAgentForm() {
   const router = useRouter()
   const queryClient = useQueryClient()
   const { setSelectedAgent } = useAgentStore()

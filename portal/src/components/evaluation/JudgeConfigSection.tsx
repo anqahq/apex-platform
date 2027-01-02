@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { Gavel, Loader2, Pencil, Plus, Trash2 } from "lucide-react"
+import { PermissionGate } from "@/components/auth/PermissionGate"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import {
@@ -299,10 +300,12 @@ export function JudgeConfigSection() {
               Reusable judge definitions (prompt, rubric, model) for evaluation runs
             </CardDescription>
           </div>
-          <Button size="sm" onClick={handleAdd}>
-            <Plus className="h-4 w-4 mr-1.5" />
-            Add judge
-          </Button>
+          <PermissionGate permission="agents:edit">
+            <Button size="sm" onClick={handleAdd}>
+              <Plus className="h-4 w-4 mr-1.5" />
+              Add judge
+            </Button>
+          </PermissionGate>
         </CardHeader>
         <CardContent>
           {isLoading && (
@@ -331,6 +334,7 @@ export function JudgeConfigSection() {
                       {formatDate(config.created_at)}
                     </span>
                   </div>
+                  <PermissionGate permission="agents:edit">
                   <div className="flex gap-1">
                     <Button
                       variant="ghost"
@@ -352,6 +356,7 @@ export function JudgeConfigSection() {
                       <Trash2 className="h-3.5 w-3.5" />
                     </Button>
                   </div>
+                  </PermissionGate>
                 </li>
               ))}
             </ul>

@@ -16,6 +16,8 @@ import {
 import { webhooksApi } from "@/lib/api/webhooks"
 import type { Webhook, WebhookCreateResponse, WebhookDelivery, WebhookTestResult } from "@/lib/types/webhook"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { NeedsPermission } from "@/components/auth/NeedsPermission"
+import { usePermissions } from "@/lib/hooks/usePermissions"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -107,6 +109,7 @@ interface AddFormState {
 const EMPTY_FORM: AddFormState = { name: "", url: "", events: [] }
 
 export function WebhooksCard() {
+  const canManage = usePermissions().hasPermission("org:manage")
   const queryClient = useQueryClient()
   const [showForm, setShowForm] = useState(false)
   const [form, setForm] = useState<AddFormState>(EMPTY_FORM)
@@ -272,6 +275,8 @@ export function WebhooksCard() {
                   </div>
 
                   <div className="flex items-center gap-1 shrink-0">
+                    {canManage && (
+                    <>
                     <Button
                       type="button"
                       variant="ghost"
@@ -333,6 +338,8 @@ export function WebhooksCard() {
                       >
                         <Trash2 className="h-4 w-4" />
                       </Button>
+                    )}
+                    </>
                     )}
                     <Button
                       type="button"
@@ -444,7 +451,7 @@ export function WebhooksCard() {
               </Button>
             </div>
           </form>
-        ) : (
+        ) : canManage ? (
           <Button
             type="button"
             variant="outline"
@@ -454,6 +461,8 @@ export function WebhooksCard() {
             <Plus className="mr-2 h-4 w-4" />
             Add webhook
           </Button>
+        ) : (
+          <NeedsPermission permission="org:manage" what="add, test, enable or delete webhooks (read-only list)" />
         )}
       </CardContent>
     </Card>

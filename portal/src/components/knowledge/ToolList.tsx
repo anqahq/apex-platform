@@ -1,10 +1,12 @@
 "use client"
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { PermissionGate } from "@/components/auth/PermissionGate"
 import { Button } from "@/components/ui/button"
 import { Wrench, Trash2, Edit, Loader2, Sparkles } from "lucide-react"
 import { useTools, useDeleteTool } from "@/lib/hooks/useKnowledge"
 import type { Tool } from "@/lib/types/knowledge"
+import { usePermissions } from "@/lib/hooks/usePermissions"
 import { useState } from "react"
 
 interface ToolListProps {
@@ -13,6 +15,7 @@ interface ToolListProps {
 }
 
 export function ToolList({ kbId, onEdit }: ToolListProps) {
+  const canEdit = usePermissions().hasPermission("knowledge:edit")
   const { data: tools, isLoading, error } = useTools(kbId)
   const deleteMutation = useDeleteTool()
   const [deletingIds, setDeletingIds] = useState<Set<string>>(new Set())
@@ -114,7 +117,7 @@ export function ToolList({ kbId, onEdit }: ToolListProps) {
                   </div>
                 </div>
                 <div className="flex gap-1 ml-4">
-                  {onEdit && (
+                  {onEdit && canEdit && (
                     <Button
                       variant="ghost"
                       size="sm"
@@ -124,19 +127,21 @@ export function ToolList({ kbId, onEdit }: ToolListProps) {
                       <Edit className="h-4 w-4" />
                     </Button>
                   )}
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => handleDelete(tool)}
-                    disabled={isDeleting}
-                    className="h-8 w-8 p-0 text-destructive hover:text-destructive"
-                  >
-                    {isDeleting ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <Trash2 className="h-4 w-4" />
-                    )}
-                  </Button>
+                  <PermissionGate permission="knowledge:delete">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => handleDelete(tool)}
+                      disabled={isDeleting}
+                      className="h-8 w-8 p-0 text-destructive hover:text-destructive"
+                    >
+                      {isDeleting ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Trash2 className="h-4 w-4" />
+                      )}
+                    </Button>
+                  </PermissionGate>
                 </div>
               </div>
             )
