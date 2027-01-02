@@ -36,7 +36,7 @@ async def _kb_and_knowledge_editor(client: AsyncClient):
     kb = await client.post(f"{API}/knowledge/knowledge-bases", headers=org.headers, json={"name": "kb-h8"})
     assert kb.status_code == 201, kb.text
     token = create_access_token(
-        user_id=uuid.uuid4(), email="kb-editor@test.example", name=None, is_super_admin=False,
+        user_id=uuid.UUID(me["id"]), email=me["email"], name=None, is_super_admin=False,
         org_id=org_id, org_role="agent_builder",
         permissions=["knowledge:view", "knowledge:edit", "knowledge:delete"], orgs=[],
     )
