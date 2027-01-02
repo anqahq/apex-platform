@@ -95,6 +95,16 @@ class ToolRepository(BaseRepository[Tool]):
         )
         return list(result.scalars().all())
 
+    async def agent_ids_using_knowledge_base(self, knowledge_base_id: UUID) -> list[UUID]:
+        """Agents that have a tool over this knowledge base."""
+        result = await self.session.execute(
+            select(AgentTool.agent_id)
+            .join(Tool, Tool.id == AgentTool.tool_id)
+            .where(Tool.knowledge_base_id == knowledge_base_id)
+            .distinct()
+        )
+        return list(result.scalars().all())
+
     async def get_by_organization(
         self, organization_id: UUID, skip: int = 0, limit: int = 100
     ) -> list[Tool]:

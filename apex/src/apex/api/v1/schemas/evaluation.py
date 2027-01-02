@@ -275,12 +275,16 @@ class TestSuiteCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=255)
     agent_id: Optional[UUID] = None
     saved_conversation_ids: list[UUID] = Field(default_factory=list)
+    run_on_change: bool = Field(
+        False, description="Queue a run when the agent's draft or knowledge changes"
+    )
 
 
 class TestSuiteUpdate(BaseModel):
     name: Optional[str] = Field(None, min_length=1, max_length=255)
     agent_id: Optional[UUID] = None
     saved_conversation_ids: Optional[list[UUID]] = None
+    run_on_change: Optional[bool] = None
 
 
 class TestSuiteResponse(BaseModel):
@@ -289,6 +293,7 @@ class TestSuiteResponse(BaseModel):
     organization_id: UUID
     agent_id: Optional[UUID] = None
     saved_conversation_ids: list[UUID]
+    run_on_change: bool = False
     created_at: str
     updated_at: str
 
@@ -373,3 +378,66 @@ class WeakSpotResponse(BaseModel):
     total_weak_scores: int
     threshold: float
     note: Optional[str] = None
+
+
+# --- Checks (pass/fail gate) ---
+
+
+class CheckRequest(BaseModel):
+    """Body of POST /evaluation/test-suites/{id}/check."""
+
+    target: str = Field(..., description="draft | version:N | live; the config under test")
+    baseline_run_id: Optional[UUID] = Field(
+        None, description="Compare with this run of the suite; default is a fresh live run"
+    )
+    max_drop: float = Field(0.3, ge=0.0, description="Largest allowed fall of the overall score")
+    min_score: Optional[float] = Field(None, ge=0.0, description="Lowest allowed overall score")
+    max_regressed_items: Optional[int] = Field(
+        None, ge=0, description="Most items allowed to fall by more than max_drop"
+    )
+    judge_config_id: Optional[UUID] = Field(
+        None, description="Default: the judge of the baseline or latest run of the suite"
+    )
+    inline_judge_config: Optional[InlineJudgeConfig] = None
+
+    @field_validator("target")
+    @classmethod
+    def _replay_target(cls, v: str) -> str:
+        if v == TARGET_SAVED:
+            raise ValueError("a check replays the agent; target cannot be 'saved'")
+        parse_target(v)
+        return v
+
+
+class CheckCreated(BaseModel):
+    check_id: UUID
+    target_run_id: UUID
+    baseline_run_id: UUID
+
+
+class CheckItem(BaseModel):
+    saved_conversation_id: UUID
+    label: str
+    baseline_avg_score: Optional[float] = None
+    new_avg_score: Optional[float] = None
+    delta: Optional[float] = None
+    baseline_answer: Optional[str] = None
+    new_answer: Optional[str] = None
+    regressed: bool
+
+
+class CheckResponse(BaseModel):
+    id: UUID
+    suite_id: UUID
+    target: str
+    target_run_id: UUID
+    baseline_run_id: UUID
+    status: str = Field(description="running | completed | failed")
+    passed: Optional[bool] = Field(None, description="null while running")
+    baseline_overall: Optional[float] = None
+    new_overall: Optional[float] = None
+    delta: Optional[float] = None
+    reasons: list[str] = Field(default_factory=list)
+    error: Optional[str] = None
+    items: list[CheckItem] = Field(default_factory=list)
+    regressed_items: list[CheckItem] = Field(default_factory=list)

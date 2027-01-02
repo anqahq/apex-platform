@@ -141,28 +141,15 @@ async def lifespan(app: FastAPI):
     )
     print(f"✓ Conversation state backend: {settings.conversation_state_backend}", flush=True)
 
-    # Guardrail provider registry
-    from apex.guardrails.registry import ProviderRegistry
-    from apex.guardrails.providers.noop import NoopProvider
-    from apex.guardrails.providers.pattern import PatternProvider
+    # Guardrail provider registry (same registration as the job worker)
+    from apex.guardrails.bootstrap import build_guardrail_registry
 
-    guardrail_registry = ProviderRegistry()
-    guardrail_registry.register(PatternProvider())
-    guardrail_registry.register(NoopProvider())
-
-    # Optional enterprise providers — registered only when env vars are configured
-    if os.getenv("LAKERA_ENABLED", "").lower() in ("1", "true", "yes"):
-        from apex.guardrails.providers.lakera import LakeraProvider
-        guardrail_registry.register(LakeraProvider())
-        print("✓ LakeraProvider registered", flush=True)
-
-    if os.getenv("PERSPECTIVE_ENABLED", "").lower() in ("1", "true", "yes"):
-        from apex.guardrails.providers.perspective import PerspectiveProvider
-        guardrail_registry.register(PerspectiveProvider())
-        print("✓ PerspectiveProvider registered", flush=True)
-
+    guardrail_registry = build_guardrail_registry()
     app.state.guardrail_registry = guardrail_registry
-    print("✓ Guardrail registry initialised (pattern + noop)", flush=True)
+    print(
+        f"✓ Guardrail registry initialised ({', '.join(p['name'] for p in guardrail_registry.list_all())})",
+        flush=True,
+    )
     logger.info("Guardrail registry initialised")
 
     try:

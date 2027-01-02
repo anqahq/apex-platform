@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field, HttpUrl, field_validator
 VALID_EVENTS = {
     "conversation.ended",
     "evaluation.run.completed",
+    "check.completed",
     "evaluation.score.below_threshold",
     "monitoring.error_rate.spike",
     "agent.updated",

@@ -202,6 +202,7 @@ def suite_to_response(suite: TestSuite) -> TestSuiteResponse:
         saved_conversation_ids=[
             UUID(s) if isinstance(s, str) else s for s in (suite.saved_conversation_ids or [])
         ],
+        run_on_change=suite.run_on_change,
         created_at=_iso(suite.created_at),
         updated_at=_iso(suite.updated_at),
     )

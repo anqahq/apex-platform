@@ -21,6 +21,7 @@ from apex.jobs.enqueue import (
     JOBS_PURGE,
     RETENTION_PURGE,
     SCHEDULE_TICK,
+    SUITE_RUN,
     WEBHOOK_RETRY_SWEEP,
 )
 from apex import retention_worker
@@ -34,11 +35,11 @@ from apex.repositories.agent_repository import AgentRepository
 from apex.repositories.agent_version_repository import AgentVersionRepository
 from apex.repositories.model_ref_repository import ModelRefRepository
 from apex.repositories.tool_repository import ToolRepository
-from apex.guardrails.providers.noop import NoopProvider
-from apex.guardrails.providers.pattern import PatternProvider
-from apex.guardrails.registry import ProviderRegistry
+from apex.guardrails.bootstrap import build_guardrail_registry
 from apex.repositories.connection_repository import ConnectionRepository
+from apex.core.exceptions import NotFoundError, ValidationError
 from apex.services.agent_overlay import AgentConfigResolver
+from apex.services.check_wiring import build_check_service
 from apex.services.guardrail_service import GuardrailService
 from apex.services.replay_service import ReplayService
 from apex.storage.conversation_state_store import ConversationStateStore
@@ -60,12 +61,10 @@ WEBHOOK_SWEEP_BATCH = 50
 
 
 def _replay_guardrails(session: AsyncSession) -> GuardrailService:
-    """Pattern and no-op providers, so replay applies an agent's guardrails like the API does.
-    The optional third-party providers (env-enabled in the API process) are not registered here."""
-    registry = ProviderRegistry()
-    registry.register(PatternProvider())
-    registry.register(NoopProvider())
-    return GuardrailService(registry=registry, connection_repo=ConnectionRepository(session))
+    """The same providers as live chat (``build_guardrail_registry``), so replays compare like with like."""
+    return GuardrailService(
+        registry=build_guardrail_registry(), connection_repo=ConnectionRepository(session)
+    )
 
 
 def make_evaluation_handler(build_chat: ChatServiceBuilder | None = None) -> Handler:
@@ -87,12 +86,48 @@ def make_evaluation_handler(build_chat: ChatServiceBuilder | None = None) -> Han
                 ),
             )
 
+        run_id = UUID(payload["run_id"])
         await process_evaluation_job(
-            UUID(payload["run_id"]),
+            run_id,
             ctx.session_factory,
             runtime_factory=ctx.runtime_factory,
             replay_builder=replay_builder if build_chat else None,
         )
+        await _finalize_checks(run_id, ctx)
+
+    return handle
+
+
+async def _finalize_checks(run_id: UUID, ctx: JobContext) -> None:
+    """Complete and announce the checks this run was the last open run of; never fails the job."""
+    async with ctx.session_factory() as session:
+        try:
+            await build_check_service(session, ctx.runtime_factory()).finalize_for_run(run_id)
+            await session.commit()
+        except Exception:
+            await session.rollback()
+            logger.exception("Could not finalize checks of run %s", run_id)
+
+
+def make_suite_run_handler() -> Handler:
+    """``suite_run`` handler: the run-on-change job starts a check or a plain run of a suite."""
+
+    async def handle(payload: dict, ctx: JobContext) -> None:
+        async with ctx.session_factory() as session:
+            try:
+                await build_check_service(session, ctx.runtime_factory()).run_on_change(
+                    UUID(payload["suite_id"]),
+                    UUID(payload["organization_id"]),
+                    payload["target"],
+                    bool(payload["check"]),
+                )
+                await session.commit()
+            except (NotFoundError, ValidationError) as exc:
+                await session.rollback()
+                logger.info("Skipped run on change for suite %s: %s", payload["suite_id"], exc)
+            except Exception:
+                await session.rollback()
+                raise
 
     return handle
 
@@ -338,5 +373,6 @@ def build_default_handlers(redis: Redis, tracer: Tracer | None = None) -> dict[s
             RETENTION_PURGE: make_retention_handler(),
             CONVERSATION_STATE_CLEANUP: conversation_state_cleanup_handler,
             JOBS_PURGE: make_jobs_purge_handler(),
+            SUITE_RUN: make_suite_run_handler(),
         },
     )

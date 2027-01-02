@@ -21,6 +21,22 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
+## 2027-01-02 — Checks and run on change (B3)
+
+**What:** `evaluation_checks` (target run, baseline run, thresholds, `passed`/`completed_at`), pure `evaluate_gate(rows, thresholds)`, `POST /evaluation/test-suites/{id}/check`, `GET /evaluation/checks/{id}`. The verdict is computed on read from the two runs; it is only stamped (`claim_completion`, an atomic UPDATE) when the evaluation job ends the second run, so `check.completed` fires once. Saving a draft queues a `suite_run` job (check) per `run_on_change` suite, a knowledge-base upload/delete queues one (plain `live` run) per such suite of the agents using the KB. The job is deduped per suite+target and delayed 5 minutes (`RUN_ON_CHANGE_DEBOUNCE`), so it is a trailing debounce: it tests the draft as it is then. `run_on_change` is now settable on suites (create/patch/response).
+
+**Why:** a gate must compare before/after replayed now, not against a stale run; a stored verdict would go stale if thresholds or runs change and needs a second write path, while the stamp is only the once-only latch for the webhook. A job-queue dedupe key only collapses *active* jobs, so the delay is what makes "one per suite per window" true.
+
+**Alternatives rejected:** a fixed 10-minute bucket in the dedupe key (the first save would test a draft that is already outdated, later saves would be ignored); storing the gate result (stale, duplicate truth); per-request judge for run-on-change (a change has no user to pick one, so the judge of the suite's latest run is reused and a never-run suite is skipped).
+
+## 2027-01-02 — Replay worker registers the same guardrail providers as the API (B3)
+
+**What:** `guardrails/bootstrap.build_guardrail_registry(env)` registers pattern, no-op and, by `LAKERA_ENABLED` / `PERSPECTIVE_ENABLED`, Lakera and Perspective. The API lifespan and the worker's replay guardrails both call it.
+
+**Why:** a replay must behave like live chat, or a check compares two different guardrail behaviours.
+
+**Alternatives rejected:** copying the env checks into the worker (drifts); a registry on worker start (the replay builds its service per job, the registry is cheap and stateless).
+
 ## 2026-12-26 — Request body size limit, poetry lock fix, Postgres conversation-state tests
 
 **What:** (1) `apex/api/body_limit.py`: pure ASGI middleware, outermost, answering 413 `{detail, request_id}` when `Content-Length` exceeds the limit (app never called) or when streamed bytes (chunked / no Content-Length) pass it. Limit: `MAX_UPLOAD_SIZE_MB` + 64 KiB multipart overhead for `.../documents/upload-files`; `MAX_REQUEST_BODY_MB` (new, default 2) elsewhere. nginx example in docs/deployment.md gets `client_max_body_size`. (2) Dropped `source = "pypi"` from the darwin torch line (no such source declared; PyPI is the default), `poetry lock` changed only the content-hash. (3) Integration tests for `PostgresConversationStateStore` built explicitly (update/TTL reset, restart survival, principal/org isolation, cleanup job), independent of `CONVERSATION_STATE_BACKEND`.

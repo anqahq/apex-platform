@@ -15,6 +15,7 @@ from apex.api.v1.agent_providers import (
     UserId,
     WebhookServiceDep,
 )
+from apex.api.v1.evaluation_providers import RunOnChangeDep
 from apex.api.v1.mappers import (
     agent_response,
     agent_version_response,
@@ -361,6 +362,7 @@ async def put_agent_draft(
     user_data: Principal,
     agent_service: AgentServiceDep,
     audit: Audit,
+    run_on_change: RunOnChangeDep,
 ):
     try:
         draft = await agent_service.put_draft(
@@ -378,6 +380,7 @@ async def put_agent_draft(
         principal=user_data,
         request=request,
     )
+    await run_on_change.draft_saved(agent_id, org_id)
     return draft
 
 

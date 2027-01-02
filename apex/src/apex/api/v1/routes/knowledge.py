@@ -13,6 +13,7 @@ from fastapi import (
 )
 
 from apex.api.dependencies import get_current_principal, require_permission
+from apex.api.v1.evaluation_providers import RunOnChangeDep
 from apex.api.providers import KnowledgeServiceDep, OwnedKnowledgeBase
 from apex.api.rate_limit import org_rate_limit
 from apex.api.v1.mappers import document_row_to_response, kb_to_response, tool_to_response
@@ -35,6 +36,7 @@ from apex.jobs.enqueue import enqueue_embed_documents
 from apex.models.knowledge import KnowledgeBase
 from apex.services.audit_logger import AuditLogger, get_audit_logger
 from apex.services.knowledge_service import KnowledgeService
+from apex.services.run_on_change import RunOnChange
 from apex.services.uploads import extract_documents
 
 router = APIRouter(prefix="/knowledge", tags=["knowledge"])
@@ -83,6 +85,7 @@ async def _ingest(
     audit: AuditLogger,
     user_data: dict,
     request: Request,
+    run_on_change: RunOnChange,
 ) -> DocumentUploadResponse:
     """Shared tail of both upload endpoints: ingest, audit, build the response."""
     created = await knowledge_service.ingest_documents(
@@ -105,6 +108,7 @@ async def _ingest(
         principal=user_data,
         request=request,
     )
+    await run_on_change.knowledge_changed(kb.id, kb.organization_id)
     return DocumentUploadResponse(
         documents=[document_row_to_response(d) for d in created],
         message=message.format(count=len(created)),
@@ -207,6 +211,7 @@ async def delete_document(
     doc_id: UUID,
     request: Request,
     knowledge_service: KnowledgeServiceDep,
+    run_on_change: RunOnChangeDep,
     user_data: dict = Depends(get_current_principal),
     audit: AuditLogger = Depends(get_audit_logger),
 ):
@@ -220,6 +225,7 @@ async def delete_document(
         principal=user_data,
         request=request,
     )
+    await run_on_change.knowledge_changed(kb.id, kb.organization_id)
 
 
 @router.post(
@@ -232,6 +238,7 @@ async def bulk_delete_documents(
     delete_request: BulkDeleteRequest,
     request: Request,
     knowledge_service: KnowledgeServiceDep,
+    run_on_change: RunOnChangeDep,
     user_data: dict = Depends(get_current_principal),
     audit: AuditLogger = Depends(get_audit_logger),
 ):
@@ -248,6 +255,7 @@ async def bulk_delete_documents(
         principal=user_data,
         request=request,
     )
+    await run_on_change.knowledge_changed(kb.id, kb.organization_id)
 
 
 @router.post(
@@ -261,6 +269,7 @@ async def upload_documents(
     request: Request,
     upload_request: DocumentUploadRequest,
     knowledge_service: KnowledgeServiceDep,
+    run_on_change: RunOnChangeDep,
     user_data: dict = Depends(get_current_principal),
     audit: AuditLogger = Depends(get_audit_logger),
 ):
@@ -280,6 +289,7 @@ async def upload_documents(
         audit,
         user_data,
         request,
+        run_on_change,
     )
 
 
@@ -296,6 +306,7 @@ async def upload_files(
     kb: OwnedKnowledgeBase,
     request: Request,
     knowledge_service: KnowledgeServiceDep,
+    run_on_change: RunOnChangeDep,
     files: list[UploadFile] = File(...),
     chunk_size: int = Form(1000),
     chunk_overlap: int = Form(200),
@@ -317,6 +328,7 @@ async def upload_files(
         audit,
         user_data,
         request,
+        run_on_change,
     )
 
 
