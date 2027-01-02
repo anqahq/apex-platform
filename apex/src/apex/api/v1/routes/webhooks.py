@@ -10,7 +10,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from apex.api.dependencies import get_current_principal, require_permission
+from apex.api.dependencies import require_permission
 from apex.api.middleware import get_request_id
 from apex.core.audit_actions import Action
 from apex.core.error_safety import redact_secrets
