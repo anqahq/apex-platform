@@ -26,6 +26,9 @@ from apex.repositories.tool_repository import ToolRepository
 from apex.runtime import AgentRuntime
 from apex.runtime.factory import get_agent_runtime
 from apex.services.agent_overlay import AgentConfigResolver
+from apex.services.check_service import CheckService
+from apex.services.check_wiring import build_check_service, build_run_on_change
+from apex.services.run_on_change import RunOnChange
 from apex.services.evaluation_catalog_service import EvaluationCatalogService
 from apex.services.evaluation_service import EvaluationService
 from apex.services.weak_spot_service import WeakSpotService
@@ -88,6 +91,17 @@ def get_agent_config_resolver(db: AsyncSession = Depends(get_db)) -> AgentConfig
     )
 
 
+def get_check_service(
+    db: AsyncSession = Depends(get_db),
+    runtime: AgentRuntime = Depends(get_agent_runtime),
+) -> CheckService:
+    return build_check_service(db, runtime)
+
+
+def get_run_on_change(db: AsyncSession = Depends(get_db)) -> RunOnChange:
+    return build_run_on_change(db)
+
+
 def get_weak_spot_service(
     request: Request,
     db: AsyncSession = Depends(get_db),
@@ -111,6 +125,8 @@ OrgId = Annotated[UUID, Depends(get_org_id)]
 CatalogDep = Annotated[EvaluationCatalogService, Depends(get_evaluation_catalog_service)]
 EvaluationServiceDep = Annotated[EvaluationService, Depends(get_evaluation_service)]
 ResolverDep = Annotated[AgentConfigResolver, Depends(get_agent_config_resolver)]
+CheckServiceDep = Annotated[CheckService, Depends(get_check_service)]
+RunOnChangeDep = Annotated[RunOnChange, Depends(get_run_on_change)]
 WeakSpotServiceDep = Annotated[WeakSpotService, Depends(get_weak_spot_service)]
 OwnedRun = Annotated[EvaluationRun, Depends(get_owned_run)]
 RequiredStore = Annotated[ConversationStateStore, Depends(get_required_conversation_state_store)]

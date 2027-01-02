@@ -369,13 +369,19 @@ class EvaluationCatalogService:
         return suite
 
     async def create_suite(
-        self, org_id: UUID, name: str, agent_id: UUID | None, saved_ids: list[UUID]
+        self,
+        org_id: UUID,
+        name: str,
+        agent_id: UUID | None,
+        saved_ids: list[UUID],
+        run_on_change: bool = False,
     ) -> TestSuite:
         suite = await self.suite_repo.create(
             name=name,
             organization_id=org_id,
             agent_id=agent_id,
             saved_conversation_ids=[str(s) for s in saved_ids],
+            run_on_change=run_on_change,
         )
         await self.commit()
         return suite

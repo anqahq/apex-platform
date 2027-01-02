@@ -23,6 +23,7 @@ import { Label } from "@/components/ui/label"
 const VALID_EVENTS = [
   "conversation.ended",
   "evaluation.run.completed",
+  "check.completed",
   "evaluation.score.below_threshold",
   "monitoring.error_rate.spike",
   "agent.updated",

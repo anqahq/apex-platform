@@ -42,6 +42,14 @@ def user_turns(messages: list[dict[str, Any]]) -> list[str]:
     return [t for t in turns if t.strip()]
 
 
+def last_assistant_text(messages: list[dict[str, Any]] | None) -> str | None:
+    """The final assistant message of a stored conversation, if it has text."""
+    for m in reversed(messages or []):
+        if (m.get("role") or "").lower() == "assistant" and (text := _text(m.get("content"))).strip():
+            return text
+    return None
+
+
 def replay_principal(run_id: UUID, item: str) -> str:
     return f"replay:{run_id}:{item}"
 

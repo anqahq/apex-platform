@@ -193,3 +193,45 @@ class EvaluationScore(BaseModel):
     __table_args__ = (
         Index("ix_evaluation_scores_run_conversation", "run_id", "conversation_id", "turn_index"),
     )
+
+
+class EvaluationCheck(BaseModel):
+    """A pass/fail gate: a target run compared with a baseline run of the same suite."""
+
+    __tablename__ = "evaluation_checks"
+
+    organization_id: Mapped[UUID] = mapped_column(
+        PostgresUUID(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    test_suite_id: Mapped[UUID] = mapped_column(
+        PostgresUUID(as_uuid=True),
+        ForeignKey("test_suites.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    agent_id: Mapped[Optional[UUID]] = mapped_column(
+        PostgresUUID(as_uuid=True),
+        ForeignKey("agents.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    target: Mapped[str] = mapped_column(String(32), nullable=False)
+    target_run_id: Mapped[UUID] = mapped_column(
+        PostgresUUID(as_uuid=True),
+        ForeignKey("evaluation_runs.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    baseline_run_id: Mapped[UUID] = mapped_column(
+        PostgresUUID(as_uuid=True),
+        ForeignKey("evaluation_runs.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    thresholds: Mapped[dict] = mapped_column(JSON, nullable=False)
+    passed: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
+    completed_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
