@@ -15,6 +15,8 @@ from uuid import UUID
 
 from fastapi import Depends, HTTPException, Request, status
 
+from apex.core.client_ip import get_client_ip
+
 
 def _get_redis(request: Request):
     return getattr(request.app.state, "redis", None)

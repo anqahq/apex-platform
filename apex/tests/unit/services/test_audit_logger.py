@@ -98,7 +98,7 @@ async def test_log_api_key_principal():
 
 def test_client_ip_ignores_forwarded_for_from_untrusted_peer():
     req = _make_request(forwarded_for="10.0.0.1, 172.16.0.1", client_host="9.8.7.6")
-    assert getget_client_ip(req) == "9.8.7.6"
+    assert get_client_ip(req) == "9.8.7.6"
 
 
 def test_client_ip_falls_back_to_client_host():
