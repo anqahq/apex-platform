@@ -3,7 +3,7 @@
 from typing import List, Optional
 from uuid import UUID
 
-from sqlalchemy import Boolean, ForeignKey, JSON, String, Text
+from sqlalchemy import Boolean, false as sa_false, ForeignKey, JSON, String, Text
 from sqlalchemy.dialects.postgresql import UUID as PostgresUUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -20,7 +20,6 @@ class User(BaseModel):
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     is_super_admin: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-    invite_token: Mapped[Optional[str]] = mapped_column(String(255), nullable=True, unique=True, index=True)
 
     # Relationships
     organization_memberships: Mapped[List["OrganizationMember"]] = relationship(
@@ -80,6 +79,14 @@ class OrganizationMember(BaseModel):
         JSON, nullable=True
     )  # Custom permission overrides
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    # Invited, not yet accepted by the user: never a membership (is_active stays False until accepted).
+    pending: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=sa_false(), nullable=False
+    )
+    # Link secret of ONE invitation to a not-yet-activated account; activates only this membership.
+    invite_token: Mapped[Optional[str]] = mapped_column(
+        String(255), nullable=True, unique=True, index=True
+    )
 
     # Relationships
     user: Mapped["User"] = relationship("User", back_populates="organization_memberships")

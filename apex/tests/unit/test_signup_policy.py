@@ -43,26 +43,29 @@ def test_settings_read_apex_allow_signup(monkeypatch):
 
 def _service(*, allow_signup: bool, users_exist: bool, invited=None) -> AuthService:
     org = SimpleNamespace(id=uuid4(), name="Acme", slug="acme")
-    member = SimpleNamespace(role="end_user", organization_id=org.id)
+    member = SimpleNamespace(
+        role="end_user", organization_id=org.id, user_id=uuid4(), is_active=False, pending=True, invite_token="t"
+    )
     users = MagicMock()
     users.any_exists = AsyncMock(return_value=users_exist)
     users.lock_signup = AsyncMock()
     users.get_by_email = AsyncMock(return_value=None)
     users.find_by_email_ci = AsyncMock(return_value=[])
     users.add = AsyncMock(side_effect=lambda u: setattr(u, "id", uuid4()) or u)
-    users.get_by_invite_token = AsyncMock(return_value=invited)
+    users.get = AsyncMock(return_value=invited)
     memberships = MagicMock()
     memberships.add_organization = AsyncMock(return_value=org)
     memberships.add = AsyncMock(return_value=member)
     memberships.first_active = AsyncMock(return_value=(member, org))
     memberships.get_active = AsyncMock(return_value=(member, org))
+    memberships.get_by_invite_token = AsyncMock(return_value=(member, org) if invited else None)
     role_repo = MagicMock(seed_builtins=AsyncMock(), get_by_name=AsyncMock(return_value=None))
     role_service = MagicMock(resolve_permissions=AsyncMock(return_value=[]))
     return AuthService(
         session=MagicMock(commit=AsyncMock()),
         users=users,
         memberships=memberships,
-        sso_configs=MagicMock(),
+        sso_configs=MagicMock(forced_org_ids=AsyncMock(return_value=set())),
         role_repo=role_repo,
         role_service=role_service,
         refresh_tokens=MagicMock(issue=AsyncMock(return_value="r")),
@@ -106,7 +109,7 @@ def test_register_allowed_when_open():
 @pytest.mark.asyncio
 async def test_accept_invite_works_when_closed():
     invited = SimpleNamespace(id=uuid4(), email="i@example.com", name="I", is_super_admin=False,
-                              is_active=False, invite_token="t", password_hash="x")
+                              is_active=False, password_hash="x")
     service = _service(allow_signup=False, users_exist=True, invited=invited)
     session = await service.accept_invite("t", secrets.token_urlsafe(12))
     assert invited.is_active and session.access_token

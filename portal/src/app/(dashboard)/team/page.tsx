@@ -92,8 +92,8 @@ export default function TeamPage() {
               Invite by email
             </CardTitle>
             <CardDescription>
-              New users get an invite link. Existing accounts are added to this organization as team members
-              with chat access.
+              New addresses get an invite link to hand over. Existing accounts get an invitation they must
+              accept before they join this organization as team members with chat access.
             </CardDescription>
           </CardHeader>
           <CardContent>

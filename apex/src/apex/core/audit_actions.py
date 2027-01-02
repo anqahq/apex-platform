@@ -34,6 +34,8 @@ class Action(StrEnum):
 
     # User / Member
     MEMBER_INVITED = "member.invited"
+    MEMBER_INVITE_ACCEPTED = "member.invite_accepted"
+    MEMBER_INVITE_DECLINED = "member.invite_declined"
     MEMBER_ROLE_CHANGED = "member.role_changed"
     MEMBER_REMOVED = "member.removed"
 

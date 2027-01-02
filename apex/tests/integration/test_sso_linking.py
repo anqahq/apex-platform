@@ -95,19 +95,34 @@ async def _user(db, email, org=None, *, active=True, invite_token=None, member_a
         password_hash=get_password_hash(secrets.token_urlsafe(8)),
         is_active=active,
         is_super_admin=False,
-        invite_token=invite_token,
     )
     db.add(user)
     await db.flush()
     if org:
         db.add(
             OrganizationMember(
-                user_id=user.id, organization_id=org.id, role="org_admin", is_active=member_active
+                user_id=user.id,
+                organization_id=org.id,
+                role="org_admin",
+                is_active=member_active and not invite_token,
+                pending=bool(invite_token),
+                invite_token=invite_token,
             )
         )
         await db.flush()
     await db.commit()
     return user
+
+
+async def _member_row(db, user_id, org_id):
+    from apex.models.user import OrganizationMember
+
+    await db.commit()
+    return (await db.execute(
+        select(OrganizationMember).where(
+            OrganizationMember.user_id == user_id, OrganizationMember.organization_id == org_id
+        )
+    )).scalar_one()
 
 
 async def _members(db, user_id):
@@ -211,13 +226,13 @@ async def test_invite_then_sso_is_refused(db):
     service = _service(db, fakeredis.FakeRedis())
 
     result, _ = await service.invite(admin_b, org_b.id, email, None)
-    assert result.invite_token is None  # existing user was added to org B
+    assert result.invite_token is None  # existing user: a pending invitation, not a membership
     with pytest.raises(ForbiddenError):
         await service.sso_login(cfg_b, Assertion(email), FakeHandler())
 
     await db.refresh(victim)
     assert victim.name == "Existing"
-    assert await _members(db, victim.id) == {org_a.id, org_b.id}
+    assert await _members(db, victim.id) == {org_a.id}
     role = (await db.execute(
         select(OrganizationMember.role).where(
             OrganizationMember.user_id == victim.id, OrganizationMember.organization_id == org_b.id
@@ -320,21 +335,29 @@ async def test_pending_invite_is_accepted_through_sso(db):
     session = await service.sso_login(cfg, Assertion(email), FakeHandler())
 
     await db.refresh(invitee)
-    assert invitee.is_active is True and invitee.invite_token is None
+    member = await _member_row(db, invitee.id, org.id)
+    assert invitee.is_active is True and member.is_active and not member.pending
+    assert member.invite_token is None
     assert session.organization.id == org.id
 
 
 @pytest.mark.asyncio
-async def test_invite_to_another_org_does_not_open_this_org(db):
+async def test_invite_to_another_org_does_not_open_this_org_and_its_link_is_voided(db):
     invited_org, _ = await _org(db, "invited")
     _, cfg = await _org(db, "acme")
     email = f"inv-{uuid4().hex[:6]}@example.com"
     invitee = await _user(db, email, invited_org, active=False, invite_token=secrets.token_urlsafe(16))
 
-    with pytest.raises(ForbiddenError):
-        await _service(db, fakeredis.FakeRedis()).sso_login(cfg, Assertion(email), FakeHandler())
+    session = await _service(db, fakeredis.FakeRedis()).sso_login(cfg, Assertion(email), FakeHandler())
+    # A never-activated account is claimed by the first proven owner; the other org's invitation
+    # is deleted (see test_invite_consent.py for the full claim rules).
     await db.refresh(invitee)
-    assert invitee.is_active is False and invitee.invite_token is not None
+    from sqlalchemy.exc import NoResultFound
+
+    with pytest.raises(NoResultFound):  # the other org's invitation is deleted by the claim
+        await _member_row(db, invitee.id, invited_org.id)
+    assert invitee.is_active is True
+    assert session.organization.id != invited_org.id
 
 
 @pytest.mark.asyncio
@@ -406,7 +429,7 @@ async def test_invite_refuses_an_account_that_belongs_to_an_sso_org(db):
 
 
 @pytest.mark.asyncio
-async def test_invite_still_adds_an_account_of_orgs_without_sso(db):
+async def test_invite_of_an_account_of_orgs_without_sso_waits_for_acceptance(db):
     from apex.models.sso import SsoConfig
 
     org_a, _ = await _org(db, "a")
@@ -420,6 +443,8 @@ async def test_invite_still_adds_an_account_of_orgs_without_sso(db):
     result, _ = await _service(db, fakeredis.FakeRedis()).invite(admin, org_b.id, email, None)
 
     assert result.invite_token is None
+    assert await _members(db, user.id) == {org_a.id}
+    await _service(db, fakeredis.FakeRedis()).accept_invitation(user, org_b.id)
     assert await _members(db, user.id) == {org_a.id, org_b.id}
 
 
@@ -440,4 +465,7 @@ async def test_attacker_sso_config_cannot_block_later_invites_of_a_non_sso_user(
     await service.invite(admin_attacker, org_attacker.id, email, None)
     await service.invite(admin_third, org_third.id, email, None)
 
+    assert await _members(db, victim.id) == {org_plain.id}
+    for org in (org_attacker, org_third):
+        await service.accept_invitation(victim, org.id)
     assert await _members(db, victim.id) == {org_plain.id, org_attacker.id, org_third.id}

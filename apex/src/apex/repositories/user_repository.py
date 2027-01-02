@@ -27,10 +27,6 @@ class UserRepository:
         result = await self.session.execute(select(User).where(func.lower(User.email) == func.lower(email)))
         return list(result.scalars().all())
 
-    async def get_by_invite_token(self, token: str) -> User | None:
-        result = await self.session.execute(select(User).where(User.invite_token == token))
-        return result.scalar_one_or_none()
-
     async def lock_signup(self) -> None:
         """Serialise first-user checks: transaction-scoped advisory lock, released on commit/rollback."""
         await self.session.execute(text("SELECT pg_advisory_xact_lock(hashtext('apex_signup'))"))
@@ -99,11 +95,39 @@ class MembershipRepository:
         return result.scalar_one_or_none()
 
     async def org_ids_any(self, user_id: UUID) -> set[UUID]:
-        """Organizations the user has a membership in, active or not."""
+        """Organizations the user belongs to, active or deactivated. Unaccepted invitations do not
+        count: they are not memberships."""
         result = await self.session.execute(
-            select(OrganizationMember.organization_id).where(OrganizationMember.user_id == user_id)
+            select(OrganizationMember.organization_id).where(
+                OrganizationMember.user_id == user_id, OrganizationMember.pending.is_(False)
+            )
         )
         return set(result.scalars().all())
+
+    async def list_pending(self, user_id: UUID) -> list[MembershipRow]:
+        result = await self.session.execute(
+            select(OrganizationMember, Organization)
+            .join(Organization)
+            .where(OrganizationMember.user_id == user_id, OrganizationMember.pending.is_(True))
+            .order_by(OrganizationMember.created_at)
+        )
+        return [(m, o) for m, o in result.all()]
+
+    async def get_pending(self, user_id: UUID, org_id: UUID) -> MembershipRow | None:
+        return next(((m, o) for m, o in await self.list_pending(user_id) if o.id == org_id), None)
+
+    async def get_by_invite_token(self, token: str) -> MembershipRow | None:
+        result = await self.session.execute(
+            select(OrganizationMember, Organization)
+            .join(Organization)
+            .where(OrganizationMember.invite_token == token, OrganizationMember.pending.is_(True))
+        )
+        row = result.first()
+        return (row[0], row[1]) if row else None
+
+    async def delete(self, member: OrganizationMember) -> None:
+        await self.session.delete(member)
+        await self.session.flush()
 
     async def get_organization(self, org_id: UUID) -> Organization | None:
         result = await self.session.execute(select(Organization).where(Organization.id == org_id))

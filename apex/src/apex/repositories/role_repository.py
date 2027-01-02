@@ -54,6 +54,11 @@ class RoleRepository(BaseRepository[Role]):
         )
         return list(result.scalars().all())
 
+    async def delete_assignments(self, user_id: UUID, org_id: UUID) -> None:
+        for assignment in await self.assignments_for_user(user_id, org_id):
+            await self.session.delete(assignment)
+        await self.session.flush()
+
     async def assignment_exists(self, user_id: UUID, org_id: UUID) -> bool:
         result = await self.session.execute(
             select(RoleAssignment.id).where(
