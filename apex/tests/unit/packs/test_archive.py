@@ -134,9 +134,10 @@ def test_many_entries_are_refused_from_the_directory_record_alone(tmp_path: Path
     def parsed(*_args, **_kwargs):
         raise AssertionError("the directory was parsed")
 
+    data = _entries_zip(300)  # built before the patch: building it needs ZipFile
     monkeypatch.setattr(zipfile, "ZipFile", parsed)
     with pytest.raises(PayloadTooLargeError):
-        extract_zip(_entries_zip(300), tmp_path)
+        extract_zip(data, tmp_path)
 
 
 def test_zip64_entry_count_is_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):

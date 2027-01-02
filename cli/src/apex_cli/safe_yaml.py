@@ -18,7 +18,7 @@ class NoAliasLoader(yaml.SafeLoader):
     def compose_node(self, parent: Any, index: Any) -> Any:
         if self.check_event(yaml.AliasEvent):
             raise UnsafeYamlError("YAML aliases are not allowed")
-        if getattr(self.peek_event(), "anchor", None) is not None:
+        if getattr(self.peek_event(), "anchor", None) is not None:  # type: ignore[no-untyped-call]  # types-PyYAML leaves peek_event untyped
             raise UnsafeYamlError("YAML anchors are not allowed")
         return super().compose_node(parent, index)
 
