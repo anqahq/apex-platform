@@ -1346,3 +1346,10 @@ pattern) is simpler and correct. `min_judge_score` is therefore a post-fetch fil
 **Why:** Operator decision (ask_bf924c60-65c): licence = AGPL-3.0, enterprise gating = remove. The HMAC key was hard-coded in the public source, so the gate protected nothing.
 **Supersedes:** the 2026-06-11 Phase 0 entry (Apache 2.0 + HMAC-signed enterprise key).
 **Alternatives rejected:** keeping the gate with a real licence server (needless complexity for a free, AGPL product).
+
+---
+
+## 2027-01-02 · Positioning: self-hosted agents with a built-in quality loop (plan `planning/quality-loop/`)
+**What:** Apex is positioned as self-hosted chat agents over your own documents with a built-in quality loop. Next work: one-command install with a local model by default, replay-based test suites with a pass/fail check, an `apex` CLI and GitHub Action over an `apex.yaml` manifest, a weak-spot fix suggester (a person ships), and data-only *packs* (HR policy assistant, IT helpdesk first). Agent versioning becomes core, not an `APEX_FEATURES` switch. Docker images are published to `ghcr.io/anqahq`.
+**Why:** Operator decisions 2027-01-02 ("i like it" on the quality loop and CI for agents; "for the questions i will go with your recommendation"). Suite runs today re-judge frozen transcripts, so a prompt or knowledge change cannot move a score; replay fixes the core of both directions. The competitor comparison (Dify, Flowise, Langflow, AnythingLLM, Langfuse) showed the eval loop as the one area where Apex is ahead.
+**Alternatives rejected:** a visual workflow builder ("im not gonna do this"), a hosted plugin marketplace and long integration lists (operator: "i dont want that"), code plugins in packs (security and upkeep), auto-shipping fixes without a person.
