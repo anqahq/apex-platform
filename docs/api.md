@@ -46,6 +46,13 @@ curl -X POST http://localhost:8000/api/v1/agents/<agent_id>/chat \
   -d '{"message":"Hello","conversation_id":"<uuid or omit for new>"}'
 ```
 
+Versions and drafts (always on):
+
+- `GET /agents/{id}/versions`, `GET /agents/{id}/versions/{n}`, `POST /agents/{id}/versions/{n}/restore`.
+- `PUT /agents/{id}/draft` stores a draft config (same shape as a version snapshot: `system_message`, `model_ref_id`, `tool_ids`, `knowledge_base_ids`, `guardrail_config`, `pii_config`, `max_iterations`, `temperature`, `max_tokens`, `config`). Only `model_ref_id` is required; keys you leave out are filled from the live agent, so a draft is always a full config. Ids must belong to the org (422 otherwise). The live agent is not changed.
+- `GET /agents/{id}/draft` returns it (404 if none); `DELETE /agents/{id}/draft` discards it (204).
+- `POST /agents/{id}/draft/ship` (body `{note?}`) applies the draft to the agent, clears it, and records two versions: "before shipping draft" (the old config) and the shipped config carrying your note. Returns the updated agent.
+
 ---
 
 ## Knowledge bases

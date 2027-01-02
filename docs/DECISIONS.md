@@ -1358,3 +1358,8 @@ pattern) is simpler and correct. `min_judge_score` is therefore a post-fetch fil
 - **What:** `agent_versioning` removed from `APEX_FEATURES` (version routes always on; an old value in `.env` is logged as unknown and ignored). One migration `e7b4d0a5c329` adds `agents.draft_config`, `test_suites.run_on_change`, `evaluation_runs.target/agent_version_number`, `evaluation_scores.replayed_messages` (used by later quality-loop tasks). New `GET/PUT/DELETE /agents/{id}/draft` and `POST /agents/{id}/draft/ship`; ship and `restore_version` share `AgentService._apply_config`; ship records a "before shipping draft" version and clears the draft.
 - **Why:** drafts and ship depend on versions; CI-for-agents needs them in every install.
 - **Rejected:** keeping the switch and gating drafts on it (two code paths, features silently off).
+
+## 2027-01-02 — B1 review fixes: partial drafts, ship note, KB lookup
+- **What:** `PUT /agents/{id}/draft` merges the sent keys over the live `_snapshot_config`, so a draft is always a full config (a partial body no longer wipes PII/guardrail config, tools, KBs or `max_iterations` on ship). Ship records the pre-ship snapshot as "before shipping draft" and the shipped config as a second version with the user's note. The org-scoped KB lookup is `ToolRepository.get_org_knowledge_base`, used by `_sync_kb_tools` and `_validate_config` (no SQL in the service).
+- **Why:** B1 review (Factory): later tasks (B4 manifest, C1 fix suggester) write partial drafts; the note must describe the shipped config.
+- **Rejected:** making every snapshot field required (clients must resend what they do not change); prefixing the note onto the pre-ship snapshot (restoring it would undo the change).

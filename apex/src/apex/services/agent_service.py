@@ -4,10 +4,7 @@ import logging
 from typing import Any, Optional
 from uuid import UUID
 
-from sqlalchemy import select
-
 from apex.models.agent import Agent
-from apex.models.knowledge import KnowledgeBase
 from apex.repositories.agent_repository import AgentRepository
 from apex.repositories.agent_version_repository import AgentVersionRepository
 from apex.repositories.model_ref_repository import ModelRefRepository
@@ -41,17 +38,8 @@ class AgentService:
         organization_id: UUID,
         knowledge_base_ids: list[UUID],
     ) -> None:
-        from apex.models.knowledge import KnowledgeBase
-        from sqlalchemy import select
-
         for kb_id in knowledge_base_ids:
-            result = await self.tool_repo.session.execute(
-                select(KnowledgeBase).where(
-                    KnowledgeBase.id == kb_id,
-                    KnowledgeBase.organization_id == organization_id,
-                )
-            )
-            kb = result.scalar_one_or_none()
+            kb = await self.tool_repo.get_org_knowledge_base(kb_id, organization_id)
             if kb is None:
                 raise ValueError(f"Knowledge base {kb_id} not found")
             tool_name = f"kb-rag-{kb_id}"
@@ -412,13 +400,7 @@ class AgentService:
             if not tool or tool.organization_id != organization_id:
                 raise ValueError(f"Tool {tool_id} not found")
         for kb_id in cfg.get("knowledge_base_ids", []):
-            kb = await self.tool_repo.session.execute(
-                select(KnowledgeBase.id).where(
-                    KnowledgeBase.id == UUID(str(kb_id)),
-                    KnowledgeBase.organization_id == organization_id,
-                )
-            )
-            if kb.scalar_one_or_none() is None:
+            if not await self.tool_repo.get_org_knowledge_base(UUID(str(kb_id)), organization_id):
                 raise ValueError(f"Knowledge base {kb_id} not found")
 
     async def _get_org_agent(self, agent_id: UUID, organization_id: UUID) -> Optional[Agent]:
@@ -434,10 +416,13 @@ class AgentService:
     async def put_draft(
         self, agent_id: UUID, organization_id: UUID, draft: dict
     ) -> Optional[dict]:
-        if not await self._get_org_agent(agent_id, organization_id):
+        """Store a draft; keys the caller left out are filled from the live config."""
+        live = await self._get_org_agent(agent_id, organization_id)
+        if not live:
             return None
-        await self._validate_config(organization_id, draft)
-        agent = await self.agent_repo.update(agent_id, draft_config=draft)
+        full = {**await self._snapshot_config(live), **draft}
+        await self._validate_config(organization_id, full)
+        agent = await self.agent_repo.update(agent_id, draft_config=full)
         return agent.draft_config if agent else None
 
     async def delete_draft(self, agent_id: UUID, organization_id: UUID) -> bool:
@@ -461,10 +446,13 @@ class AgentService:
             return None
         draft = dict(agent.draft_config)
         await self._validate_config(organization_id, draft)
-        await self._record_version(agent, user_id, note=note or "before shipping draft")
+        await self._record_version(agent, user_id, note="before shipping draft")
         await self._apply_config(agent_id, organization_id, draft)
         await self.agent_repo.update(agent_id, draft_config=None)
-        return await self.agent_repo.get_with_tools(agent_id)
+        shipped = await self.agent_repo.get_with_tools(agent_id)
+        if shipped:
+            await self._record_version(shipped, user_id, note=note or "shipped draft")
+        return shipped
 
     async def restore_version(
         self,

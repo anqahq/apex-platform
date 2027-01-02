@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from apex.models.knowledge import KnowledgeBase
 from apex.models.tool import AgentTool, Tool
 from apex.repositories.base import BaseRepository
 
@@ -34,6 +35,18 @@ class ToolRepository(BaseRepository[Tool]):
             select(Tool).where(
                 Tool.name == name,
                 Tool.organization_id == organization_id,
+            )
+        )
+        return result.scalar_one_or_none()
+
+    async def get_org_knowledge_base(
+        self, knowledge_base_id: UUID, organization_id: UUID
+    ) -> Optional[KnowledgeBase]:
+        """Get a knowledge base only if it belongs to the organization."""
+        result = await self.session.execute(
+            select(KnowledgeBase).where(
+                KnowledgeBase.id == knowledge_base_id,
+                KnowledgeBase.organization_id == organization_id,
             )
         )
         return result.scalar_one_or_none()
