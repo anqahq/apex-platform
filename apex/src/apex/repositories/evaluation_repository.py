@@ -428,6 +428,26 @@ class EvaluationScoreRepository(BaseRepository[EvaluationScore]):
         )
         return list(result.scalars().all())
 
+    async def list_for_improvement(
+        self, org_id: UUID, agent_id: UUID, score_ids: list[UUID]
+    ) -> list[tuple[EvaluationScore, SavedConversation]]:
+        """Scores of runs of this agent in this org that have a saved conversation, in the order of ``score_ids``."""
+        if not score_ids:
+            return []
+        result = await self.session.execute(
+            select(EvaluationScore, SavedConversation)
+            .join(EvaluationRun, EvaluationScore.run_id == EvaluationRun.id)
+            .join(SavedConversation, EvaluationScore.saved_conversation_id == SavedConversation.id)
+            .where(
+                EvaluationScore.id.in_(score_ids),
+                EvaluationRun.organization_id == org_id,
+                EvaluationRun.agent_id == agent_id,
+                SavedConversation.organization_id == org_id,
+            )
+        )
+        by_id = {score.id: (score, conv) for score, conv in result.all()}
+        return [by_id[i] for i in score_ids if i in by_id]
+
     async def get_low_scores_with_conversations(
         self,
         org_id: UUID,

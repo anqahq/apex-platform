@@ -101,7 +101,11 @@ _SCALAR_KEYS = (
     "guardrail_config",
     "pii_config",
     "config",
+    "accepted_mime_types",
 )
+
+
+_NOT_NULL_KEYS = ("name", "self_querying_enabled")
 
 
 def replaces_tools(cfg: dict) -> bool:
@@ -122,6 +126,7 @@ def overlay_config(
     """
     view = view_of(agent)
     changes: dict[str, Any] = {k: cfg[k] for k in _SCALAR_KEYS if k in cfg}
+    changes.update({k: cfg[k] for k in _NOT_NULL_KEYS if cfg.get(k) is not None})
     if model_ref is not None:
         changes["model_ref"] = model_ref
     if replaces_tools(cfg):

@@ -13,6 +13,9 @@ from apex.repositories.tool_repository import AgentToolRepository, ToolRepositor
 logger = logging.getLogger(__name__)
 
 _UNSET = object()
+# In version snapshots, but a draft stores them only when the caller sets them, so shipping a
+# prompt-only draft does not undo a later rename or attachment change.
+_VERSION_ONLY_KEYS = ("name", "description", "self_querying_enabled", "accepted_mime_types")
 
 
 class AgentService:
@@ -81,6 +84,10 @@ class AgentService:
             "temperature": agent.temperature,
             "max_tokens": agent.max_tokens,
             "config": agent.config,
+            "name": agent.name,
+            "description": agent.description,
+            "self_querying_enabled": agent.self_querying_enabled,
+            "accepted_mime_types": agent.accepted_mime_types,
         }
 
     async def _record_version(
@@ -363,12 +370,33 @@ class AgentService:
             return None
         return await self.version_repo.get_version(agent_id, version_number)
 
+    async def _without_kb_tools(self, organization_id: UUID, tool_ids: list) -> list:
+        """Tool ids minus the org's managed ``kb-rag-*`` tools (they follow ``knowledge_base_ids``);
+        foreign or unknown ids stay so validation still rejects them."""
+        kept = []
+        for tool_id in tool_ids:
+            tool = await self.tool_repo.get(UUID(str(tool_id)))
+            managed = (
+                tool
+                and tool.organization_id == organization_id
+                and tool.name.startswith("kb-rag-")
+                and tool.knowledge_base_id
+            )
+            if not managed:
+                kept.append(tool_id)
+        return kept
+
     async def _apply_config(self, agent_id: UUID, organization_id: UUID, cfg: dict) -> None:
         update_data: dict = {}
         for field in ("system_message", "max_iterations", "temperature", "max_tokens",
                       "guardrail_config", "pii_config", "config"):
             if field in cfg:
                 update_data[field] = cfg[field]
+        for field in ("name", "description", "self_querying_enabled"):
+            if cfg.get(field) is not None:
+                update_data[field] = cfg[field]
+        if "accepted_mime_types" in cfg:
+            update_data["accepted_mime_types"] = cfg["accepted_mime_types"]
         if "model_ref_id" in cfg:
             update_data["model_ref_id"] = UUID(str(cfg["model_ref_id"]))
 
@@ -424,7 +452,11 @@ class AgentService:
         live = await self._get_org_agent(agent_id, organization_id)
         if not live:
             return None
-        full = {**await self._snapshot_config(live), **draft}
+        if draft.get("config") is None:
+            draft = {k: v for k, v in draft.items() if k != "config"}
+        snapshot = await self._snapshot_config(live)
+        full = {**{k: v for k, v in snapshot.items() if k not in _VERSION_ONLY_KEYS}, **draft}
+        full["tool_ids"] = await self._without_kb_tools(organization_id, full.get("tool_ids", []))
         await self._validate_config(organization_id, full)
         agent = await self.agent_repo.update(agent_id, draft_config=full)
         return agent.draft_config if agent else None

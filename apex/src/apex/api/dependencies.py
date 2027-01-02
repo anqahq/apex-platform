@@ -255,6 +255,22 @@ def require_jwt_permission(permission: str):
     return dependency
 
 
+def require_any_permission(*permissions: str):
+    """Dependency factory — like require_permission, but any one of the permissions is enough."""
+    async def dependency(
+        principal: dict = Depends(get_current_principal),
+    ) -> dict:
+        held = principal.get("permissions", [])
+        if not any(has_permission(held, p) for p in permissions):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Insufficient permissions",
+            )
+        return principal
+
+    return dependency
+
+
 def require_scope(scope: str):
     """Dependency factory — asserts the principal has the required scope.
 
