@@ -18,6 +18,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { ArrowLeft, Loader2 } from "lucide-react"
 import Link from "next/link"
+import { StartFromPack } from "@/components/packs/StartFromPack"
 import { Combobox } from "@/components/ui/combobox"
 import type { AgentCreate } from "@/lib/types/agent"
 import type { Connection, ModelRef } from "@/lib/types/model"
@@ -191,6 +192,16 @@ export default function CreateAgentPage() {
           </p>
         </div>
       </div>
+
+      <Card className="max-w-2xl">
+        <CardHeader>
+          <CardTitle>Start from a pack</CardTitle>
+          <CardDescription>Install a ready-made agent with knowledge and a test suite, or import your own pack.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <StartFromPack />
+        </CardContent>
+      </Card>
 
       <Card className="max-w-2xl">
         <CardHeader>

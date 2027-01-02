@@ -7,6 +7,7 @@ import { CheckCircle2, Loader2 } from "lucide-react"
 import { agentsApi } from "@/lib/api/agents"
 import { apiErrorMessage } from "@/lib/api/connections"
 import { ConnectionForm } from "@/components/connections/ConnectionForm"
+import { StartFromPack } from "@/components/packs/StartFromPack"
 import { SetupChat } from "@/components/setup/SetupChat"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -102,6 +103,7 @@ export function OnboardingWizard() {
   const canManageConnections = hasPermission("connections:manage")
   const { facts, modelRefs, agents, isLoading, markChatted } = useSetupFacts()
   const [activeStep, setActiveStep] = useState<number | null>(null)
+  const [showPacks, setShowPacks] = useState(false)
 
   useEffect(() => {
     if (!isLoading && activeStep === null) setActiveStep(firstOpenWizardStep(facts))
@@ -195,6 +197,24 @@ export function OnboardingWizard() {
           ) : null}
         </CardContent>
       </Card>
+
+      {done[0].done && (!agent || showPacks) ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Start from a pack</CardTitle>
+            <CardDescription>A ready-made agent with knowledge and a test suite, instead of building one by hand.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            {showPacks ? (
+              <StartFromPack />
+            ) : (
+              <Button variant="outline" onClick={() => setShowPacks(true)}>
+                Browse packs
+              </Button>
+            )}
+          </CardContent>
+        </Card>
+      ) : null}
 
       {finished ? (
         <Card className="border-green-500/50 bg-green-50 dark:bg-green-950/20">
