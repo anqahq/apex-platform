@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Database, Loader2, Trash2 } from "lucide-react"
 
 import { modelRefsApi } from "@/lib/api/model-refs"
+import { usePermissions } from "@/lib/hooks/usePermissions"
 import { connectionsApi } from "@/lib/api/connections"
 import type { Connection, ModelRef, ModelRefCreate } from "@/lib/types/model"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -26,6 +27,7 @@ type FormData = z.infer<typeof schema>
 
 export default function ModelsPage() {
   const queryClient = useQueryClient()
+  const canManage = usePermissions().hasPermission("connections:manage")
 
   const { data: connections } = useQuery({
     queryKey: ["connections"],
@@ -107,64 +109,66 @@ export default function ModelsPage() {
         </div>
       </div>
 
-      <Card className="max-w-2xl">
-        <CardHeader>
-          <CardTitle>Create Model</CardTitle>
-          <CardDescription>
-            A ModelRef is a stable pointer to a model identifier on a specific connection
-          </CardDescription>
-        </CardHeader>
-        <form onSubmit={handleSubmit(onSubmit)}>
-          <CardContent className="space-y-4">
-            <div className="space-y-2">
-              <Label>Connection</Label>
-              <Combobox
-                options={connectionOptions}
-                value={selectedConnectionId}
-                onValueChange={(v) => setValue("connection_id", v, { shouldValidate: true })}
-                placeholder="Select connection..."
-                emptyText="No connections found. Create one first."
-              />
-              {errors.connection_id && (
-                <p className="text-sm text-destructive">{errors.connection_id.message}</p>
-              )}
-            </div>
+      {canManage && (
+        <Card className="max-w-2xl">
+          <CardHeader>
+            <CardTitle>Create Model</CardTitle>
+            <CardDescription>
+              A ModelRef is a stable pointer to a model identifier on a specific connection
+            </CardDescription>
+          </CardHeader>
+          <form onSubmit={handleSubmit(onSubmit)}>
+            <CardContent className="space-y-4">
+              <div className="space-y-2">
+                <Label>Connection</Label>
+                <Combobox
+                  options={connectionOptions}
+                  value={selectedConnectionId}
+                  onValueChange={(v) => setValue("connection_id", v, { shouldValidate: true })}
+                  placeholder="Select connection..."
+                  emptyText="No connections found. Create one first."
+                />
+                {errors.connection_id && (
+                  <p className="text-sm text-destructive">{errors.connection_id.message}</p>
+                )}
+              </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="name">Name</Label>
-              <Input id="name" placeholder="e.g., GPT-4o Mini" {...register("name")} />
-              {errors.name && <p className="text-sm text-destructive">{errors.name.message}</p>}
-            </div>
+              <div className="space-y-2">
+                <Label htmlFor="name">Name</Label>
+                <Input id="name" placeholder="e.g., GPT-4o Mini" {...register("name")} />
+                {errors.name && <p className="text-sm text-destructive">{errors.name.message}</p>}
+              </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="runtime_id">runtime_id</Label>
-              <ModelPicker
-                id="runtime_id"
-                key={selectedConnectionId}
-                connectionId={selectedConnectionId || undefined}
-                value={watch("runtime_id")}
-                onChange={(v) => setValue("runtime_id", v, { shouldValidate: true })}
-                placeholder='e.g., "gpt-4o-mini" or "llama-3.3-70b-versatile"'
-              />
-              {errors.runtime_id && <p className="text-sm text-destructive">{errors.runtime_id.message}</p>}
-              <p className="text-xs text-muted-foreground">
-                This is the identifier your runtime expects (vendor model id or self-hosted model name).
-              </p>
-            </div>
+              <div className="space-y-2">
+                <Label htmlFor="runtime_id">runtime_id</Label>
+                <ModelPicker
+                  id="runtime_id"
+                  key={selectedConnectionId}
+                  connectionId={selectedConnectionId || undefined}
+                  value={watch("runtime_id")}
+                  onChange={(v) => setValue("runtime_id", v, { shouldValidate: true })}
+                  placeholder='e.g., "gpt-4o-mini" or "llama-3.3-70b-versatile"'
+                />
+                {errors.runtime_id && <p className="text-sm text-destructive">{errors.runtime_id.message}</p>}
+                <p className="text-xs text-muted-foreground">
+                  This is the identifier your runtime expects (vendor model id or self-hosted model name).
+                </p>
+              </div>
 
-            <Button type="submit" disabled={createMutation.isPending}>
-              {createMutation.isPending ? (
-                <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  Creating...
-                </>
-              ) : (
-                "Create Model"
-              )}
-            </Button>
-          </CardContent>
-        </form>
-      </Card>
+              <Button type="submit" disabled={createMutation.isPending}>
+                {createMutation.isPending ? (
+                  <>
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    Creating...
+                  </>
+                ) : (
+                  "Create Model"
+                )}
+              </Button>
+            </CardContent>
+          </form>
+        </Card>
+      )}
 
       <Card>
         <CardHeader>
@@ -190,14 +194,16 @@ export default function ModelsPage() {
                   runtime_id: {mr.runtime_id}
                 </div>
               </div>
-              <Button
-                variant="ghost"
-                size="icon"
-                onClick={() => deleteMutation.mutate(mr.id)}
-                disabled={deleteMutation.isPending}
-              >
-                <Trash2 className="h-4 w-4" />
-              </Button>
+              {canManage && (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => deleteMutation.mutate(mr.id)}
+                  disabled={deleteMutation.isPending}
+                >
+                  <Trash2 className="h-4 w-4" />
+                </Button>
+              )}
             </div>
           ))}
         </CardContent>

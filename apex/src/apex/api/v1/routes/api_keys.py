@@ -6,7 +6,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from apex.api.dependencies import get_current_user_from_token
+from apex.api.dependencies import require_jwt_permission
 from apex.core.audit_actions import Action
 from apex.services.audit_logger import AuditLogger, get_audit_logger
 from apex.api.v1.schemas.api_keys import ApiKeyCreateResponse, ApiKeyCreate, ApiKeyResponse
@@ -36,7 +36,7 @@ async def create_api_key(
     request: Request,
     body: ApiKeyCreate,
     db: AsyncSession = Depends(get_db),
-    user_data: dict = Depends(get_current_user_from_token),
+    user_data: dict = Depends(require_jwt_permission("org:manage")),
     audit: AuditLogger = Depends(get_audit_logger),
 ):
     """Create a new org API key. The plaintext key is returned exactly once."""
@@ -66,7 +66,7 @@ async def create_api_key(
 @router.get("", response_model=list[ApiKeyResponse])
 async def list_api_keys(
     db: AsyncSession = Depends(get_db),
-    user_data: dict = Depends(get_current_user_from_token),
+    user_data: dict = Depends(require_jwt_permission("org:manage")),
 ):
     """List all API keys for the current org (no plaintext, no hashes)."""
     org_id = UUID(user_data["org_id"])
@@ -80,7 +80,7 @@ async def revoke_api_key(
     request: Request,
     key_id: UUID,
     db: AsyncSession = Depends(get_db),
-    user_data: dict = Depends(get_current_user_from_token),
+    user_data: dict = Depends(require_jwt_permission("org:manage")),
     audit: AuditLogger = Depends(get_audit_logger),
 ):
     """Revoke an API key immediately. In-flight requests using it receive 401."""

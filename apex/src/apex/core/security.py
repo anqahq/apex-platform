@@ -56,18 +56,16 @@ ROLE_PERMISSIONS: Dict[str, List[str]] = {
         "schemas:view",
         "tools:create",
         "tools:edit",
+        "tools:delete",
         "tools:view",
         "monitoring:view",
         "chat:*",
     ],
-    "content_manager": [
-        "knowledge:create",
-        "knowledge:edit",
-        "knowledge:delete",
-        "knowledge:view",
-        "agents:view",  # To see which agents use their content
+    "content_manager": [  # Built-in mapping: content_manager -> agent_builder
+        "agents:*",
+        "knowledge:*",
+        "tools:*",
         "connections:view",
-        "chat:*",
     ],
     "analyst": [
         "monitoring:view",
@@ -291,6 +289,21 @@ def _scopes_to_permissions(scopes: list[str]) -> list[str]:
     for scope in scopes:
         perms.extend(_SCOPE_TO_PERMISSIONS.get(scope, []))
     return perms
+
+
+def cap_scopes_by_creator(scopes: list[str], creator_permissions: list[str]) -> list[str]:
+    """The scopes of an API key that its creator's current permissions still cover.
+
+    A "*" key of a creator without "*" becomes the named scopes the creator can exercise.
+    """
+    if "*" in scopes and "*" in expand_permissions(creator_permissions):
+        return scopes
+    named = [s for s in _SCOPE_TO_PERMISSION if s != "*"] if "*" in scopes else scopes
+    return [
+        s
+        for s in named
+        if s != "*" and has_permission(creator_permissions, _SCOPE_TO_PERMISSION.get(s, s))
+    ]
 
 
 def _scope_to_permission(scope: str) -> str:

@@ -6,7 +6,7 @@ inputs:
     description: Base URL of your Apex API, without /api/v1.
     required: true
   api-key:
-    description: Org API key with agents, knowledge and evaluation write scopes. Pass it from your own repository secret.
+    description: Org API key with agents, knowledge and evaluation write scopes, created by an org admin (only members with org:manage can create keys). A key never does more than its creator's current role allows. Pass it from your own repository secret.
     required: true
   directory:
     description: Directory that holds apex.yaml (and knowledge/).

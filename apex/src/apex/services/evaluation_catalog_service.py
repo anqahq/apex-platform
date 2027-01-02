@@ -206,7 +206,7 @@ class EvaluationCatalogService:
             raise NotFoundError("Saved conversation not found")
         return saved
 
-    async def _require_agent(self, agent_id: UUID | None, org_id: UUID) -> None:
+    async def require_agent(self, agent_id: UUID | None, org_id: UUID) -> None:
         if agent_id is None:
             return
         agent = await self.agent_repo.get(agent_id)
@@ -230,7 +230,7 @@ class EvaluationCatalogService:
             raise ValidationError(
                 "Conversation not found or no longer available; save from Test Agent while the conversation is active"
             )
-        await self._require_agent(agent_id, org_id)
+        await self.require_agent(agent_id, org_id)
         return await self.saved_repo.create(
             organization_id=org_id,
             conversation_id=conversation_id,
@@ -391,7 +391,7 @@ class EvaluationCatalogService:
         saved_ids: list[UUID],
         run_on_change: bool = False,
     ) -> TestSuite:
-        await self._require_agent(agent_id, org_id)
+        await self.require_agent(agent_id, org_id)
         await self._require_saved_conversations(saved_ids, org_id)
         suite = await self.suite_repo.create(
             name=name,
@@ -407,7 +407,7 @@ class EvaluationCatalogService:
         self, suite_id: UUID, org_id: UUID, changes: dict[str, Any]
     ) -> TestSuite:
         await self.get_suite(suite_id, org_id)
-        await self._require_agent(changes.get("agent_id"), org_id)
+        await self.require_agent(changes.get("agent_id"), org_id)
         await self._require_saved_conversations(changes.get("saved_conversation_ids") or [], org_id)
         if changes.get("saved_conversation_ids") is not None:
             changes = {

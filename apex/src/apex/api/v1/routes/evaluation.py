@@ -278,6 +278,7 @@ async def create_evaluation_run(
     Create an evaluation run, enqueue it for the worker, and return run_id.
     Body: scope_type, scope_payload, and either judge_config_id or inline_judge_config (with model_ref_id required).
     """
+    await catalog.require_agent(body.agent_id, org_id)
     await catalog.validate_run_scope(org_id, body.scope_type, body.scope_payload)
     inline = body.inline_judge_config
     judge_snapshot = await catalog.resolve_judge_snapshot(
