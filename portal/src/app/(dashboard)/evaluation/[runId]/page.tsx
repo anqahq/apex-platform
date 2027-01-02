@@ -3,6 +3,7 @@
 import { useParams } from "next/navigation"
 import Link from "next/link"
 import { useQuery } from "@tanstack/react-query"
+import { PermissionGate } from "@/components/auth/PermissionGate"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { ArrowLeft, ChevronDown, Loader2, ClipboardList, MessageSquare, RefreshCw } from "lucide-react"
@@ -73,15 +74,17 @@ function ScoreCard({
             <span>•</span>
             <span>turn {score.turn_index}</span>
           </div>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={onReview}
-            className="shrink-0"
-          >
-            <MessageSquare className="h-3.5 w-3.5 mr-1.5" />
-            {score.human_score != null ? "Edit review" : "Add review"}
-          </Button>
+          <PermissionGate permission="agents:edit">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={onReview}
+              className="shrink-0"
+            >
+              <MessageSquare className="h-3.5 w-3.5 mr-1.5" />
+              {score.human_score != null ? "Edit review" : "Add review"}
+            </Button>
+          </PermissionGate>
         </div>
         <div className="flex flex-wrap gap-2 mb-2">
           {Object.entries(score.scores).map(([dim, val]) => (

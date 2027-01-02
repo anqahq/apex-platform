@@ -2,6 +2,7 @@
 
 import Link from "next/link"
 import { useQuery } from "@tanstack/react-query"
+import { PermissionGate } from "@/components/auth/PermissionGate"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Label } from "@/components/ui/label"
@@ -113,10 +114,12 @@ export default function EvaluationPage() {
                 />
                 Refresh
               </Button>
-              <Button onClick={() => setCreateRunOpen(true)}>
-                <Plus className="mr-2 h-4 w-4" />
-                Create run
-              </Button>
+              <PermissionGate permission="agents:edit">
+                <Button onClick={() => setCreateRunOpen(true)}>
+                  <Plus className="mr-2 h-4 w-4" />
+                  Create run
+                </Button>
+              </PermissionGate>
             </>
           )}
         </div>
@@ -193,10 +196,12 @@ export default function EvaluationPage() {
                   <p className="text-muted-foreground max-w-sm mb-4">
                     Create a run from a saved conversation and a judge config.
                   </p>
-                  <Button onClick={() => setCreateRunOpen(true)}>
-                    <Plus className="mr-2 h-4 w-4" />
-                    Create run
-                  </Button>
+                  <PermissionGate permission="agents:edit">
+                    <Button onClick={() => setCreateRunOpen(true)}>
+                      <Plus className="mr-2 h-4 w-4" />
+                      Create run
+                    </Button>
+                  </PermissionGate>
                 </div>
               </CardContent>
             </Card>
@@ -309,14 +314,16 @@ export default function EvaluationPage() {
         </div>
       )}
 
-      <CreateRunForm
-        open={createRunOpen}
-        onOpenChange={(open) => {
-          setCreateRunOpen(open)
-          if (!open) setPreselectedConvId(null)
-        }}
-        preselectedConversationId={preselectedConvId}
-      />
+      <PermissionGate permission="agents:edit">
+        <CreateRunForm
+          open={createRunOpen}
+          onOpenChange={(open) => {
+            setCreateRunOpen(open)
+            if (!open) setPreselectedConvId(null)
+          }}
+          preselectedConversationId={preselectedConvId}
+        />
+      </PermissionGate>
     </div>
   )
 }

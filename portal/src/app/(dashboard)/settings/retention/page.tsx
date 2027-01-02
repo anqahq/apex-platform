@@ -7,6 +7,8 @@ import { retentionApi, type RetentionUpdate } from "@/lib/api/retention"
 import { useAuthStore } from "@/lib/store/authStore"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { NeedsPermission } from "@/components/auth/NeedsPermission"
+import { usePermissions } from "@/lib/hooks/usePermissions"
 import { Switch } from "@/components/ui/switch"
 import { Label } from "@/components/ui/label"
 import {
@@ -52,6 +54,7 @@ export default function RetentionPage() {
   const user = useAuthStore((s) => s.user)
   const qc = useQueryClient()
   const orgId = user?.currentOrgId ?? ""
+  const canManage = usePermissions().hasPermission("org:manage")
 
   const { data, isLoading, error } = useQuery({
     queryKey: ["org-retention"],
@@ -131,8 +134,12 @@ export default function RetentionPage() {
         </div>
       )}
 
+      {!canManage && (
+        <NeedsPermission permission="org:manage" what="change the retention policy (read-only view)" />
+      )}
+
       {(data || !isLoading) && !error && (
-        <div className="space-y-6">
+        <fieldset disabled={!canManage} className="min-w-0 space-y-6">
           <div className="rounded-lg border p-6 space-y-6">
             <DayInput
               label="Conversation history (days)"
@@ -198,7 +205,7 @@ export default function RetentionPage() {
             )}
           </div>
 
-          <div className="flex items-center gap-3">
+          {canManage && <div className="flex items-center gap-3">
             <Button onClick={handleSave} disabled={mutation.isPending}>
               {mutation.isPending ? "Saving…" : "Save policy"}
             </Button>
@@ -212,8 +219,8 @@ export default function RetentionPage() {
                   ?.detail ?? "Check your values and try again."}
               </span>
             )}
-          </div>
-        </div>
+          </div>}
+        </fieldset>
       )}
     </div>
   )

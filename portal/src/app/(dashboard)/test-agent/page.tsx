@@ -1,5 +1,6 @@
 "use client"
 
+import { usePermissions } from "@/lib/hooks/usePermissions"
 import * as React from "react"
 import { useAgentStore } from "@/lib/store/agentStore"
 import { agentsApi } from "@/lib/api/agents"
@@ -51,6 +52,7 @@ function makeId() {
 }
 
 export default function TestAgentPage() {
+  const canEdit = usePermissions().hasPermission("agents:edit")
   const { selectedAgentId, selectedAgent, setSelectedAgent } = useAgentStore()
   const [resolvedAgent, setResolvedAgent] = React.useState<Agent | null>(selectedAgent)
   const [messages, setMessages] = React.useState<ChatMessage[]>([])
@@ -314,20 +316,22 @@ export default function TestAgentPage() {
               maxIterations: agent.max_iterations,
             }}
           />
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleSaveForEvaluation}
-            disabled={!canSaveConversation}
-            title={
-              canSaveConversation
-                ? "Save this conversation for use in evaluation runs"
-                : "Start a conversation to save it for evaluation"
-            }
-          >
-            <Bookmark className="mr-1.5 h-4 w-4" />
-            Save for evaluation
-          </Button>
+          {canEdit && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleSaveForEvaluation}
+              disabled={!canSaveConversation}
+              title={
+                canSaveConversation
+                  ? "Save this conversation for use in evaluation runs"
+                  : "Start a conversation to save it for evaluation"
+              }
+            >
+              <Bookmark className="mr-1.5 h-4 w-4" />
+              Save for evaluation
+            </Button>
+          )}
           <Button
             variant="outline"
             onClick={() => void handleClear()}

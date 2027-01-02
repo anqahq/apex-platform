@@ -3,6 +3,7 @@
 import * as React from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Card, CardContent } from "@/components/ui/card"
+import { PermissionGate } from "@/components/auth/PermissionGate"
 import { Button } from "@/components/ui/button"
 import { Loader2, ChevronDown, MessageSquare, Plus } from "lucide-react"
 import { evaluationApi } from "@/lib/api/evaluation"
@@ -56,10 +57,12 @@ function ConversationItem({
         </div>
         <div className="flex items-center gap-2 shrink-0">
           {onCreateRun && (
-            <Button variant="outline" size="sm" onClick={() => onCreateRun(item.id)}>
-              <Plus className="h-3.5 w-3.5 mr-1" />
-              Create run
-            </Button>
+            <PermissionGate permission="agents:edit">
+              <Button variant="outline" size="sm" onClick={() => onCreateRun(item.id)}>
+                <Plus className="h-3.5 w-3.5 mr-1" />
+                Create run
+              </Button>
+            </PermissionGate>
           )}
           <button
             type="button"

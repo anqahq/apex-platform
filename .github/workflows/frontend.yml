@@ -45,6 +45,19 @@ jobs:
       - run: npm ci
       - run: npm run type-check
 
+  test:
+    name: frontend-test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: portal/package-lock.json
+      - run: npm ci
+      - run: npm test
+
   build:
     name: frontend-build
     runs-on: ubuntu-latest
