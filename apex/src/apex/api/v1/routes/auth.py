@@ -18,6 +18,7 @@ from apex.api.v1.schemas.auth import (
     LoginRequest,
     LogoutRequest,
     OrganizationInfo,
+    PendingInvitationResponse,
     RefreshTokenRequest,
     RegisterRequest,
     SsoConfigRequest,
@@ -114,6 +115,56 @@ async def switch_organization(
     return token_response(await service.switch_org(current_user, body.org_id, confined_to))
 
 
+def _pending_response(row) -> PendingInvitationResponse:
+    member, organization = row
+    return PendingInvitationResponse(
+        org_id=str(organization.id),
+        org_name=organization.name,
+        role=member.role,
+        invited_at=member.created_at,
+    )
+
+
+@router.get("/invitations", response_model=list[PendingInvitationResponse])
+async def list_my_invitations(current_user: CurrentUser, service: AuthServiceDep):
+    """Invitations addressed to the signed-in user that are waiting for their answer."""
+    return [_pending_response(row) for row in await service.pending_invitations(current_user)]
+
+
+@router.post("/invitations/{org_id}/accept", response_model=PendingInvitationResponse)
+async def accept_my_invitation(
+    org_id: UUID, http_request: Request, current_user: CurrentUser, service: AuthServiceDep, audit: Audit
+):
+    """Accept an invitation: the membership becomes active (switch to it with /auth/switch-org)."""
+    row = await service.accept_invitation(current_user, org_id)
+    await audit.log(
+        action=Action.MEMBER_INVITE_ACCEPTED,
+        resource_type="member",
+        resource_id=current_user.id,
+        payload={"role": row[0].role},
+        principal=_principal(org_id, current_user),
+        request=http_request,
+    )
+    return _pending_response(row)
+
+
+@router.post("/invitations/{org_id}/decline", status_code=status.HTTP_204_NO_CONTENT)
+async def decline_my_invitation(
+    org_id: UUID, http_request: Request, current_user: CurrentUser, service: AuthServiceDep, audit: Audit
+):
+    """Decline an invitation: the pending membership is removed."""
+    await service.decline_invitation(current_user, org_id)
+    await audit.log(
+        action=Action.MEMBER_INVITE_DECLINED,
+        resource_type="member",
+        resource_id=current_user.id,
+        payload={},
+        principal=_principal(org_id, current_user),
+        request=http_request,
+    )
+    return None
+
+
 @router.post("/invite", status_code=status.HTTP_201_CREATED)
 async def invite_user(
     http_request: Request,
@@ -135,7 +186,10 @@ async def invite_user(
         request=http_request,
     )
     if result.invite_token is None:
-        return {"message": "User added to organization", "email": request.email}
+        return {
+            "message": "Invitation sent. The user accepts it after signing in.",
+            "email": request.email,
+        }
     return {"invite_token": result.invite_token, "email": request.email}
 
 

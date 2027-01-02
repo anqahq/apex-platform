@@ -46,6 +46,13 @@ export interface AcceptInviteData {
   password: string
 }
 
+export interface PendingInvitation {
+  org_id: string
+  org_name: string
+  role: string
+  invited_at: string
+}
+
 export const authApi = {
   /**
    * Register a new user
@@ -105,5 +112,18 @@ export const authApi = {
   acceptInvite: async (data: AcceptInviteData): Promise<AuthResponse> => {
     const response = await apiClient.post("/auth/accept-invite", data)
     return mapAuthResponse(response.data)
+  },
+
+  listInvitations: async (): Promise<PendingInvitation[]> => {
+    const response = await apiClient.get<PendingInvitation[]>("/auth/invitations")
+    return response.data
+  },
+
+  acceptInvitation: async (orgId: string): Promise<void> => {
+    await apiClient.post(`/auth/invitations/${encodeURIComponent(orgId)}/accept`)
+  },
+
+  declineInvitation: async (orgId: string): Promise<void> => {
+    await apiClient.post(`/auth/invitations/${encodeURIComponent(orgId)}/decline`)
   },
 }

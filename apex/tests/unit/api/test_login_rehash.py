@@ -34,7 +34,7 @@ async def _login(user, password):
         session=session,
         users=users,
         memberships=memberships,
-        sso_configs=MagicMock(),
+        sso_configs=MagicMock(forced_org_ids=AsyncMock(return_value=set())),
         role_repo=MagicMock(),
         role_service=role_service,
         refresh_tokens=tokens,

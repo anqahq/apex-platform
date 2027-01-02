@@ -42,6 +42,19 @@ class SsoConfigRepository(BaseRepository[SsoConfig]):
         )
         return result.scalar_one_or_none()
 
+    async def forced_org_ids(self, org_ids: set[UUID]) -> set[UUID]:
+        """Subset of org_ids whose enabled SSO config forces SSO."""
+        if not org_ids:
+            return set()
+        result = await self.session.execute(
+            select(SsoConfig.organization_id).where(
+                SsoConfig.organization_id.in_(org_ids),
+                SsoConfig.force_sso.is_(True),
+                SsoConfig.enabled.is_(True),
+            )
+        )
+        return set(result.scalars().all())
+
     async def get_by_org_slug(self, slug: str) -> Optional[SsoConfig]:
         """Join on organizations.slug — hit on every SAML login/ACS request."""
         result = await self.session.execute(

@@ -5,6 +5,7 @@ import { useEffect } from "react"
 import { Loader2 } from "lucide-react"
 import { Sidebar } from "@/components/layout/Sidebar"
 import { Header } from "@/components/layout/Header"
+import { PendingInvitations } from "@/components/auth/PendingInvitations"
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute"
 import { useAuthStore } from "@/lib/store/authStore"
 import { useAuthHydrated } from "@/lib/hooks/useAuthHydrated"
@@ -40,7 +41,10 @@ export default function DashboardLayout({
           <Sidebar />
           <div className="flex flex-1 flex-col overflow-hidden">
             <Header />
-            <main className="flex-1 overflow-y-auto bg-muted/50 p-6">{children}</main>
+            <main className="flex-1 space-y-4 overflow-y-auto bg-muted/50 p-6">
+              <PendingInvitations />
+              {children}
+            </main>
           </div>
         </div>
       )}
