@@ -9,7 +9,21 @@
 
 ---
 
-## Quick start (bundled stack)
+## One-command install (release images)
+
+```bash
+./scripts/install.sh            # or: curl -fsSL https://raw.githubusercontent.com/anqahq/apex-platform/main/scripts/install.sh | sh
+```
+
+Uses `docker-compose.release.yml`: published images `ghcr.io/anqahq/apex-api` and `apex-portal` (tag `APEX_VERSION`, default `latest`), no source mounts, and one published port (the portal, `APEX_PORT`, default 3000; the API, worker, Postgres, Redis and embeddings stay internal). The installer writes `.env` (mode 600, never overwritten) with generated `SECRET_KEY`, `POSTGRES_PASSWORD` and `APEX_ENCRYPTION_KEY`, and the `APEX_BOOTSTRAP_*` model variables. Choosing the local model also sets `APEX_ALLOW_PRIVATE_MODEL_URLS=true` and `COMPOSE_PROFILES=local`, which starts `ollama` and a one-shot `ollama-pull` for `APEX_LOCAL_MODEL` (default `qwen2.5:3b`). A 3B model on CPU is slow and a weak judge; use a cloud key for real evaluation.
+
+Flags: `--non-interactive` (variables `APEX_INSTALL_MODE=local|cloud`, `APEX_BOOTSTRAP_PROVIDER`, `APEX_BOOTSTRAP_MODEL`, `APEX_BOOTSTRAP_API_KEY`, `APEX_LOCAL_MODEL`, `APEX_INSTALL_DIR`), `--no-start` (write `.env` only).
+
+---
+
+## Manual install from source
+
+### Quick start (bundled stack)
 
 Runs Postgres, Redis, the embedding service (`embeddings`), the API, the job worker (`apex-worker`), and the portal in a single compose file. The optional `reranker` service is not started (it needs `--profile reranker`; see Embedding service).
 
@@ -17,13 +31,15 @@ Runs Postgres, Redis, the embedding service (`embeddings`), the API, the job wor
 git clone https://github.com/anqahq/apex-platform.git
 cd apex-platform
 cp .env.example .env
-# Edit .env: set SECRET_KEY, POSTGRES_PASSWORD and at least one LLM API key
-# (the .env.example values are placeholders)
+# Edit .env: set SECRET_KEY, POSTGRES_PASSWORD and APEX_ENCRYPTION_KEY
+# (a Fernet key: python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())")
 docker compose up -d
 ```
 
 Portal: http://localhost:3000  
 API docs: http://localhost:8000/docs
+
+Open the portal, register (the first account becomes the owner), then create a connection (provider keys pasted in the portal are stored encrypted), a model ref and an agent, and chat. A server env key such as `OPENAI_API_KEY` is only used if named in `APEX_SHARED_KEY_ENV_VARS`.
 
 ---
 
