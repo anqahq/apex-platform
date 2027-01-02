@@ -271,6 +271,7 @@ async def test_execute_run_calls_judge_and_persists_scores(judge_snapshot):
                 "organization_id": uuid4(),
                 "agent_id": None,
                 "status": "pending",
+                "target": None,
                 "scope_type": "single",
                 "scope_payload": {
                     "conversation_id": str(conv_id),
@@ -344,3 +345,134 @@ async def test_execute_run_skips_when_claim_lost():
         run_repo=FakeRunRepo(), score_repo=object(), conversation_state_store=None  # type: ignore[arg-type]
     )
     await svc.execute_run(run_id)
+
+
+def _replay_service_fixture(monkeypatch, *, saved, target, replay_fn, agent_id=None):
+    """An EvaluationService whose only saved conversation is ``saved``, a scripted replay and judge."""
+    from unittest.mock import AsyncMock, MagicMock
+
+    from apex.services import evaluation_service as mod
+
+    judged: list = []
+
+    async def fake_judge(turn, config, client):
+        judged.append(turn)
+        return JudgeResult(scores={"accuracy": 4}, raw_output="{}")
+
+    @asynccontextmanager
+    async def fake_client(_spec):
+        yield object()
+
+    monkeypatch.setattr(mod, "run_judge", fake_judge)
+    monkeypatch.setattr(mod, "create_judge_model", lambda _c: ModelSpec(provider="mock", model_id="j"))
+    monkeypatch.setattr(mod, "guard_model_url", lambda *a, **k: None)
+
+    run_id, org = uuid4(), uuid4()
+    run = type("Run", (), {
+        "id": run_id, "organization_id": org, "agent_id": agent_id or uuid4(), "status": "pending",
+        "scope_type": "batch", "target": target,
+        "scope_payload": {"items": [{"saved_conversation_id": str(saved.id)}]},
+        "judge_config_snapshot": {"model": "m", "provider": "openai", "prompt_template": "x", "rubric": None},
+    })()
+    updated: dict = {}
+    created: list = []
+
+    class RunRepo:
+        async def get_with_scores(self, id):
+            return run
+
+        async def claim_pending(self, id):
+            return True
+
+        async def update(self, id, **kwargs):
+            updated.update(kwargs)
+
+    class ScoreRepo:
+        async def create(self, **kwargs):
+            created.append(kwargs)
+
+    class SavedRepo:
+        async def get_by_id_and_organization(self, id, org_id):
+            return saved
+
+    class Runtime:
+        client = staticmethod(fake_client)
+
+    replay_service = MagicMock()
+    replay_service.resolve_target = AsyncMock(return_value=MagicMock(view="VIEW"))
+    replay_service.replay = AsyncMock(side_effect=replay_fn)
+    svc = EvaluationService(
+        run_repo=RunRepo(), score_repo=ScoreRepo(), saved_conversation_repo=SavedRepo(),
+        runtime=Runtime(), replay_service=replay_service,
+    )
+    return svc, run_id, replay_service, judged, created, updated
+
+
+def _saved(messages):
+    return type("Saved", (), {"id": uuid4(), "conversation_id": uuid4(), "messages": messages})()
+
+
+@pytest.mark.asyncio
+async def test_replay_run_judges_the_new_transcript_and_stores_it(monkeypatch):
+    saved = _saved([
+        {"role": "user", "content": "q1"}, {"role": "assistant", "content": "old answer"},
+        {"role": "user", "content": "q2"}, {"role": "assistant", "content": "old two"},
+    ])
+    new = [{"role": "user", "content": "q1"}, {"role": "assistant", "content": "NEW answer"}]
+
+    async def replay(run_id, key, view, turns):
+        return new
+
+    svc, run_id, replay_service, judged, created, updated = _replay_service_fixture(
+        monkeypatch, saved=saved, target="draft", replay_fn=replay
+    )
+    await svc.execute_run(run_id)
+
+    replay_service.resolve_target.assert_awaited_once()
+    assert replay_service.replay.call_args.args[2:] == ("VIEW", ["q1", "q2"])
+    assert "NEW answer" in judged[0].full_transcript and "old answer" not in judged[0].full_transcript
+    assert created[0]["replayed_messages"] == new
+    assert created[0]["saved_conversation_id"] == saved.id
+    assert updated["status"] == "completed" and updated["error_message"] is None
+
+
+@pytest.mark.asyncio
+async def test_saved_run_never_replays(monkeypatch):
+    saved = _saved([{"role": "user", "content": "q"}, {"role": "assistant", "content": "old"}])
+    svc, run_id, replay_service, judged, created, _ = _replay_service_fixture(
+        monkeypatch, saved=saved, target=None, replay_fn=None
+    )
+    await svc.execute_run(run_id)
+
+    replay_service.replay.assert_not_awaited()
+    assert "old" in judged[0].full_transcript
+    assert created[0]["replayed_messages"] is None
+
+
+@pytest.mark.asyncio
+async def test_failed_replay_item_is_reported_and_not_judged(monkeypatch):
+    saved = _saved([{"role": "user", "content": "q"}, {"role": "assistant", "content": "old"}])
+
+    async def replay(*_a):
+        raise RuntimeError("model down")
+
+    svc, run_id, _, judged, created, updated = _replay_service_fixture(
+        monkeypatch, saved=saved, target="live", replay_fn=replay
+    )
+    await svc.execute_run(run_id)
+
+    assert judged == [] and created == []
+    assert updated["error_message"] == "Agent execution failed. See server logs for details."
+    assert updated["status"] == "completed"
+
+
+@pytest.mark.asyncio
+async def test_conversation_without_user_messages_is_reported(monkeypatch):
+    saved = _saved([{"role": "assistant", "content": "hello"}])
+    svc, run_id, replay_service, _, created, updated = _replay_service_fixture(
+        monkeypatch, saved=saved, target="live", replay_fn=None
+    )
+    await svc.execute_run(run_id)
+
+    replay_service.replay.assert_not_awaited()
+    assert created == [] and "no user messages" in updated["error_message"]

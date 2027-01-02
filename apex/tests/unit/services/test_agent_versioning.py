@@ -257,10 +257,11 @@ async def test_put_draft_partial_fills_from_live_config():
     tool_id, kb_id = uuid4(), uuid4()
     tool, kb_tool = MagicMock(), MagicMock()
     tool.name, tool.knowledge_base_id = "plain", None
+    tool.organization_id = agent.organization_id
     kb_tool.name, kb_tool.knowledge_base_id = f"kb-rag-{kb_id}", kb_id
     links = [MagicMock(tool_id=tool_id), MagicMock(tool_id=uuid4())]
     svc, _ = _make_service(agent, agent_tools=links)
-    svc.tool_repo.get.side_effect = [tool, kb_tool, tool, kb_tool]
+    svc.tool_repo.get.side_effect = [tool, kb_tool, tool]  # snapshot x2, then validation
 
     await svc.put_draft(
         agent.id,

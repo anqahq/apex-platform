@@ -14,8 +14,9 @@ from apex.repositories.audit_log_repository import AuditLogRepository
 from apex.services.guardrail_service import GuardrailService
 from apex.services.pii_detector import PiiDetector
 from apex.repositories.agent_repository import AgentRepository
-from apex.repositories.chat_event_repository import ChatEventRepository
+from apex.repositories.chat_event_repository import REPLAY_SOURCE, ChatEventRepository
 from apex.repositories.tool_repository import AgentToolRepository, ToolRepository
+from apex.services.agent_overlay import AgentView
 from apex.services.api_tool_service import ApiToolService
 from apex.services.rag_tool_service import RAGToolService
 from apex.storage.conversation_state import (
@@ -129,6 +130,7 @@ class ChatService:
         attachments: Optional[list[dict]] = None,
         source: str = "portal",
         token_id: Optional[UUID] = None,
+        agent_view: Optional[AgentView] = None,
     ):
         """Chat with an agent; see ``_chat``. Owns the scoped model client for the request."""
         with self.tracer.start_as_current_span(
@@ -148,6 +150,7 @@ class ChatService:
                         attachments=attachments,
                         source=source,
                         token_id=token_id,
+                        agent_view=agent_view,
                     )
                 except BaseException as e:
                     record_error(span, e)
@@ -165,6 +168,7 @@ class ChatService:
         attachments: Optional[list[dict]] = None,
         source: str = "portal",
         token_id: Optional[UUID] = None,
+        agent_view: Optional[AgentView] = None,
     ):
         """Chat with an agent.
 
@@ -177,6 +181,8 @@ class ChatService:
             conversation_id: Optional conversation ID for continuing a conversation
             source: Traffic source label recorded in ChatEvent (portal/widget/api/slack)
             token_id: AgentPublicToken.id for external sessions; None for internal
+            agent_view: Config to run instead of the stored agent (replay); the agent row is
+                still loaded for the organization check and is never changed
 
         Returns:
             Chat response with assistant message and metadata
@@ -193,11 +199,13 @@ class ChatService:
                 initial_messages = [ChatMessage.from_stored(m) for m in state.messages]
 
         # Get agent with tools
-        agent = await self.agent_repo.get_with_tools(agent_id)
-        if not agent:
+        stored = await self.agent_repo.get_with_tools(agent_id)
+        if not stored:
             raise ValidationError(f"Agent {agent_id} not found")
-        if agent.organization_id != organization_id:
+        if stored.organization_id != organization_id:
             raise ValidationError(f"Agent {agent_id} does not belong to organization {organization_id}")
+        replay = source == REPLAY_SOURCE
+        agent: Any = agent_view if agent_view is not None else stored
 
         if self.quota_service:
             await self.quota_service.check(organization_id)
@@ -335,7 +343,7 @@ class ChatService:
                 if tool_model.tool_type != "api":
                     continue
                 try:
-                    tool_specs.append(self.api_tool_service.create_tool_spec(tool_model))
+                    tool_specs.append(self.api_tool_service.create_tool_spec(tool_model, replay=replay))
                     logger.info("Loaded API tool: %s", tool_model.name)
                 except Exception as e:
                     logger.warning("Failed to load API tool %s: %s", tool_model.name, e)
@@ -510,7 +518,7 @@ class ChatService:
         if self.quota_service:
             await self.quota_service.record(organization_id, usage.total_tokens)
 
-        if self.webhook_service:
+        if self.webhook_service and not replay:
             await self.webhook_service.fire_event(
                 org_id=organization_id,
                 event="conversation.ended",

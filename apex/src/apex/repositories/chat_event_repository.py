@@ -4,11 +4,24 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import Integer, delete, func, select
+from sqlalchemy import ColumnElement, Integer, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from apex.models.chat_event import ChatEvent
 from apex.repositories.base import BaseRepository
+
+
+REPLAY_SOURCE = "replay"
+
+
+def _window(
+    organization_id: UUID, since: datetime, include_replay: bool
+) -> list[ColumnElement[bool]]:
+    """Filter for monitoring queries: one org, since a time, replay traffic only on request."""
+    conditions = [ChatEvent.organization_id == organization_id, ChatEvent.created_at >= since]
+    if not include_replay:
+        conditions.append(or_(ChatEvent.source.is_(None), ChatEvent.source != REPLAY_SOURCE))
+    return conditions
 
 
 class ChatEventRepository(BaseRepository[ChatEvent]):
@@ -50,7 +63,7 @@ class ChatEventRepository(BaseRepository[ChatEvent]):
     def _since(self, days: int) -> datetime:
         return datetime.now(timezone.utc) - timedelta(days=days)
 
-    async def get_summary(self, organization_id: UUID, days: int = 7) -> dict[str, Any]:
+    async def get_summary(self, organization_id: UUID, days: int = 7, include_replay: bool = False) -> dict[str, Any]:
         since = self._since(days)
         result = await self.session.execute(
             select(
@@ -63,8 +76,7 @@ class ChatEventRepository(BaseRepository[ChatEvent]):
                     func.sum(func.cast(~ChatEvent.success, Integer)), 0
                 ).label("error_count"),
             ).where(
-                ChatEvent.organization_id == organization_id,
-                ChatEvent.created_at >= since,
+                *_window(organization_id, since, include_replay),
             )
         )
         row = result.one()
@@ -79,7 +91,7 @@ class ChatEventRepository(BaseRepository[ChatEvent]):
             "error_rate": round(int(row.error_count) / total, 4) if total else 0.0,
         }
 
-    async def get_daily_usage(self, organization_id: UUID, days: int = 7) -> list[dict[str, Any]]:
+    async def get_daily_usage(self, organization_id: UUID, days: int = 7, include_replay: bool = False) -> list[dict[str, Any]]:
         since = self._since(days)
         result = await self.session.execute(
             select(
@@ -87,8 +99,7 @@ class ChatEventRepository(BaseRepository[ChatEvent]):
                 func.count(ChatEvent.id).label("requests"),
                 func.coalesce(func.sum(ChatEvent.total_tokens), 0).label("tokens"),
             ).where(
-                ChatEvent.organization_id == organization_id,
-                ChatEvent.created_at >= since,
+                *_window(organization_id, since, include_replay),
             ).group_by(
                 func.date_trunc("day", ChatEvent.created_at)
             ).order_by(
@@ -104,12 +115,11 @@ class ChatEventRepository(BaseRepository[ChatEvent]):
             for row in result.all()
         ]
 
-    async def get_tool_stats(self, organization_id: UUID, days: int = 7) -> list[dict[str, Any]]:
+    async def get_tool_stats(self, organization_id: UUID, days: int = 7, include_replay: bool = False) -> list[dict[str, Any]]:
         since = self._since(days)
         result = await self.session.execute(
             select(ChatEvent.tool_names, ChatEvent.agent_id).where(
-                ChatEvent.organization_id == organization_id,
-                ChatEvent.created_at >= since,
+                *_window(organization_id, since, include_replay),
                 ChatEvent.tool_call_count > 0,
             )
         )
@@ -139,7 +149,7 @@ class ChatEventRepository(BaseRepository[ChatEvent]):
                 break
         return total
 
-    async def get_agent_breakdown(self, organization_id: UUID, days: int = 7) -> list[dict[str, Any]]:
+    async def get_agent_breakdown(self, organization_id: UUID, days: int = 7, include_replay: bool = False) -> list[dict[str, Any]]:
         since = self._since(days)
         result = await self.session.execute(
             select(
@@ -148,8 +158,7 @@ class ChatEventRepository(BaseRepository[ChatEvent]):
                 func.coalesce(func.sum(ChatEvent.total_tokens), 0).label("tokens"),
                 func.coalesce(func.avg(ChatEvent.duration_ms), 0).label("avg_latency_ms"),
             ).where(
-                ChatEvent.organization_id == organization_id,
-                ChatEvent.created_at >= since,
+                *_window(organization_id, since, include_replay),
             ).group_by(ChatEvent.agent_id)
         )
         return [

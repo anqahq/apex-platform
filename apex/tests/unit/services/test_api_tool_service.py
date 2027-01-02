@@ -1,5 +1,7 @@
 """Tests for HTTP API tool config validation and parameter models."""
 
+from unittest.mock import AsyncMock
+
 import pytest
 
 from apex.services.api_tool_service import (
@@ -52,3 +54,36 @@ def test_parameters_model_builds_fields() -> None:
 def test_parameters_model_empty() -> None:
     M = _parameters_model_from_schema(None, "empty_tool")
     assert M().model_dump(exclude_none=True) == {}
+
+
+async def _run_tool(method: str, replay: bool):
+    from unittest.mock import MagicMock, patch
+
+    from apex.services.api_tool_service import ApiToolService
+
+    tool = MagicMock()
+    tool.name, tool.description = "t", "d"
+    tool.config = {"method": method, "url": "https://example.com/x"}
+    spec = ApiToolService().create_tool_spec(tool, replay=replay)
+    with patch("apex.services.api_tool_service.httpx.AsyncClient") as client:
+        response = MagicMock(status_code=200, text="ok", headers={"content-type": "text/plain"})
+        http = client.return_value.__aenter__.return_value
+        http.get = http.request = http.delete = AsyncMock(return_value=response)
+        return await spec.fn({}), http
+
+
+@pytest.mark.parametrize("method", ["POST", "PUT", "PATCH", "DELETE"])
+async def test_replay_stubs_write_tools(method):
+    result, http = await _run_tool(method, replay=True)
+    assert result == {"status_code": None, "body": "not called during replay"}
+    http.get.assert_not_awaited()
+
+
+async def test_replay_still_runs_get_tools():
+    result, _ = await _run_tool("GET", replay=True)
+    assert result["status_code"] == 200
+
+
+async def test_write_tools_run_outside_replay():
+    result, _ = await _run_tool("POST", replay=False)
+    assert result["status_code"] == 200

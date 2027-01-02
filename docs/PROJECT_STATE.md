@@ -44,6 +44,7 @@ Clear an item by moving it to the relevant "done" row in the Status table, or de
 | Evaluation — batch/parallel | ✅ Done | `asyncio.gather` + semaphore |
 | Evaluation — score trends | ✅ Done | Recharts, 7/30/90-day |
 | Evaluation — test suites + regression | ✅ Done | compare delta per conversation |
+| Evaluation — replay (agent-ci B2) | ✅ Done | `POST /evaluation/test-suites/{id}/run` takes `target`: `live` (default), `draft`, `version:N` ask the agent again (`ReplayService` → `ChatService` with a detached `AgentView`, principal `replay:{run}:{item}`, `source="replay"`) and judge the new transcript (stored in `evaluation_scores.replayed_messages`); `saved` re-judges the saved answers. Non-GET API tools return a stub in replay; no webhooks; quota counts; monitoring hides `replay` unless `?include_replay=true`. |
 | Evaluation — weak spot clustering | ✅ Done | |
 | Monitoring | ✅ Done | ChatEvent model, MonitoringService, `/monitoring` routes + portal page |
 | Multi-tenancy (org + members + roles) | ✅ Done | org isolation verified (Phase 0 audit complete) |

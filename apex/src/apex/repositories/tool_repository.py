@@ -39,6 +39,18 @@ class ToolRepository(BaseRepository[Tool]):
         )
         return result.scalar_one_or_none()
 
+    async def get_many_for_org(self, ids: list[UUID], organization_id: UUID) -> list[Tool]:
+        """The org's tools with these ids, knowledge base loaded (ids of other orgs are dropped)."""
+        if not ids:
+            return []
+        result = await self.session.execute(
+            select(Tool)
+            .where(Tool.id.in_(ids), Tool.organization_id == organization_id)
+            .options(selectinload(Tool.knowledge_base))
+        )
+        by_id = {t.id: t for t in result.scalars().all()}
+        return [by_id[i] for i in ids if i in by_id]
+
     async def get_org_knowledge_base(
         self, knowledge_base_id: UUID, organization_id: UUID
     ) -> Optional[KnowledgeBase]:
