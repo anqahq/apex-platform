@@ -68,18 +68,32 @@ class SsoHandler(Protocol):
     def extract_role(self, assertion: SamlAssertion, cfg) -> str: ...
 
 
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+def normalize_public_base_url(public_base_url: str) -> str:
+    """scheme://host[:port][/path] with no trailing slash and no explicit default port, so the
+    SP URLs and the request meta derived from it always agree (https://x:443 == https://x)."""
+    base = urlsplit(public_base_url.strip())
+    scheme = base.scheme or "http"
+    port = base.port
+    netloc = base.hostname or "localhost"
+    if ":" in netloc:
+        netloc = f"[{netloc}]"
+    if port is not None and port != _DEFAULT_PORTS.get(scheme):
+        netloc = f"{netloc}:{port}"
+    return f"{scheme}://{netloc}{base.path.rstrip('/')}"
+
+
 def saml_request_meta(public_base_url: str, path: str, query: Mapping[str, str]) -> dict:
     """SAML request description built from the configured public URL, never from the
     incoming Host/scheme: behind the portal proxy the API sees an internal host."""
-    base = urlsplit(public_base_url)
-    scheme = base.scheme or "http"
-    host = base.hostname or "localhost"
-    port = str(base.port or (443 if scheme == "https" else 80))
+    base = urlsplit(normalize_public_base_url(public_base_url))
     return {
-        "https": "on" if scheme == "https" else "off",
-        "http_host": host,
-        "server_port": port,
-        "script_name": f"{base.path.rstrip('/')}{path}",
+        "https": "on" if base.scheme == "https" else "off",
+        "http_host": base.hostname,
+        "server_port": str(base.port or _DEFAULT_PORTS[base.scheme]),
+        "script_name": f"{base.path}{path}",
         "get_data": dict(query),
         "post_data": {},
     }

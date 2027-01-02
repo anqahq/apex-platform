@@ -13,6 +13,8 @@ logger = logging.getLogger(__name__)
 
 _RT_PREFIX = "refresh_token"
 _BRUTE_PREFIX = "login_attempts"
+_ASSERTION_PREFIX = "saml_assertion"
+_ASSERTION_TTL = 3600  # well above any assertion NotOnOrAfter window
 
 
 def _rt_key(token_hash: str) -> str:
@@ -33,14 +35,14 @@ class RefreshTokenStore:
     def __init__(self, redis: Any | None):
         self.redis = redis
 
-    async def issue(self, user_id: str, org_id: str, role: str) -> str:
+    async def issue(self, user_id: str, org_id: str, role: str, sso: bool = False) -> str:
         token, token_hash = create_refresh_token()
         if self.redis is None:
             logger.warning(
                 "Redis unavailable — refresh token issued but not stored; cannot be invalidated"
             )
             return token
-        payload = json.dumps({"user_id": user_id, "org_id": org_id, "role": role})
+        payload = json.dumps({"user_id": user_id, "org_id": org_id, "role": role, "sso": sso})
         ttl = settings.refresh_token_expire_days * 86400
         await self.redis.setex(_rt_key(token_hash), ttl, payload)
         return token
@@ -56,6 +58,21 @@ class RefreshTokenStore:
             raise ServiceUnavailableError("Token refresh requires Redis")
         raw = await self.redis.get(_rt_key(_hash(refresh_token)))
         return json.loads(raw) if raw else None
+
+
+class AssertionReplayGuard:
+    """Remembers SAML assertion ids per org until they can no longer be valid; no-op without Redis."""
+
+    def __init__(self, redis: Any | None):
+        self.redis = redis
+
+    async def claim(self, org_id: str, assertion_id: str, ttl: int = _ASSERTION_TTL) -> bool:
+        """True the first time an id is seen for the org, False on a repeat (atomic SET NX)."""
+        if self.redis is None:
+            logger.warning("Redis unavailable — SAML assertion replay protection is off")
+            return True
+        key = f"{_ASSERTION_PREFIX}:{org_id}:{_hash(assertion_id)}"
+        return bool(await self.redis.set(key, "1", ex=ttl, nx=True))
 
 
 class LoginThrottle:

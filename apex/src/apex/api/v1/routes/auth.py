@@ -2,11 +2,12 @@
 
 import logging
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import APIRouter, Body, Depends, Request, Response, status
 from fastapi.responses import RedirectResponse
 
-from apex.api.dependencies import require_feature, require_permission
+from apex.api.dependencies import get_current_user_from_token, require_feature, require_permission
 from apex.api.middleware import get_request_id
 from apex.api.providers import AuthServiceDep, CurrentUser
 from apex.api.rate_limit import ip_rate_limit
@@ -89,9 +90,15 @@ async def get_current_user_info(current_user: CurrentUser, service: AuthServiceD
 
 
 @router.post("/switch-org", response_model=TokenResponse)
-async def switch_organization(body: SwitchOrgRequest, current_user: CurrentUser, service: AuthServiceDep):
-    """Switch active organization and return new token pair."""
-    return token_response(await service.switch_org(current_user, body.org_id))
+async def switch_organization(
+    body: SwitchOrgRequest,
+    current_user: CurrentUser,
+    service: AuthServiceDep,
+    claims: dict = Depends(get_current_user_from_token),
+):
+    """Switch active organization and return new token pair (SSO sessions stay in their org)."""
+    confined_to = UUID(claims["org_id"]) if claims.get("sso") else None
+    return token_response(await service.switch_org(current_user, body.org_id, confined_to))
 
 
 @router.post("/invite", status_code=status.HTTP_201_CREATED)

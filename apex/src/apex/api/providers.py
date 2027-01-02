@@ -25,7 +25,7 @@ from apex.repositories.user_repository import MembershipRepository, UserReposito
 from apex.core.signup import effective_allow_signup
 from apex.services.model_bootstrap import build_model_bootstrap
 from apex.services.auth_service import AuthService
-from apex.services.auth_tokens import LoginThrottle, RefreshTokenStore
+from apex.services.auth_tokens import AssertionReplayGuard, LoginThrottle, RefreshTokenStore
 from apex.services.role_service import RoleService
 from apex.services.knowledge_service import KnowledgeService
 from apex.storage.vector_store import ApexVectorStore, create_vector_store
@@ -105,6 +105,7 @@ def get_auth_service(
         role_service=RoleService(db),
         refresh_tokens=RefreshTokenStore(redis),
         throttle=LoginThrottle(redis),
+        assertion_replay=AssertionReplayGuard(redis),
         allow_signup=effective_allow_signup(settings.allow_signup, settings.environment),
         model_bootstrap=build_model_bootstrap(db),
     )

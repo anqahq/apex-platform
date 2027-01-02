@@ -185,6 +185,7 @@ class TokenData(BaseModel):
     org_role: str  # Role in current organization
     permissions: List[str]  # Flattened permissions
     orgs: List[Dict[str, Any]]  # All organizations user belongs to
+    sso: bool = False  # Session came from SSO: confined to org_id
 
 
 def create_access_token(
@@ -197,6 +198,7 @@ def create_access_token(
     permissions: List[str],
     orgs: List[Dict[str, Any]],
     expires_delta: Optional[timedelta] = None,
+    sso: bool = False,
 ) -> str:
     """Create a JWT access token."""
     now = datetime.now(timezone.utc)
@@ -211,6 +213,7 @@ def create_access_token(
         "org_role": org_role,
         "permissions": permissions,
         "orgs": orgs,
+        "sso": sso,
         "exp": expire,
         "iat": now,
     }

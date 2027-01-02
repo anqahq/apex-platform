@@ -1,9 +1,11 @@
 """Authentication use cases: register, login, refresh, org switch, invites, SSO."""
 
+import logging
 import secrets
 from dataclasses import dataclass
 from uuid import UUID, uuid4
 
+from pydantic import EmailStr, TypeAdapter, ValidationError as PydanticValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from apex.core.config import settings
@@ -26,9 +28,10 @@ from apex.models.user import Organization, OrganizationMember, User
 from apex.repositories.role_repository import RoleRepository
 from apex.repositories.sso_repository import SsoConfigRepository
 from apex.repositories.user_repository import MembershipRepository, MembershipRow, UserRepository
-from apex.services.auth_tokens import LoginThrottle, RefreshTokenStore
+from apex.services.auth_tokens import AssertionReplayGuard, LoginThrottle, RefreshTokenStore
 from apex.services.model_bootstrap import ModelBootstrap
 from apex.services.role_service import RoleService
+from apex.services.sso_registry import normalize_public_base_url
 
 
 @dataclass(frozen=True)
@@ -61,9 +64,23 @@ def sso_required_message(slug: str, *, sso_enabled: bool = True) -> str:
     return f"This organization requires SSO. Use /api/v1/auth/saml/{slug}/login"
 
 
+_EMAIL = TypeAdapter(EmailStr)
+SSO_DENIED_MESSAGE = "SSO sign-in is not available for this account"
+
+
+def normalize_email(email: str) -> str:
+    """Same normalisation the register/login request schemas apply (EmailStr)."""
+    try:
+        return _EMAIL.validate_python(email)
+    except PydanticValidationError:
+        raise AuthenticationError("SAML assertion carries no valid email") from None
+
+
 def saml_sp_urls(slug: str) -> tuple[str, str]:
-    base = settings.public_base_url.rstrip("/")
+    base = normalize_public_base_url(settings.public_base_url)
     return f"{base}/api/v1/auth/saml/{slug}/metadata", f"{base}/api/v1/auth/saml/{slug}/acs"
+
+logger = logging.getLogger(__name__)
 
 
 class AuthService:
@@ -79,7 +96,9 @@ class AuthService:
         throttle: LoginThrottle,
         allow_signup: bool,
         model_bootstrap: ModelBootstrap | None = None,
+        assertion_replay: AssertionReplayGuard | None = None,
     ):
+        self.assertion_replay = assertion_replay or AssertionReplayGuard(None)
         self.model_bootstrap = model_bootstrap
         self.allow_signup = allow_signup
         self.session = session
@@ -98,6 +117,7 @@ class AuthService:
         member: OrganizationMember,
         orgs: list[dict],
         refresh_token: str,
+        sso: bool = False,
     ) -> AuthSession:
         if user.is_super_admin:
             permissions = ["*"]
@@ -112,14 +132,22 @@ class AuthService:
             org_role=member.role,
             permissions=permissions,
             orgs=orgs,
+            sso=sso,
         )
         return AuthSession(user, organization, member, orgs, permissions, access_token, refresh_token)
 
     async def _issue(
-        self, user: User, organization: Organization, member: OrganizationMember, orgs: list[dict]
+        self,
+        user: User,
+        organization: Organization,
+        member: OrganizationMember,
+        orgs: list[dict],
+        sso: bool = False,
     ) -> AuthSession:
-        refresh = await self.refresh_tokens.issue(str(user.id), str(organization.id), member.role)
-        return await self._open_session(user, organization, member, orgs, refresh)
+        refresh = await self.refresh_tokens.issue(
+            str(user.id), str(organization.id), member.role, sso=sso
+        )
+        return await self._open_session(user, organization, member, orgs, refresh, sso=sso)
 
     async def signup_open(self) -> bool:
         return self.allow_signup or not await self.users.any_exists()
@@ -220,10 +248,11 @@ class AuthService:
         if not membership:
             raise ForbiddenError("Organization membership not found")
         member, organization = membership
-        orgs = org_summaries(await self.memberships.list_active(user.id))
+        sso = bool(payload.get("sso"))
+        orgs = org_summaries([membership] if sso else await self.memberships.list_active(user.id))
 
         await self.refresh_tokens.revoke(refresh_token)
-        return await self._issue(user, organization, member, orgs)
+        return await self._issue(user, organization, member, orgs, sso=sso)
 
     async def logout(self, refresh_token: str | None) -> None:
         if refresh_token:
@@ -238,13 +267,20 @@ class AuthService:
         permissions = await self.role_service.resolve_permissions(user.id, memberships[0][1].id)
         return memberships, permissions
 
-    async def switch_org(self, user: User, org_id: str) -> AuthSession:
+    async def switch_org(
+        self, user: User, org_id: str, confined_to: UUID | None = None
+    ) -> AuthSession:
+        """confined_to: the only org an SSO session may act in (None for password sessions)."""
+        if confined_to is not None and UUID(org_id) != confined_to:
+            raise ForbiddenError("This session is limited to its SSO organization")
         membership = await self.memberships.get_active(user.id, UUID(org_id))
         if not membership:
             raise ForbiddenError("User is not a member of this organization")
         member, organization = membership
-        orgs = org_summaries(await self.memberships.list_active(user.id))
-        return await self._issue(user, organization, member, orgs)
+        active = [membership] if confined_to is not None else await self.memberships.list_active(user.id)
+        return await self._issue(
+            user, organization, member, org_summaries(active), sso=confined_to is not None
+        )
 
     async def invite(self, inviter: User, email: str, name: str | None) -> tuple[InviteResult, UUID]:
         """Returns the result and the inviting organization id."""
@@ -310,37 +346,55 @@ class AuthService:
         return cfg
 
     async def sso_login(self, cfg: SsoConfig, assertion, handler) -> AuthSession:
+        """Sign in through the org's IdP. The session is confined to that org: an assertion proves
+        identity to this org only, so it never opens the user's other organizations."""
+        assertion_id = getattr(assertion, "assertion_id", None)
+        if assertion_id and not await self.assertion_replay.claim(str(cfg.organization_id), assertion_id):
+            raise AuthenticationError("SAML assertion has already been used")
         member = await self._provision_sso_member(assertion, cfg, handler)
-        memberships = await self.memberships.list_active(member.user_id)
         user = await self.users.get(member.user_id)
         organization = await self.memberships.get_organization(cfg.organization_id)
         if user is None or organization is None:
             raise ProcessingError("SSO account could not be resolved")
-        return await self._issue(user, organization, member, org_summaries(memberships))
+        return await self._issue(
+            user, organization, member, org_summaries([(member, organization)]), sso=True
+        )
 
     async def _provision_sso_member(self, assertion, cfg: SsoConfig, handler) -> OrganizationMember:
-        user = await self.users.get_by_email(assertion.email)
+        """Linking rule: an assertion never attaches an existing account to an org it does not
+        already belong to (or was invited to); only a brand-new email gets an account."""
+        email = normalize_email(assertion.email)
+        user = await self.users.get_by_email(email)
         name = handler.extract_name(assertion, cfg)
         role = handler.extract_role(assertion, cfg)
 
         if user is None:
             user = await self.users.add(
                 User(
-                    email=assertion.email,
+                    email=email,
                     name=name,
                     password_hash=get_password_hash(secrets.token_urlsafe(32)),
                     is_active=True,
                     is_super_admin=False,
                 )
             )
-
-        member = await self.memberships.get_any(user.id, cfg.organization_id)
-        if member is None:
-            member = OrganizationMember(
-                user_id=user.id, organization_id=cfg.organization_id, role=role, is_active=True
+            member = await self.memberships.add(
+                OrganizationMember(
+                    user_id=user.id, organization_id=cfg.organization_id, role=role, is_active=True
+                )
             )
-            self.session.add(member)
         else:
+            member = await self.memberships.get_any(user.id, cfg.organization_id)
+            if member is None:
+                logger.warning("SSO refused: existing account without membership in org %s", cfg.organization_id)
+                raise ForbiddenError(SSO_DENIED_MESSAGE)
+            pending_invite = not user.is_active and user.invite_token is not None
+            if pending_invite:
+                user.is_active = True
+                user.invite_token = None
+                member.is_active = True
+            elif not user.is_active or not member.is_active:
+                raise ForbiddenError(SSO_DENIED_MESSAGE)
             if name:
                 user.name = name
             member.role = role

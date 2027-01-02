@@ -91,7 +91,7 @@ See `.env.example` for the full list with comments.
 
 **Known limit:** behind the portal alone, all browsers share one rate-limit bucket (the API sees the portal as the client; the portal drops client-sent `X-Forwarded-For`, `Forwarded` and `X-Real-IP`). A reverse proxy in front of the portal does not change that, because the portal does not pass the client address on. For per-client limits the proxy must reach the API directly (route `/api/` to the API, as in the nginx example below), overwrite `X-Forwarded-For` with the real client IP, and be listed in `APEX_TRUSTED_PROXIES`.
 
-**SAML SSO URLs:** the SP entity id, ACS URL and the Destination check are built from `PUBLIC_BASE_URL`, not from the request's Host, so they hold behind the portal proxy. Set `PUBLIC_BASE_URL` to the origin the browser and the IdP use (the portal origin when the browser only talks to the portal, e.g. `https://apex.example.com`) and `PORTAL_URL` to the portal origin; register `<PUBLIC_BASE_URL>/api/v1/auth/saml/<org-slug>/acs` at the IdP. After changing `PUBLIC_BASE_URL`, save the SSO config again so the stored entity id and ACS URL follow.
+**SAML SSO URLs:** the SP entity id, ACS URL and the Destination check are built from `PUBLIC_BASE_URL`, not from the request's Host, so they hold behind the portal proxy. Set `PUBLIC_BASE_URL` to the origin the browser and the IdP use (the portal origin when the browser only talks to the portal, e.g. `https://apex.example.com`) and `PORTAL_URL` to the portal origin; register `<PUBLIC_BASE_URL>/api/v1/auth/saml/<org-slug>/acs` at the IdP. **Account linking:** an assertion never attaches an existing account to an org it is not already a member of (or invited to): such a sign-in is refused (403); an unknown email gets a new SSO-only account. An SSO session can only act in the SSO org (no org switching), and a repeated assertion id is refused (401). `PUBLIC_BASE_URL` must be an absolute `http(s)` URL with a host; the API refuses to start otherwise, and an explicit default port (`:443`/`:80`) is treated as absent. After changing `PUBLIC_BASE_URL`, save the SSO config again so the stored entity id and ACS URL follow.
 
 ### Using OpenRouter
 
@@ -182,6 +182,7 @@ server {
         proxy_pass http://localhost:8000;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
     }
 
     location / {
@@ -191,6 +192,12 @@ server {
     }
 }
 ```
+
+> **The `/api/` block reaches the API directly**, so the API port (8000) must be reachable
+> from the proxy. `docker-compose.release.yml` does not publish it (the portal proxies
+> `/api` internally); publish it on the proxy host only (e.g. `127.0.0.1:8000:8000`) or
+> run the proxy on the compose network. Set `APEX_TRUSTED_PROXIES` to the proxy address so
+> `X-Forwarded-For` is believed for per-client rate limits.
 
 > **This config exposes the whole control plane** — appropriate when every route is
 > behind org-member auth and only trusted/internal users reach it. To serve **external,
