@@ -1,0 +1,161 @@
+# Release stack: prebuilt images, no source mounts, one published port (the portal).
+# Installed by scripts/install.sh, which writes the required .env. See docs/deployment.md.
+#   docker compose -f docker-compose.release.yml up -d
+# Local model (Ollama): COMPOSE_PROFILES=local (set by the installer when you pick it).
+
+x-apex-env: &apex-env
+  DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:?run scripts/install.sh to create .env}@postgres:5432/${POSTGRES_DB:-apex_db}
+  SECRET_KEY: ${SECRET_KEY:?run scripts/install.sh to create .env}
+  APEX_ENCRYPTION_KEY: ${APEX_ENCRYPTION_KEY:?run scripts/install.sh to create .env}
+  APEX_SHARED_KEY_ENV_VARS: ${APEX_SHARED_KEY_ENV_VARS:-}
+  APEX_ALLOW_PRIVATE_MODEL_URLS: ${APEX_ALLOW_PRIVATE_MODEL_URLS:-false}
+  APEX_FEATURES: ${APEX_FEATURES-retention}
+  APEX_ALLOW_SIGNUP: ${APEX_ALLOW_SIGNUP:-false}
+  REDIS_URL: redis://redis:6379/0
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  DEBUG: "false"
+  LANGSMITH_TRACING: "false"
+  EMBEDDING_PROVIDER: openai_compatible
+  EMBEDDING_MODEL: ${EMBEDDING_MODEL:-BAAI/bge-small-en-v1.5}
+  EMBEDDING_BASE_URL: http://embeddings:8080/v1
+  EMBEDDING_QUERY_PREFIX: "Represent this sentence for searching relevant passages: "
+
+services:
+  redis:
+    image: redis:7-alpine
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks: [apex_network]
+    restart: unless-stopped
+
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run scripts/install.sh to create .env}
+      POSTGRES_DB: ${POSTGRES_DB:-apex_db}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks: [apex_network]
+    restart: unless-stopped
+
+  # The model downloads on first start; the API does not wait for it.
+  embeddings:
+    image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.10
+    command: ["--model-id", "${EMBEDDING_MODEL:-BAAI/bge-small-en-v1.5}", "--port", "8080"]
+    environment:
+      HUGGINGFACE_HUB_CACHE: /data
+    volumes:
+      - embeddings_cache:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 120s
+    networks: [apex_network]
+    restart: unless-stopped
+
+  apex:
+    image: ghcr.io/anqahq/apex-api:${APEX_VERSION:-latest}
+    environment:
+      <<: *apex-env
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:3000}
+      PORTAL_URL: ${PORTAL_URL:-http://localhost:3000}
+      RUN_MIGRATIONS_ON_STARTUP: ${RUN_MIGRATIONS_ON_STARTUP:-true}
+      APEX_BOOTSTRAP_PROVIDER: ${APEX_BOOTSTRAP_PROVIDER:-}
+      APEX_BOOTSTRAP_MODEL: ${APEX_BOOTSTRAP_MODEL:-}
+      APEX_BOOTSTRAP_BASE_URL: ${APEX_BOOTSTRAP_BASE_URL:-}
+      APEX_BOOTSTRAP_API_KEY: ${APEX_BOOTSTRAP_API_KEY:-}
+    command: >
+      sh -c 'if [ "$${RUN_MIGRATIONS_ON_STARTUP}" = "true" ]; then alembic upgrade head; fi &&
+      exec uvicorn apex.api.main:app --host 0.0.0.0 --port 8000'
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health/ready"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    networks: [apex_network]
+    restart: unless-stopped
+
+  apex-worker:
+    image: ghcr.io/anqahq/apex-api:${APEX_VERSION:-latest}
+    environment:
+      <<: *apex-env
+    command: ["python", "-m", "apex.worker"]
+    depends_on:
+      apex:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks: [apex_network]
+    restart: unless-stopped
+    stop_grace_period: 60s
+
+  # The only published port. The portal proxies /api/v1/* to the API at runtime.
+  portal:
+    image: ghcr.io/anqahq/apex-portal:${APEX_VERSION:-latest}
+    environment:
+      APEX_API_INTERNAL_URL: http://apex:8000
+    ports:
+      - "${APEX_PORT:-3000}:3000"
+    depends_on:
+      apex:
+        condition: service_healthy
+    networks: [apex_network]
+    restart: unless-stopped
+
+  # Local model, enabled with COMPOSE_PROFILES=local.
+  ollama:
+    profiles: ["local"]
+    image: ollama/ollama:latest
+    volumes:
+      - ollama_data:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+    networks: [apex_network]
+    restart: unless-stopped
+
+  # One-shot: pulls the model into the ollama volume, then exits.
+  ollama-pull:
+    profiles: ["local"]
+    image: ollama/ollama:latest
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint: ["ollama", "pull", "${APEX_LOCAL_MODEL:-qwen2.5:3b}"]
+    depends_on:
+      ollama:
+        condition: service_healthy
+    networks: [apex_network]
+    restart: "no"
+
+networks:
+  apex_network:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  redis_data:
+  embeddings_cache:
+  ollama_data:
