@@ -1,0 +1,234 @@
+"""Apply an `apex.yaml` manifest to an organization and export an agent back to one."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Literal
+from uuid import UUID, uuid4
+
+from apex.core.exceptions import ConflictError, NotFoundError, UnprocessableError, ValidationError
+from apex.manifest import (
+    Lookup,
+    Manifest,
+    ManifestJudge,
+    ManifestSuite,
+    agent_to_manifest,
+    case_to_messages,
+    manifest_to_config,
+    messages_to_case,
+)
+from apex.manifest.schema import MANIFEST_VERSION
+from apex.ml.evaluation.judge import DEFAULT_JUDGE_PROMPT_TEMPLATE
+from apex.models.agent import Agent
+from apex.repositories.agent_repository import AgentRepository
+from apex.repositories.evaluation_repository import (
+    EvaluationJudgeConfigRepository,
+    SavedConversationRepository,
+    TestSuiteRepository,
+)
+from apex.repositories.model_ref_repository import ModelRefRepository
+from apex.repositories.tool_repository import ToolRepository
+from apex.services.agent_service import AgentService
+
+ApplyMode = Literal["draft", "ship", "create"]
+NIL_USER = UUID(int=0)
+SHIP_NOTE = "applied manifest"
+
+
+@dataclass(frozen=True)
+class ApplyResult:
+    agent_id: UUID
+    mode: ApplyMode
+    created: bool
+    draft: bool
+    shipped: bool
+    judge_id: UUID | None
+    suite_ids: list[UUID]
+
+
+def _first_by_name(items: list[Any]) -> dict[str, UUID]:
+    """name -> id; the oldest item wins when names repeat."""
+    return {item.name: item.id for item in reversed(items)}
+
+
+class ManifestService:
+    def __init__(
+        self,
+        agents: AgentService,
+        agent_repo: AgentRepository,
+        tool_repo: ToolRepository,
+        model_ref_repo: ModelRefRepository,
+        judge_repo: EvaluationJudgeConfigRepository,
+        saved_repo: SavedConversationRepository,
+        suite_repo: TestSuiteRepository,
+    ) -> None:
+        self.agents = agents
+        self.agent_repo = agent_repo
+        self.tool_repo = tool_repo
+        self.model_ref_repo = model_ref_repo
+        self.judge_repo = judge_repo
+        self.saved_repo = saved_repo
+        self.suite_repo = suite_repo
+
+    async def _lookup(self, org_id: UUID) -> Lookup:
+        return Lookup(
+            models=_first_by_name(await self.model_ref_repo.list_all_for_org(org_id)),
+            tools=_first_by_name(await self.tool_repo.list_for_org(org_id)),
+            knowledge=_first_by_name(await self.tool_repo.list_knowledge_bases(org_id)),
+        )
+
+    async def _default_model_ref(self, org_id: UUID) -> UUID:
+        default = await self.agent_repo.get_default(org_id)
+        if default is None:
+            raise ValidationError("agent.model is required: the organization has no agent to take a default from")
+        return default.model_ref_id
+
+    async def _create_agent(self, org_id: UUID, user_id: UUID | None, manifest: Manifest, config: dict) -> Agent:
+        model_ref_id = UUID(config["model_ref_id"]) if "model_ref_id" in config else await self._default_model_ref(org_id)
+        agent = await self.agents.create_agent(
+            name=manifest.agent.name,
+            organization_id=org_id,
+            model_ref_id=model_ref_id,
+            system_message=config.get("system_message"),
+            temperature=config.get("temperature"),
+            max_tokens=config.get("max_tokens"),
+            tool_ids=[UUID(t) for t in config.get("tool_ids", [])],
+            knowledge_base_ids=[UUID(k) for k in config.get("knowledge_base_ids", [])],
+            user_id=user_id,
+        )
+        if "guardrail_config" in config:
+            await self.agents.update_agent(
+                agent.id, org_id, guardrail_config=config["guardrail_config"], user_id=user_id
+            )
+        return agent
+
+    async def _write_agent(
+        self, org_id: UUID, user_id: UUID | None, manifest: Manifest, config: dict, mode: ApplyMode
+    ) -> tuple[Agent, bool, bool, bool]:
+        """(agent, created, draft_written, shipped)."""
+        existing = await self.agent_repo.get_by_name(org_id, manifest.agent.name)
+        if mode == "create" and existing is not None:
+            raise ConflictError(f"Agent {manifest.agent.name!r} already exists; use mode draft or ship")
+        if existing is None:
+            return await self._create_agent(org_id, user_id, manifest, config), True, False, False
+        await self.agents.put_draft(existing.id, org_id, config)
+        if mode == "draft":
+            return existing, False, True, False
+        shipped = await self.agents.ship_draft(existing.id, org_id, user_id, note=SHIP_NOTE)
+        return shipped or existing, False, False, shipped is not None
+
+    async def _upsert_judge(self, org_id: UUID, judge: ManifestJudge, model_ref_id: UUID) -> UUID:
+        existing = await self.judge_repo.get_by_name(org_id, judge.name)
+        changes = {
+            k: v
+            for k, v in (("rubric", judge.rubric), ("prompt_template", judge.prompt_template))
+            if v is not None
+        }
+        if existing is not None:
+            if changes:
+                await self.judge_repo.update(existing.id, **changes)
+            return existing.id
+        created = await self.judge_repo.create(
+            name=judge.name,
+            organization_id=org_id,
+            model_ref_id=model_ref_id,
+            **{"prompt_template": DEFAULT_JUDGE_PROMPT_TEMPLATE, **changes},
+        )
+        return created.id
+
+    async def _upsert_suite(
+        self, org_id: UUID, user_id: UUID | None, agent_id: UUID, suite: ManifestSuite
+    ) -> UUID:
+        existing = next(
+            (s for s in await self.suite_repo.list_for_agent(org_id, agent_id) if s.name == suite.name),
+            None,
+        )
+        current = await self.saved_repo.get_many_for_org(
+            [UUID(str(i)) for i in (existing.saved_conversation_ids if existing else [])], org_id
+        )
+        by_label = {s.label: s for s in current}
+        case_ids: list[str] = []
+        for case in suite.cases:
+            messages = case_to_messages(case)
+            saved = by_label.get(case.name)
+            if saved is not None:
+                await self.saved_repo.update(saved.id, messages=messages)
+                case_ids.append(str(saved.id))
+                continue
+            created = await self.saved_repo.create(
+                organization_id=org_id,
+                conversation_id=uuid4(),
+                user_id=user_id or NIL_USER,
+                label=case.name,
+                agent_id=agent_id,
+                messages=messages,
+            )
+            case_ids.append(str(created.id))
+        fields = {"saved_conversation_ids": case_ids, "run_on_change": suite.run_on_change}
+        if existing is not None:
+            await self.suite_repo.update(existing.id, **fields)
+            return existing.id
+        created_suite = await self.suite_repo.create(
+            name=suite.name, organization_id=org_id, agent_id=agent_id, **fields
+        )
+        return created_suite.id
+
+    async def apply(
+        self, org_id: UUID, user_id: UUID | None, manifest: Manifest, mode: ApplyMode
+    ) -> ApplyResult:
+        resolved = manifest_to_config(manifest, await self._lookup(org_id))
+        if resolved.errors:
+            raise UnprocessableError("; ".join(resolved.errors))
+        try:
+            agent, created, draft, shipped = await self._write_agent(
+                org_id, user_id, manifest, resolved.config, mode
+            )
+        except ValueError as e:
+            raise UnprocessableError(str(e))
+        judge_id = (
+            await self._upsert_judge(
+                org_id,
+                manifest.judge,
+                UUID(resolved.config["model_ref_id"]) if "model_ref_id" in resolved.config else agent.model_ref_id,
+            )
+            if manifest.judge
+            else None
+        )
+        suite_ids = [await self._upsert_suite(org_id, user_id, agent.id, s) for s in manifest.suites]
+        return ApplyResult(agent.id, mode, created, draft, shipped, judge_id, suite_ids)
+
+    async def export(
+        self, org_id: UUID, agent_id: UUID, *, draft: bool = False, judge_name: str | None = None
+    ) -> Manifest:
+        agent = await self.agent_repo.get(agent_id)
+        if agent is None or agent.organization_id != org_id:
+            raise NotFoundError(f"Agent {agent_id} not found")
+        config = (agent.draft_config if draft else None) or await self.agents.get_live_config(agent_id, org_id)
+        if config is None:
+            raise NotFoundError(f"Agent {agent_id} not found")
+        lookup = await self._lookup(org_id)
+        by_id = {str(i): n for n, i in lookup.models.items()}, {str(i): n for n, i in lookup.tools.items()}, {
+            str(i): n for n, i in lookup.knowledge.items()
+        }
+        judge = await self._export_judge(org_id, judge_name) if judge_name else None
+        return Manifest(
+            version=MANIFEST_VERSION,
+            agent=agent_to_manifest(agent.name, config, *by_id),
+            judge=judge,
+            suites=[await self._export_suite(org_id, s) for s in await self.suite_repo.list_for_agent(org_id, agent_id)],
+        )
+
+    async def _export_judge(self, org_id: UUID, name: str) -> ManifestJudge:
+        judge = await self.judge_repo.get_by_name(org_id, name)
+        if judge is None:
+            raise NotFoundError(f"Judge config {name!r} not found")
+        return ManifestJudge(name=judge.name, rubric=judge.rubric, prompt_template=judge.prompt_template)
+
+    async def _export_suite(self, org_id: UUID, suite: Any) -> ManifestSuite:
+        saved = await self.saved_repo.get_many_for_org(
+            [UUID(str(i)) for i in suite.saved_conversation_ids or []], org_id
+        )
+        cases = [messages_to_case(s.label, s.messages) for s in saved]
+        return ManifestSuite(
+            name=suite.name, run_on_change=suite.run_on_change, cases=[c for c in cases if c]
+        )

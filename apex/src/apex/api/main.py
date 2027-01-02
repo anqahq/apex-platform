@@ -26,6 +26,7 @@ from apex.api.dependencies import require_feature
 from apex.api.error_handlers import register_error_handlers
 from apex.api.v1.routes import agents, auth, chat, connections, evaluation, knowledge, model_refs, monitoring, schedules, tools, webhooks
 from apex.api.v1.routes.meta import router as meta_router
+from apex.api.v1.routes.manifest import router as manifest_router
 from apex.api.v1.routes.api_keys import router as api_keys_router
 from apex.api.v1.routes.audit_logs import router as audit_logs_router
 from apex.api.v1.routes.roles import router as roles_router
@@ -411,6 +412,7 @@ app.include_router(audit_logs_router, prefix="/api/v1")
 app.include_router(roles_router, prefix="/api/v1")
 app.include_router(orgs_router, prefix="/api/v1")
 app.include_router(meta_router, prefix="/api/v1")
+app.include_router(manifest_router, prefix="/api/v1")
 
 # Public runtime plane — safe to expose to the internet. No control-plane routes.
 app.include_router(health_router)

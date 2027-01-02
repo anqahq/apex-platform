@@ -41,6 +41,15 @@ class AgentRepository(BaseRepository[Agent]):
         )
         return result.scalar_one_or_none()
 
+    async def get_by_name(self, organization_id: UUID, name: str) -> Optional[Agent]:
+        result = await self.session.execute(
+            select(Agent)
+            .where(Agent.organization_id == organization_id, Agent.name == name)
+            .order_by(Agent.created_at)
+            .limit(1)
+        )
+        return result.scalar_one_or_none()
+
     async def get_default(self, organization_id: UUID) -> Optional[Agent]:
         """The org's default agent, else its most recently updated one."""
         result = await self.session.execute(

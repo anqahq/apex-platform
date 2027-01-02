@@ -55,6 +55,13 @@ Versions and drafts (always on):
 - `GET /agents/{id}/draft` returns it (404 if none); `DELETE /agents/{id}/draft` discards it (204).
 - `POST /agents/{id}/draft/ship` (body `{note?}`) applies the draft to the agent, clears it, and records two versions: "before shipping draft" (the old config) and the shipped config carrying your note. Returns the updated agent.
 
+Manifest (`apex.yaml`, schema `docs/manifest.schema.json`, version `1`):
+
+- `POST /manifest/apply` body `{manifest, mode}` (`manifest` is the parsed `apex.yaml` as JSON; `mode` is `draft` (default), `ship` or `create`). Model, tool and knowledge base names are resolved in the org; unknown names give 422 listing all of them (tools are never created). The agent is matched by `agent.name`: `create` fails (409) if it exists, `draft` and `ship` create it live when it does not exist yet. For an existing agent `draft` writes the draft and `ship` writes it and ships it (note "applied manifest"). Only the keys the manifest sets are written, the rest comes from the live config (same path as `PUT /agents/{id}/draft`): an omitted `tools`, `knowledge` or `guardrails` keeps the current value, `tools: []` detaches all. A new agent without `agent.model` takes the model of the org's default agent.
+- `judge` is upserted by name (its model is the agent's model; an existing judge keeps its model). `suites` are upserted by name for this agent: each case becomes a saved conversation holding the user turns (plus the `reference` answer, flagged), and the suite's conversation list is replaced by the manifest's cases.
+- `GET /agents/{id}/manifest` exports the live config (`?draft=true`: the draft) and the agent's suites; `?judge=<name>` adds that judge config.
+- Response of apply: `{agent_id, mode, created, draft, shipped, judge_config_id, suite_ids}`.
+
 ---
 
 ## Knowledge bases

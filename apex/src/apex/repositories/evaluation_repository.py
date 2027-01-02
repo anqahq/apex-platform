@@ -40,6 +40,21 @@ class SavedConversationRepository(BaseRepository[SavedConversation]):
         )
         return result.scalar_one_or_none()
 
+    async def get_many_for_org(
+        self, ids: list[UUID], organization_id: UUID
+    ) -> list[SavedConversation]:
+        """The org's saved conversations with these ids, in the order of ``ids``."""
+        if not ids:
+            return []
+        result = await self.session.execute(
+            select(SavedConversation).where(
+                SavedConversation.id.in_(ids),
+                SavedConversation.organization_id == organization_id,
+            )
+        )
+        by_id = {s.id: s for s in result.scalars().all()}
+        return [by_id[i] for i in ids if i in by_id]
+
     async def list_by_organization(
         self,
         organization_id: UUID,
@@ -121,6 +136,20 @@ class EvaluationJudgeConfigRepository(BaseRepository[EvaluationJudgeConfig]):
                 EvaluationJudgeConfig.id == id,
                 EvaluationJudgeConfig.organization_id == organization_id,
             )
+        )
+        return result.scalar_one_or_none()
+
+    async def get_by_name(
+        self, organization_id: UUID, name: str
+    ) -> Optional[EvaluationJudgeConfig]:
+        result = await self.session.execute(
+            select(EvaluationJudgeConfig)
+            .where(
+                EvaluationJudgeConfig.organization_id == organization_id,
+                EvaluationJudgeConfig.name == name,
+            )
+            .order_by(EvaluationJudgeConfig.created_at)
+            .limit(1)
         )
         return result.scalar_one_or_none()
 
@@ -469,6 +498,14 @@ class TestSuiteRepository(BaseRepository[TestSuite]):
             )
         )
         return result.scalar_one_or_none()
+
+    async def list_for_agent(self, organization_id: UUID, agent_id: UUID) -> list[TestSuite]:
+        result = await self.session.execute(
+            select(TestSuite)
+            .where(TestSuite.organization_id == organization_id, TestSuite.agent_id == agent_id)
+            .order_by(TestSuite.created_at)
+        )
+        return list(result.scalars().all())
 
     async def list_by_organization(
         self,

@@ -409,6 +409,10 @@ class AgentService:
             return None
         return agent
 
+    async def get_live_config(self, agent_id: UUID, organization_id: UUID) -> Optional[dict]:
+        agent = await self._get_org_agent(agent_id, organization_id)
+        return await self._snapshot_config(agent) if agent else None
+
     async def get_draft(self, agent_id: UUID, organization_id: UUID) -> Optional[dict]:
         agent = await self._get_org_agent(agent_id, organization_id)
         return agent.draft_config if agent else None
