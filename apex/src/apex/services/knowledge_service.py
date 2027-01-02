@@ -18,6 +18,7 @@ from apex.repositories.knowledge_repository import (
 )
 from apex.repositories.tool_repository import ToolRepository
 from apex.services.embedding_errors import embedding_failure_message, is_transient_embedding_error
+from apex.services.name_conflicts import knowledge_base_name_taken
 from apex.storage.vector_store import ApexVectorStore
 
 if TYPE_CHECKING:
@@ -117,13 +118,14 @@ class KnowledgeService:
                     break
                 counter += 1
 
-        kb = await self.kb_repo.create(
-            name=name,
-            slug=slug,
-            description=description,
-            organization_id=organization_id,
-            meta_data=metadata or {},
-        )
+        async with knowledge_base_name_taken(name):
+            kb = await self.kb_repo.create(
+                name=name,
+                slug=slug,
+                description=description,
+                organization_id=organization_id,
+                meta_data=metadata or {},
+            )
 
         logger.info(f"Created knowledge base: {name} (id: {kb.id})")
         return kb
@@ -161,7 +163,8 @@ class KnowledgeService:
             update_data["meta_data"] = metadata
 
         if update_data:
-            updated_kb = await self.kb_repo.update(knowledge_base_id, **update_data)
+            async with knowledge_base_name_taken(update_data.get("name")):
+                updated_kb = await self.kb_repo.update(knowledge_base_id, **update_data)
             if updated_kb is None:
                 raise NotFoundError(f"Knowledge base {knowledge_base_id} not found")
             logger.info(f"Updated knowledge base: {kb.name} (id: {kb.id})")
