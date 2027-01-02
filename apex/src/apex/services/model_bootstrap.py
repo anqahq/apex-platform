@@ -62,8 +62,7 @@ class ModelBootstrap:
             async with self.session.begin_nested():
                 await self._create(organization_id, actor_id)
         except Exception as e:
-            reason = str(e).replace(self.config.api_key, "***") if self.config.api_key else str(e)
-            logger.warning("Model bootstrap skipped (%s): %s", type(e).__name__, reason)
+            logger.warning("Model bootstrap skipped (%s)", type(e).__name__)
 
     async def _create(self, organization_id: UUID, actor_id: UUID) -> None:
         cfg = self.config

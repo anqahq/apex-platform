@@ -3,6 +3,8 @@
 #   docker compose -f docker-compose.release.yml up -d
 # Local model (Ollama): COMPOSE_PROFILES=local (set by the installer when you pick it).
 
+name: apex-release
+
 x-apex-env: &apex-env
   DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:?run scripts/install.sh to create .env}@postgres:5432/${POSTGRES_DB:-apex_db}
   SECRET_KEY: ${SECRET_KEY:?run scripts/install.sh to create .env}
@@ -117,7 +119,9 @@ services:
     environment:
       APEX_API_INTERNAL_URL: http://apex:8000
     ports:
-      - "${APEX_PORT:-3000}:3000"
+      # Loopback by default: the first registrant becomes owner and gets the bootstrapped key.
+      # APEX_BIND=0.0.0.0 exposes it to the network; only do that with signup controls in place.
+      - "${APEX_BIND:-127.0.0.1}:${APEX_PORT:-3000}:3000"
     depends_on:
       apex:
         condition: service_healthy
@@ -127,7 +131,7 @@ services:
   # Local model, enabled with COMPOSE_PROFILES=local.
   ollama:
     profiles: ["local"]
-    image: ollama/ollama:latest
+    image: ollama/ollama:0.40.0
     volumes:
       - ollama_data:/root/.ollama
     healthcheck:
@@ -141,7 +145,7 @@ services:
   # One-shot: pulls the model into the ollama volume, then exits.
   ollama-pull:
     profiles: ["local"]
-    image: ollama/ollama:latest
+    image: ollama/ollama:0.40.0
     environment:
       OLLAMA_HOST: http://ollama:11434
     entrypoint: ["ollama", "pull", "${APEX_LOCAL_MODEL:-qwen2.5:3b}"]

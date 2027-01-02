@@ -176,6 +176,7 @@ class ConnectionService:
     ) -> tuple[Connection, Optional[ModelRef]]:
         """Create a connection and, when ``default_model`` is given, its ModelRef (one transaction)."""
         conn = await self.create_connection(**fields)
+        default_model = (default_model or "").strip()
         if not default_model or self._model_refs is None:
             return conn, None
         model_ref = await self._model_refs.create(
