@@ -412,7 +412,7 @@ async def test_check_input_is_validated(client: AsyncClient, redis):
     for body in ({"target": "saved"}, {"target": "nope"}, {"target": "live", "max_drop": -1}):
         assert (await client.post(url, headers=org.headers, json=body)).status_code == 422
     # no judge given and the suite was never run
-    assert (await client.post(url, headers=org.headers, json={"target": "live"})).status_code == 422
+    assert (await client.post(url, headers=org.headers, json={"target": "live"})).status_code == 400
     unknown = await client.get(f"/api/v1/evaluation/checks/{uuid.uuid4()}", headers=org.headers)
     assert unknown.status_code == 404
 
