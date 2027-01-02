@@ -12,7 +12,9 @@ from apex.core.config import settings
 from apex.core.exceptions import BadGatewayError, ConflictError, NotFoundError, ValidationError
 from apex.core.secret_box import encrypt, is_configured
 from apex.models.connection import Connection
+from apex.models.model_ref import ModelRef
 from apex.repositories.connection_repository import ConnectionRepository
+from apex.repositories.model_ref_repository import ModelRefRepository
 from apex.core.url_guard import Resolver, UrlBlockedError, system_resolver
 from apex.runtime.providers import (
     ensure_provider_allowed,
@@ -82,6 +84,7 @@ class ConnectionService:
         self,
         repo: ConnectionRepository,
         *,
+        model_refs: ModelRefRepository | None = None,
         http_client_factory: Callable[[], httpx.AsyncClient] = httpx.AsyncClient,
         model_cache: ModelListCache | None = None,
         clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
@@ -93,6 +96,7 @@ class ConnectionService:
         resolver: Resolver = system_resolver,
     ):
         self.repo = repo
+        self._model_refs = model_refs
         self._http_client_factory = http_client_factory
         self._model_cache = model_cache or ModelListCache()
         self._clock = clock
@@ -166,6 +170,22 @@ class ConnectionService:
         )
         logger.info(f"Created connection {conn.id} ({conn.name})")
         return conn
+
+    async def create_connection_with_model(
+        self, *, default_model: Optional[str] = None, **fields: Any
+    ) -> tuple[Connection, Optional[ModelRef]]:
+        """Create a connection and, when ``default_model`` is given, its ModelRef (one transaction)."""
+        conn = await self.create_connection(**fields)
+        if not default_model or self._model_refs is None:
+            return conn, None
+        model_ref = await self._model_refs.create(
+            organization_id=conn.organization_id,
+            name=default_model,
+            runtime_id=default_model,
+            connection_id=conn.id,
+            config={},
+        )
+        return conn, model_ref
 
     async def get_connection(self, connection_id: UUID, organization_id: UUID) -> Optional[Connection]:
         return await self.repo.get_for_org(connection_id, organization_id)
