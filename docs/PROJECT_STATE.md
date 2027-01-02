@@ -10,13 +10,13 @@ non-obvious fact is discovered, update this file in the same commit.
 - The forward plan lives in `docs/planning/` (ROADMAP + phases).
 - This file is the **present**: status + evolving facts.
 
-_Last updated: 2026-12-25 (E7 scope cut)_
+_Last updated: 2027-01-02 (quality loop docs: README positioning, docs/ci.md, docs/packs.md)_
 
 ---
 
 ## Active focus
 
-**E7 scope cut — fine-tuning export, experiments, playbooks and placeholders removed; optional features behind `APEX_FEATURES`.** See `planning/rebuild/E7_SCOPE_CUT.md`.
+**Quality loop** — one-command install, replay/checks, CLI + Action, improve loop and packs are in `main`; docs in `README.md`, `docs/ci.md`, `docs/packs.md`. Plan: `planning/quality-loop/`. (Before it: the E7 scope cut, `planning/rebuild/E7_SCOPE_CUT.md`.)
 
 ---
 
@@ -55,7 +55,7 @@ Clear an item by moving it to the relevant "done" row in the Status table, or de
 | OSS readiness (Phase 0) | 🟡 Partial | LICENSE, enterprise gate, docs. Public repo `anqahq/apex-platform`. CI green on every check since 2026-12-24 (E0B), and all 12 checks are required on `main`. See `planning/rebuild/E0_PUBLIC_AND_CI.md` |
 | Docker Compose dev stack | ✅ Done | |
 | Self-querying RAG (Phase 1.1) | ✅ Done | `QueryParser` + `self_querying_enabled` agent flag + portal toggle |
-| Scores → improvement loop | ❌ TODO | how judge/human scores drive model/prompt choices |
+| Scores → improvement loop (improve-loop C1–C3) | ✅ Done | `POST /evaluation/improvements` (fix suggester: asks the org's judge model for a diagnosis, new instructions and missing topics for a weak-spot cluster; writes only the agent's draft, a "Weak spot: <theme>" suite and a check of the draft on it, never the live config). Portal: **Evaluation → Weak Spots** → **Suggest a fix** (`ImprovementPanel`: edit and **Save as draft**, **Open the check**), check page `/evaluation/checks/[checkId]` (Before / After / Change per item, **Ship draft** with confirm). A person always ships; no auto-ship. Plan: `planning/quality-loop/`. |
 | Schema definition | ❌ TODO | no LLM-driven schema analysis |
 | Guardrails (Phase 1.2) | ✅ Done | Provider registry (`apex/guardrails/`): Pattern, Noop, Lakera, Perspective. `GuardrailService` orchestrator. `guardrail_config` per-check schema `{checks: {injection, toxicity, off_topic, confidence}, max_*_chars}`. Portal UI + `low_confidence` flag. Credentials via existing connections table. |
 | Production hardening — auth + rate limiting + input validation (Phase 1.3) | ✅ Done | JWT 15 min, refresh tokens + rotation, brute-force lockout. Rate limiting: IP/user/org-keyed. Input validation: chat 8000-char cap, file MIME allowlist + 50 MB cap + filename sanitization. `/health` (DB+Redis probe, 200/503), `/ready` (startup gate), JSON structured logging (prod), `error_type` stripped from 500 in prod. |
