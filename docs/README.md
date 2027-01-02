@@ -10,7 +10,7 @@ agents. Each kind of knowledge has exactly one home, so nothing drifts.
 | **What's done / current status** | [`PROJECT_STATE.md`](PROJECT_STATE.md) | present |
 | **A non-obvious fact / gotcha / key path** | [`PROJECT_STATE.md`](PROJECT_STATE.md) → "Facts worth caching" | present |
 | **Why a change was made** | [`DECISIONS.md`](DECISIONS.md) | past |
-| **What we're building next / the plan** | [`planning/rebuild/`](planning/rebuild/README.md) — **the current plan of record** | future |
+| **What we're building next / the plan** | [`planning/quality-loop/`](planning/quality-loop/README.md) — **the current plan of record** (positioning + quality loop) | future |
 | **Architecture, layers, coding rules, nav** | [`/CLAUDE.md`](../CLAUDE.md) | stable |
 | **How to run / install the product** | [`/README.md`](../README.md) | stable |
 
@@ -25,7 +25,9 @@ agents. Each kind of knowledge has exactly one home, so nothing drifts.
    changed; this shows the intent and the rejected alternative. Enforced by the
    `commit-msg` hook (see below).
 4. **`docs/planning/`** — *the future.*
-   ⚠️ **[`planning/rebuild/`](planning/rebuild/README.md) is the plan of record.** The
+   ⚠️ **[`planning/quality-loop/`](planning/quality-loop/README.md) is the plan of record**
+   (positioning, CI for agents, improve loop, packs, one-command install);
+   [`planning/rebuild/`](planning/rebuild/README.md) is the finished plan before it. The
    older roadmap, implementation plan and numbered docs in `planning/phases/` describe
    earlier directions — read them as history, **do not continue that sequence.**
    `archive/` holds superseded plans.
