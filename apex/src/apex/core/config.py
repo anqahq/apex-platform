@@ -1,11 +1,32 @@
 """Application configuration."""
 
+import ipaddress
+from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from apex.core.features import DEFAULT_FEATURES, parse_features
+
+Network = ipaddress.IPv4Network | ipaddress.IPv6Network
+
+
+@lru_cache(maxsize=8)
+def parse_trusted_proxies(raw: str) -> tuple[Network, ...]:
+    networks: list[Network] = []
+    for part in raw.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        try:
+            networks.append(ipaddress.ip_network(part, strict=False))
+        except ValueError as exc:
+            raise ValueError(
+                f"APEX_TRUSTED_PROXIES entry {part!r} is not an IP address or CIDR network"
+            ) from exc
+    return tuple(networks)
+
 
 class Settings(BaseSettings):
     """Application settings."""
@@ -27,6 +48,12 @@ class Settings(BaseSettings):
     apex_shared_key_env_vars: str = ""
     # Allow loopback/private/compose-internal hosts as base_url for ollama/openai_compatible
     apex_allow_private_model_urls: bool = False
+    # First registration on the server gets this model (connection + model ref + default judge).
+    # The key is stored encrypted like a pasted key; APEX_BOOTSTRAP_* is never readable as a shared env key.
+    apex_bootstrap_provider: str = ""
+    apex_bootstrap_model: str = ""
+    apex_bootstrap_base_url: str = ""
+    apex_bootstrap_api_key: SecretStr | None = None
     algorithm: str = "HS256"
     access_token_expire_minutes: int = 15
     refresh_token_expire_days: int = 7
@@ -118,6 +145,15 @@ class Settings(BaseSettings):
     # Feature switches: comma-separated names (schedules, webhooks, sso, custom_roles,
     # agent_versioning, retention). Setting it replaces the default; empty = all off.
     apex_features: str = DEFAULT_FEATURES
+
+    # Reverse proxies whose X-Forwarded-For is believed (comma list of IPs/CIDRs). Empty = trust none.
+    apex_trusted_proxies: str = ""
+
+    @field_validator("apex_trusted_proxies")
+    @classmethod
+    def _check_trusted_proxies(cls, value: str) -> str:
+        parse_trusted_proxies(value)
+        return value
 
     @property
     def features(self) -> frozenset[str]:

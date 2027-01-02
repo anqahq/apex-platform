@@ -116,3 +116,52 @@ async def test_permission_migration_gives_custom_agent_role_connections_view(cli
     assert "connections:view" in rows["builder"] and "agents:create" in rows["builder"]
     assert "connections:view" not in rows["viewer"]
     assert rows["has-it"].count("connections:view") == 1
+
+
+@pytest.mark.asyncio
+async def test_create_connection_with_default_model_creates_model_ref(client: AsyncClient):
+    token = await register_and_login(
+        client, f"dm-{uuid.uuid4().hex[:8]}@test.com", "Test1234!", f"Org-{uuid.uuid4().hex[:8]}"
+    )
+    headers = {"Authorization": f"Bearer {token}"}
+
+    created = await client.post("/api/v1/connections", headers=headers, json={
+        "name": "one-step", "connection_type": "vendor_api", "provider": "mock",
+        "auth_type": "none", "default_model": "mock-small",
+    })
+    assert created.status_code == 201, created.text
+    body = created.json()
+    assert body["default_model_ref_id"]
+
+    ref = await client.get(f"/api/v1/model-refs/{body['default_model_ref_id']}", headers=headers)
+    assert ref.status_code == 200
+    assert ref.json()["runtime_id"] == "mock-small"
+    assert ref.json()["connection_id"] == body["id"]
+
+
+@pytest.mark.asyncio
+async def test_create_connection_without_default_model_has_no_model_ref(client: AsyncClient):
+    token = await register_and_login(
+        client, f"nm-{uuid.uuid4().hex[:8]}@test.com", "Test1234!", f"Org-{uuid.uuid4().hex[:8]}"
+    )
+    headers = {"Authorization": f"Bearer {token}"}
+    created = await client.post("/api/v1/connections", headers=headers, json={
+        "name": "plain", "connection_type": "vendor_api", "provider": "mock", "auth_type": "none",
+    })
+    assert created.status_code == 201, created.text
+    assert created.json()["default_model_ref_id"] is None
+    assert (await client.get("/api/v1/model-refs", headers=headers)).json() == []
+
+
+@pytest.mark.asyncio
+async def test_failed_connection_create_leaves_no_model_ref(client: AsyncClient):
+    token = await register_and_login(
+        client, f"fm-{uuid.uuid4().hex[:8]}@test.com", "Test1234!", f"Org-{uuid.uuid4().hex[:8]}"
+    )
+    headers = {"Authorization": f"Bearer {token}"}
+    bad = await client.post("/api/v1/connections", headers=headers, json={
+        "name": "bad", "connection_type": "vendor_api", "provider": "openai",
+        "auth_type": "stored", "default_model": "gpt-4o-mini",
+    })
+    assert bad.status_code == 422 or bad.status_code == 400, bad.text
+    assert (await client.get("/api/v1/model-refs", headers=headers)).json() == []

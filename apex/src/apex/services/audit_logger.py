@@ -6,19 +6,11 @@ from uuid import UUID
 from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from apex.core.client_ip import get_client_ip
 from apex.core.database import get_db
 from apex.repositories.audit_log_repository import AuditLogRepository
 
 logger = logging.getLogger(__name__)
-
-
-def _client_ip(request: Request) -> str | None:
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    if request.client:
-        return request.client.host
-    return None
 
 
 def _uuid_or_none(value: str | None) -> UUID | None:
@@ -62,7 +54,7 @@ class AuditLogger:
                 action=action,
                 resource_type=resource_type,
                 resource_id=str(resource_id) if resource_id is not None else None,
-                ip_address=_client_ip(request),
+                ip_address=get_client_ip(request),
                 user_agent=request.headers.get("user-agent"),
                 payload=payload,
             )

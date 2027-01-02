@@ -58,3 +58,8 @@ This project uses:
 ## API Integration
 
 The frontend connects to the Apex backend API. Make sure the backend is running and configured in `.env.local`.
+
+The browser calls a same-origin `/api/v1/*`; a Next route handler proxies it to the API at
+runtime. `APEX_API_INTERNAL_URL` sets that upstream base. It defaults to `http://localhost:8000`
+under `npm run dev` (no Docker needed) and to `http://apex:8000` in a production build (the
+compose service name). Set it when the API runs elsewhere.

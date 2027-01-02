@@ -26,7 +26,8 @@ function buildSnippet(
   config: typeof EMPTY_SNIPPET_CONFIG,
 ): string {
   const src = typeof window !== "undefined" ? `${window.location.origin}/widget.js` : "/widget.js"
-  const apiBase = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000"
+  const apiBase =
+    process.env.NEXT_PUBLIC_API_URL || (typeof window !== "undefined" ? window.location.origin : "")
   return [
     `<script`,
     `  src="${src}"`,
