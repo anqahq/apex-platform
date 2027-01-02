@@ -1,5 +1,6 @@
 """Knowledge ingestion & processing service."""
 
+import asyncio
 import logging
 import re
 from collections.abc import Awaitable
@@ -339,7 +340,7 @@ class KnowledgeService:
         if not kb:
             raise NotFoundError(f"Knowledge base {knowledge_base_id} not found")
 
-        all_chunks = self._split_into_chunks(documents, chunk_size, chunk_overlap)
+        all_chunks = await asyncio.to_thread(self._split_into_chunks, documents, chunk_size, chunk_overlap)
         logger.info(
             f"Split {len(documents)} documents into {len(all_chunks)} chunks for KB {kb.name}"
         )

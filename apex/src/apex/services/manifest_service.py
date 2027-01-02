@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import math
+from dataclasses import dataclass, replace
 from typing import Any, Literal
 from uuid import UUID, uuid4
 
@@ -54,6 +55,35 @@ def made_by_manifest(saved: Any) -> bool:
     return all(m.get("role") == "user" or m.get("reference") is True for m in saved.messages or [])
 
 
+def _bad_text(text: str, where: str) -> str | None:
+    if "\x00" in text:
+        return f"{where} contains a NUL character"
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return f"{where} contains a lone surrogate (not valid text)"
+    return None
+
+
+def unstorable(value: Any, where: str) -> str | None:
+    """Where `value` holds what the database cannot store as JSON (a NUL in a string, a date, a set...), else None."""
+    if isinstance(value, str):
+        return _bad_text(value, where)
+    if isinstance(value, float):
+        return None if math.isfinite(value) else f"{where} is NaN or infinite"
+    if value is None or isinstance(value, (bool, int)):
+        return None
+    if isinstance(value, list):
+        children = ((f"{where}[{i}]", v) for i, v in enumerate(value))
+    elif isinstance(value, dict):
+        children = ((f"{where}.{k}", v) for k, v in value.items())
+        if bad := next((k for k in value if not isinstance(k, str) or _bad_text(k, where)), None):
+            return f"{where}: key {bad!r} must be a plain string"
+    else:
+        return f"{where} holds a {type(value).__name__}; only strings, numbers, booleans, lists and maps are allowed (quote it)"
+    return next((msg for path, v in children if (msg := unstorable(v, path))), None)
+
+
 def _first_by_name(items: list[Any]) -> dict[str, UUID]:
     """name -> id; the oldest item wins when names repeat."""
     return {item.name: item.id for item in reversed(items)}
@@ -97,6 +127,24 @@ class ManifestService:
         if default is None:
             raise ValidationError("agent.model is required: the organization has no agent to take a default from")
         return default.model_ref_id
+
+    async def preflight_create(self, org_id: UUID, manifest: Manifest, new_knowledge: set[str]) -> None:
+        """Raise what `apply(mode="create")` would raise, before anything is written.
+
+        `new_knowledge`: names of knowledge bases the caller is about to create."""
+        if await self.agent_repo.get_by_name(org_id, manifest.agent.name) is not None:
+            raise ConflictError(f"Agent {manifest.agent.name!r} already exists")
+        if manifest.judge and await self.judge_repo.get_by_name(org_id, manifest.judge.name) is not None:
+            raise ConflictError(f"Judge config {manifest.judge.name!r} already exists")
+        if problem := unstorable(manifest.model_dump(), "apex.yaml"):
+            raise UnprocessableError(problem)
+        lookup = await self._lookup(org_id)
+        planned = replace(lookup, knowledge={**lookup.knowledge, **{n: uuid4() for n in new_knowledge}})
+        resolved = manifest_to_config(manifest, planned)
+        if resolved.errors:
+            raise UnprocessableError("; ".join(resolved.errors))
+        if "model_ref_id" not in resolved.config:
+            await self._default_model_ref(org_id)
 
     async def _create_agent(self, org_id: UUID, user_id: UUID | None, manifest: Manifest, config: dict) -> Agent:
         model_ref_id = UUID(config["model_ref_id"]) if "model_ref_id" in config else await self._default_model_ref(org_id)
