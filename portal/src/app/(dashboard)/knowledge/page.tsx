@@ -1,6 +1,7 @@
 "use client"
 
 import { useState } from "react"
+import { PermissionGate } from "@/components/auth/PermissionGate"
 import { Button } from "@/components/ui/button"
 import { Plus, X, ArrowLeft } from "lucide-react"
 import { KnowledgeBaseList } from "@/components/knowledge/KnowledgeBaseList"
@@ -103,9 +104,11 @@ export default function KnowledgePage() {
               )}
             </div>
           </div>
-          <Button variant="outline" onClick={() => handleEditKB(selectedKB)}>
-            Edit Knowledge Base
-          </Button>
+          <PermissionGate permission="knowledge:edit">
+            <Button variant="outline" onClick={() => handleEditKB(selectedKB)}>
+              Edit Knowledge Base
+            </Button>
+          </PermissionGate>
         </div>
 
         {editingTool ? (
@@ -121,22 +124,24 @@ export default function KnowledgePage() {
             
             <div className="space-y-6">
               <div className="grid gap-6 lg:grid-cols-2">
-                <div className="space-y-4">
-                  <FileUpload
-                    kbId={selectedKB.id}
-                    onSuccess={() => {
-                      // Documents will automatically refresh via query invalidation
-                    }}
-                  />
-                </div>
-                <div className="space-y-4">
-                  <DocumentUpload
-                    kbId={selectedKB.id}
-                    onSuccess={() => {
-                      // Documents will automatically refresh via query invalidation
-                    }}
-                  />
-                </div>
+                <PermissionGate permission="knowledge:edit">
+                  <div className="space-y-4">
+                    <FileUpload
+                      kbId={selectedKB.id}
+                      onSuccess={() => {
+                        // Documents will automatically refresh via query invalidation
+                      }}
+                    />
+                  </div>
+                  <div className="space-y-4">
+                    <DocumentUpload
+                      kbId={selectedKB.id}
+                      onSuccess={() => {
+                        // Documents will automatically refresh via query invalidation
+                      }}
+                    />
+                  </div>
+                </PermissionGate>
               </div>
               <DocumentList
                 kbId={selectedKB.id}
@@ -166,10 +171,12 @@ export default function KnowledgePage() {
             Manage your knowledge bases and documents
           </p>
         </div>
-        <Button onClick={() => setShowCreateForm(true)}>
-          <Plus className="mr-2 h-4 w-4" />
-          Create Knowledge Base
-        </Button>
+        <PermissionGate permission="knowledge:create">
+          <Button onClick={() => setShowCreateForm(true)}>
+            <Plus className="mr-2 h-4 w-4" />
+            Create Knowledge Base
+          </Button>
+        </PermissionGate>
       </div>
 
       <KnowledgeBaseList

@@ -1,6 +1,7 @@
 "use client"
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { PermissionGate } from "@/components/auth/PermissionGate"
 import { Button } from "@/components/ui/button"
 import { Book, Trash2, Edit, FileText } from "lucide-react"
 import type { KnowledgeBase } from "@/lib/types/knowledge"
@@ -59,23 +60,27 @@ export function KnowledgeBaseCard({
             <CardTitle className="text-lg">{knowledgeBase.name}</CardTitle>
           </div>
           <div className="flex gap-1">
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={handleEdit}
-              className="h-8 w-8 p-0"
-            >
-              <Edit className="h-4 w-4" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={handleDelete}
-              disabled={isDeleting}
-              className="h-8 w-8 p-0 text-destructive hover:text-destructive"
-            >
-              <Trash2 className="h-4 w-4" />
-            </Button>
+            <PermissionGate permission="knowledge:edit">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={handleEdit}
+                className="h-8 w-8 p-0"
+              >
+                <Edit className="h-4 w-4" />
+              </Button>
+            </PermissionGate>
+            <PermissionGate permission="knowledge:delete">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={handleDelete}
+                disabled={isDeleting}
+                className="h-8 w-8 p-0 text-destructive hover:text-destructive"
+              >
+                <Trash2 className="h-4 w-4" />
+              </Button>
+            </PermissionGate>
           </div>
         </div>
         {knowledgeBase.description && (

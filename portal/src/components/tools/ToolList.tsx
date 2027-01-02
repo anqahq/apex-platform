@@ -114,6 +114,7 @@ export function ToolList({ onEdit }: ToolListProps) {
                       variant="ghost"
                       size="sm"
                       onClick={() => onEdit(tool)}
+                      aria-label={`Edit ${tool.name}`}
                       className="h-8 w-8 p-0"
                     >
                       <Edit className="h-4 w-4" />
@@ -124,6 +125,7 @@ export function ToolList({ onEdit }: ToolListProps) {
                     variant="ghost"
                     size="sm"
                     onClick={() => handleDelete(tool)}
+                    aria-label={`Delete ${tool.name}`}
                     disabled={isDeleting}
                     className="h-8 w-8 p-0 text-destructive hover:text-destructive"
                   >

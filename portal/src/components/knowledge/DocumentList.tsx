@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input"
 import { FileText, Trash2, Loader2, Search, Eye, CheckSquare, Square } from "lucide-react"
 import { useDocuments, useDeleteDocument, useBulkDeleteDocuments } from "@/lib/hooks/useKnowledge"
 import type { Document } from "@/lib/types/knowledge"
+import { usePermissions } from "@/lib/hooks/usePermissions"
 import { useState, useMemo } from "react"
 
 interface DocumentListProps {
@@ -14,6 +15,7 @@ interface DocumentListProps {
 }
 
 export function DocumentList({ kbId, onPreview }: DocumentListProps) {
+  const canDelete = usePermissions().hasPermission("knowledge:delete")
   const { data: documents, isLoading, error } = useDocuments(kbId)
   const deleteMutation = useDeleteDocument()
   const bulkDeleteMutation = useBulkDeleteDocuments()
@@ -214,7 +216,7 @@ export function DocumentList({ kbId, onPreview }: DocumentListProps) {
                     ))}
                   </div>
                 )}
-                {selectedIds.size > 0 && (
+                {canDelete && selectedIds.size > 0 && (
                   <div className="flex items-center gap-2">
                     <span className="text-sm text-muted-foreground">
                       {selectedIds.size} selected
@@ -248,7 +250,7 @@ export function DocumentList({ kbId, onPreview }: DocumentListProps) {
               </div>
             ) : (
               <div className="space-y-3">
-                {filteredDocuments.length > 0 && (
+                {canDelete && filteredDocuments.length > 0 && (
                   <div className="flex items-center gap-2 pb-2 border-b">
                     <Button
                       variant="ghost"
@@ -280,18 +282,20 @@ export function DocumentList({ kbId, onPreview }: DocumentListProps) {
                         isSelected ? "bg-primary/5 border-primary" : ""
                       }`}
                     >
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => handleToggleSelect(doc.id)}
-                        className="h-6 w-6 p-0 mt-0.5 flex-shrink-0"
-                      >
-                        {isSelected ? (
-                          <CheckSquare className="h-4 w-4" />
-                        ) : (
-                          <Square className="h-4 w-4" />
-                        )}
-                      </Button>
+                      {canDelete && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => handleToggleSelect(doc.id)}
+                          className="h-6 w-6 p-0 mt-0.5 flex-shrink-0"
+                        >
+                          {isSelected ? (
+                            <CheckSquare className="h-4 w-4" />
+                          ) : (
+                            <Square className="h-4 w-4" />
+                          )}
+                        </Button>
+                      )}
                       <div className="flex-1 min-w-0">
                         <div className="flex flex-wrap items-center gap-2 mb-1">
                           <FileText className="h-4 w-4 text-muted-foreground flex-shrink-0" />
@@ -337,19 +341,21 @@ export function DocumentList({ kbId, onPreview }: DocumentListProps) {
                             <Eye className="h-4 w-4" />
                           </Button>
                         )}
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => handleDelete(doc)}
-                          disabled={isDeleting}
-                          className="h-8 w-8 p-0 text-destructive hover:text-destructive flex-shrink-0"
-                        >
-                          {isDeleting ? (
-                            <Loader2 className="h-4 w-4 animate-spin" />
-                          ) : (
-                            <Trash2 className="h-4 w-4" />
-                          )}
-                        </Button>
+                        {canDelete && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => handleDelete(doc)}
+                            disabled={isDeleting}
+                            className="h-8 w-8 p-0 text-destructive hover:text-destructive flex-shrink-0"
+                          >
+                            {isDeleting ? (
+                              <Loader2 className="h-4 w-4 animate-spin" />
+                            ) : (
+                              <Trash2 className="h-4 w-4" />
+                            )}
+                          </Button>
+                        )}
                       </div>
                     </div>
                   )

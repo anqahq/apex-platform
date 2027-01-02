@@ -5,6 +5,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { BarChart3 } from "lucide-react"
 import { quotaApi, type QuotaUpdate } from "@/lib/api/quota"
 import { useAuthStore } from "@/lib/store/authStore"
+import { usePermissions } from "@/lib/hooks/usePermissions"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 
@@ -128,7 +129,7 @@ function LimitEditor({ orgId, current }: { orgId: string; current: { monthly_tok
 
 export default function UsagePage() {
   const user = useAuthStore((s) => s.user)
-  const isAdmin = user?.currentRole === "org_admin" || user?.currentRole === "super_admin"
+  const isAdmin = usePermissions().hasPermission("org:manage")
 
   const { data, isLoading, error } = useQuery({
     queryKey: ["org-quota"],

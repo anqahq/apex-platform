@@ -14,9 +14,22 @@ import {
   DialogTitle,
   DialogFooter,
 } from "@/components/ui/dialog"
+import { PermissionGate } from "@/components/auth/PermissionGate"
+import { NeedsPermission } from "@/components/auth/NeedsPermission"
 import { rolesApi, ALL_PERMISSIONS, type Role } from "@/lib/api/roles"
 
 export default function RolesPage() {
+  return (
+    <PermissionGate
+      permission="org:manage"
+      fallback={<NeedsPermission permission="org:manage" what="manage roles" />}
+    >
+      <RolesManager />
+    </PermissionGate>
+  )
+}
+
+function RolesManager() {
   const qc = useQueryClient()
   const [creating, setCreating] = useState(false)
   const [editing, setEditing] = useState<Role | null>(null)

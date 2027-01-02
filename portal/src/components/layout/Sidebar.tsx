@@ -29,6 +29,7 @@ const navigationBase: {
   href: string
   icon: typeof LayoutDashboard
   feature?: FeatureName
+  permission?: string
 }[] = [
   {
     name: "Home",
@@ -39,6 +40,12 @@ const navigationBase: {
     name: "Setup",
     href: "/setup",
     icon: ListChecks,
+  },
+  {
+    name: "Team",
+    href: "/team",
+    icon: Users,
+    permission: "org:members",
   },
   {
     name: "Agents",
@@ -85,16 +92,19 @@ const navigationBase: {
     href: "/settings/webhooks",
     icon: Webhook,
     feature: "webhooks",
+    permission: "org:manage",
   },
   {
     name: "API Keys",
     href: "/settings/api-keys",
     icon: KeyRound,
+    permission: "org:manage",
   },
   {
     name: "Audit Logs",
     href: "/settings/audit-logs",
     icon: ScrollText,
+    permission: "org:manage",
   },
 ]
 
@@ -103,15 +113,9 @@ export function Sidebar() {
   const { hasPermission } = usePermissions()
   const { isEnabled } = useFeatures()
 
-  const navigation = [
-    ...navigationBase.slice(0, 2),
-    ...(hasPermission("org:members")
-      ? [{ name: "Team", href: "/team", icon: Users } as const]
-      : []),
-    ...navigationBase.slice(2),
-  ]
+  const navigation = navigationBase
     .filter((item) => !("feature" in item && item.feature) || isEnabled(item.feature))
-    .filter((item) => item.href !== "/settings/api-keys" || hasPermission("org:manage"))
+    .filter((item) => !item.permission || hasPermission(item.permission))
 
   return (
     <div className="flex h-full w-64 flex-col border-r bg-background">
