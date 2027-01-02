@@ -25,6 +25,10 @@ class ValidationError(DomainError):
     """Input is well-formed but not acceptable."""
 
 
+class UnprocessableError(ValidationError):
+    """Well-formed input that names things which do not exist (HTTP 422)."""
+
+
 class UnsupportedMediaError(DomainError):
     """Uploaded content type is not allowed."""
 

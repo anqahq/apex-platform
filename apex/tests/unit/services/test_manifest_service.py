@@ -1,0 +1,98 @@
+"""ManifestService with mocked repositories: a manifest never wipes what it omits."""
+
+from __future__ import annotations
+
+from unittest.mock import AsyncMock, MagicMock
+from uuid import uuid4
+
+import pytest
+
+from apex.core.exceptions import ConflictError, UnprocessableError
+from apex.manifest import Manifest
+from apex.services.manifest_service import ManifestService
+
+ORG = uuid4()
+
+
+def _service(existing):
+    agents = AsyncMock()
+    agents.ship_draft.return_value = existing
+    agent_repo = AsyncMock()
+    agent_repo.get_by_name.return_value = existing
+    model_ref_repo = AsyncMock()
+    model_ref_repo.list_all_for_org.return_value = []
+    tool_repo = AsyncMock()
+    tool_repo.list_for_org.return_value = []
+    tool_repo.list_knowledge_bases.return_value = []
+    suite_repo = AsyncMock()
+    suite_repo.list_for_agent.return_value = []
+    saved_repo = AsyncMock()
+    saved_repo.get_many_for_org.return_value = []
+    saved_repo.create.return_value = MagicMock(id=uuid4())
+    suite_repo.create.return_value = MagicMock(id=uuid4())
+    service = ManifestService(
+        agents, agent_repo, tool_repo, model_ref_repo, AsyncMock(), saved_repo, suite_repo
+    )
+    return service, agents, saved_repo
+
+
+def _manifest(**extra) -> Manifest:
+    return Manifest.model_validate({"version": 1, "agent": {"name": "a", "instructions": "new"}, **extra})
+
+
+@pytest.mark.asyncio
+async def test_draft_mode_sends_only_the_keys_the_manifest_sets():
+    existing = MagicMock(id=uuid4(), model_ref_id=uuid4())
+    service, agents, _ = _service(existing)
+
+    result = await service.apply(ORG, uuid4(), _manifest(), "draft")
+
+    agents.put_draft.assert_awaited_once_with(existing.id, ORG, {"system_message": "new"})
+    agents.ship_draft.assert_not_awaited()
+    assert result.draft and not result.shipped and not result.created
+
+
+@pytest.mark.asyncio
+async def test_ship_mode_writes_the_draft_then_ships_it():
+    existing = MagicMock(id=uuid4(), model_ref_id=uuid4())
+    service, agents, _ = _service(existing)
+
+    result = await service.apply(ORG, None, _manifest(), "ship")
+
+    agents.put_draft.assert_awaited_once()
+    agents.ship_draft.assert_awaited_once()
+    assert result.shipped
+
+
+@pytest.mark.asyncio
+async def test_create_mode_refuses_an_existing_agent():
+    service, agents, _ = _service(MagicMock(id=uuid4()))
+    with pytest.raises(ConflictError):
+        await service.apply(ORG, None, _manifest(), "create")
+    agents.put_draft.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_unknown_names_fail_before_anything_is_written():
+    service, agents, _ = _service(MagicMock(id=uuid4()))
+    manifest = Manifest.model_validate(
+        {"version": 1, "agent": {"name": "a", "tools": ["ghost"], "knowledge": ["void"]}}
+    )
+    with pytest.raises(UnprocessableError) as err:
+        await service.apply(ORG, None, manifest, "draft")
+    assert "ghost" in err.value.message and "void" in err.value.message
+    agents.put_draft.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_suite_cases_are_stored_as_user_turns_only():
+    existing = MagicMock(id=uuid4(), model_ref_id=uuid4())
+    service, _, saved_repo = _service(existing)
+    manifest = _manifest(
+        suites=[{"name": "s", "cases": [{"name": "c", "turns": ["q1", "q2"]}]}]
+    )
+
+    await service.apply(ORG, None, manifest, "draft")
+
+    messages = saved_repo.create.call_args.kwargs["messages"]
+    assert messages == [{"role": "user", "content": "q1"}, {"role": "user", "content": "q2"}]

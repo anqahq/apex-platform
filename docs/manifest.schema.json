@@ -1,0 +1,261 @@
+{
+  "$defs": {
+    "ManifestAgent": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "maxLength": 255,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "instructions": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "System prompt.",
+          "title": "Instructions"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Model-ref name. Omitted: keep the agent's model (new agent: the org's default agent's).",
+          "title": "Model"
+        },
+        "temperature": {
+          "anyOf": [
+            {
+              "maximum": 2.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Temperature"
+        },
+        "max_tokens": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Tokens"
+        },
+        "tools": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Tool names. Omitted: keep the current tools; [] detaches all.",
+          "title": "Tools"
+        },
+        "knowledge": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Knowledge base names. Omitted: keep the current ones; [] detaches all.",
+          "title": "Knowledge"
+        },
+        "guardrails": {
+          "anyOf": [
+            {
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Guardrail configuration, as in the agent's guardrail_config.",
+          "title": "Guardrails"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "ManifestAgent",
+      "type": "object"
+    },
+    "ManifestCase": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "maxLength": 255,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "turns": {
+          "description": "User messages, replayed in order.",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Turns",
+          "type": "array"
+        },
+        "reference": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Expected answer, kept with the case.",
+          "title": "Reference"
+        }
+      },
+      "required": [
+        "name",
+        "turns"
+      ],
+      "title": "ManifestCase",
+      "type": "object"
+    },
+    "ManifestJudge": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "maxLength": 255,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "rubric": {
+          "anyOf": [
+            {
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rubric"
+        },
+        "prompt_template": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Judge prompt; omitted: the default judge prompt.",
+          "title": "Prompt Template"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "ManifestJudge",
+      "type": "object"
+    },
+    "ManifestSuite": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "maxLength": 255,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "run_on_change": {
+          "default": false,
+          "title": "Run On Change",
+          "type": "boolean"
+        },
+        "cases": {
+          "items": {
+            "$ref": "#/$defs/ManifestCase"
+          },
+          "title": "Cases",
+          "type": "array"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "ManifestSuite",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": 1,
+      "title": "Version",
+      "type": "integer"
+    },
+    "agent": {
+      "$ref": "#/$defs/ManifestAgent"
+    },
+    "judge": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ManifestJudge"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "suites": {
+      "items": {
+        "$ref": "#/$defs/ManifestSuite"
+      },
+      "title": "Suites",
+      "type": "array"
+    }
+  },
+  "required": [
+    "version",
+    "agent"
+  ],
+  "title": "Manifest",
+  "type": "object"
+}

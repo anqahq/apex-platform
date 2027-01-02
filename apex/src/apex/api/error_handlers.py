@@ -16,6 +16,7 @@ from apex.core.exceptions import (
     ProviderAuthError,
     ServiceUnavailableError,
     TooManyRequestsError,
+    UnprocessableError,
     UnsupportedMediaError,
     ValidationError,
 )
@@ -23,6 +24,7 @@ from apex.core.exceptions import (
 STATUS_BY_ERROR: dict[type[DomainError], int] = {
     NotFoundError: status.HTTP_404_NOT_FOUND,
     ValidationError: status.HTTP_400_BAD_REQUEST,
+    UnprocessableError: status.HTTP_422_UNPROCESSABLE_CONTENT,
     UnsupportedMediaError: status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
     PayloadTooLargeError: status.HTTP_413_CONTENT_TOO_LARGE,
     ProcessingError: status.HTTP_500_INTERNAL_SERVER_ERROR,

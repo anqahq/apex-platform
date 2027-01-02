@@ -51,6 +51,22 @@ class ToolRepository(BaseRepository[Tool]):
         by_id = {t.id: t for t in result.scalars().all()}
         return [by_id[i] for i in ids if i in by_id]
 
+    async def list_for_org(self, organization_id: UUID) -> list[Tool]:
+        """Every tool of the org (oldest first); callers map name to id."""
+        result = await self.session.execute(
+            select(Tool).where(Tool.organization_id == organization_id).order_by(Tool.created_at)
+        )
+        return list(result.scalars().all())
+
+    async def list_knowledge_bases(self, organization_id: UUID) -> list[KnowledgeBase]:
+        """Every knowledge base of the org, oldest first."""
+        result = await self.session.execute(
+            select(KnowledgeBase)
+            .where(KnowledgeBase.organization_id == organization_id)
+            .order_by(KnowledgeBase.created_at)
+        )
+        return list(result.scalars().all())
+
     async def get_org_knowledge_base(
         self, knowledge_base_id: UUID, organization_id: UUID
     ) -> Optional[KnowledgeBase]:
