@@ -68,6 +68,7 @@ def test(
     max_regressed_items: Annotated[int | None, typer.Option(min=0, help="Most items allowed to regress")] = None,
     markdown: Annotated[Path | None, typer.Option(help="Write the result as Markdown to this file")] = None,
     timeout: Annotated[float, typer.Option(min=1.0, help="Seconds to wait for the checks")] = 1800.0,
+    judge: Annotated[str | None, typer.Option(help="Judge config name; default: the `judge` of apex.yaml, else the suite's last judge")] = None,
 ) -> None:
     """Check the draft against live for each suite; exit 1 if any check fails."""
     manifest = manifest_file.load_manifest(directory)
@@ -75,8 +76,10 @@ def test(
     agent_id = checks.find_agent_id(client, manifest_file.agent_name(manifest))
     wanted = suite or manifest_file.suite_names(manifest)
     suites = checks.select_suites(client, agent_id, wanted)
+    judge_name = judge or manifest_file.judge_name(manifest)
     results = checks.run_checks(
-        client, suites, target, checks.Thresholds(max_drop, min_score, max_regressed_items), timeout
+        client, suites, target, checks.Thresholds(max_drop, min_score, max_regressed_items), timeout,
+        judge_config_id=checks.find_judge_id(client, judge_name) if judge_name else None,
     )
     typer.echo(report.render_table(results))
     if markdown:

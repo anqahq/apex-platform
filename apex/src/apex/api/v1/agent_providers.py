@@ -6,7 +6,7 @@ from uuid import UUID
 from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from apex.api.dependencies import get_current_principal
+from apex.api.dependencies import get_current_principal, require_permission
 from apex.api.v1.evaluation_providers import get_org_id
 from apex.core.database import get_db
 from apex.repositories.agent_public_token_repository import AgentPublicTokenRepository
@@ -69,5 +69,6 @@ ManifestServiceDep = Annotated[ManifestService, Depends(get_manifest_service)]
 WebhookServiceDep = Annotated[WebhookService, Depends(get_webhook_service)]
 PublicTokenServiceDep = Annotated[AgentPublicTokenService, Depends(get_public_token_service)]
 Principal = Annotated[dict, Depends(get_current_principal)]
+AgentEditor = Annotated[dict, Depends(require_permission("agents:edit"))]
 OrgId = Annotated[UUID, Depends(get_org_id)]
 UserId = Annotated[UUID | None, Depends(get_user_id)]

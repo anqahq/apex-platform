@@ -35,5 +35,10 @@ def agent_name(manifest: dict[str, Any]) -> str:
     return str(manifest["agent"]["name"])
 
 
+def judge_name(manifest: dict[str, Any]) -> str | None:
+    judge = manifest.get("judge")
+    return str(judge["name"]) if isinstance(judge, dict) and judge.get("name") else None
+
+
 def suite_names(manifest: dict[str, Any]) -> list[str]:
     return [str(s["name"]) for s in manifest.get("suites") or [] if isinstance(s, dict) and "name" in s]

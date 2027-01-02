@@ -170,7 +170,7 @@ class EvaluationScore(BaseModel):
     scores: Mapped[dict] = mapped_column(JSON, nullable=False)  # e.g. {"accuracy": 4, "tone": 5}
     raw_judge_output: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     replayed_messages: Mapped[Optional[list[dict[str, Any]]]] = mapped_column(
-        JSONB(astext_type=Text()), nullable=True
+        JSONB(astext_type=Text(), none_as_null=True), nullable=True
     )
     human_score: Mapped[Optional[float]] = mapped_column(nullable=True)
     human_comment: Mapped[Optional[str]] = mapped_column(Text, nullable=True)

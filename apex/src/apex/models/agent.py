@@ -45,7 +45,9 @@ class Agent(BaseModel):
     self_querying_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     guardrail_config: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True, default=None)
     pii_config: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True, default=None)
-    draft_config: Mapped[Optional[dict]] = mapped_column(JSONB, nullable=True, default=None)
+    draft_config: Mapped[Optional[dict]] = mapped_column(
+        JSONB(none_as_null=True), nullable=True, default=None
+    )
     accepted_mime_types: Mapped[Optional[list[str]]] = mapped_column(
         ARRAY(String),
         nullable=True,

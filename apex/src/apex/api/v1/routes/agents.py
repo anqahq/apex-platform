@@ -7,7 +7,9 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Request, Response, status
 
 from apex.api.dependencies import get_current_principal
+from apex.api.v1.agent_events import fire_agent_updated
 from apex.api.v1.agent_providers import (
+    AgentEditor,
     AgentServiceDep,
     OrgId,
     Principal,
@@ -54,7 +56,7 @@ async def create_agent(
     request: Request,
     agent_data: AgentCreate,
     org_id: OrgId,
-    user_data: Principal,
+    user_data: AgentEditor,
     agent_service: AgentServiceDep,
     audit: Audit,
 ):
@@ -158,7 +160,7 @@ async def update_agent(
     agent_data: AgentUpdate,
     org_id: OrgId,
     user_id: UserId,
-    user_data: Principal,
+    user_data: AgentEditor,
     agent_service: AgentServiceDep,
     webhook_svc: WebhookServiceDep,
     audit: Audit,
@@ -250,13 +252,15 @@ async def restore_agent_version(
     version_number: int,
     org_id: OrgId,
     user_id: UserId,
-    user_data: Principal,
+    user_data: AgentEditor,
     agent_service: AgentServiceDep,
+    webhook_svc: WebhookServiceDep,
     audit: Audit,
 ):
     agent = await agent_service.restore_version(agent_id, org_id, version_number, user_id)
     if agent is None:
         raise NotFoundError("Agent or version not found")
+    await fire_agent_updated(webhook_svc, org_id, agent_id, agent.name, ["restored_version"])
     await audit.log(
         action=Action.AGENT_UPDATED,
         resource_type="agent",
@@ -273,7 +277,7 @@ async def delete_agent(
     request: Request,
     agent_id: UUID,
     org_id: OrgId,
-    user_data: Principal,
+    user_data: AgentEditor,
     agent_service: AgentServiceDep,
     audit: Audit,
 ):
@@ -359,7 +363,7 @@ async def put_agent_draft(
     agent_id: UUID,
     body: AgentConfigSnapshot,
     org_id: OrgId,
-    user_data: Principal,
+    user_data: AgentEditor,
     agent_service: AgentServiceDep,
     audit: Audit,
     run_on_change: RunOnChangeDep,
@@ -389,7 +393,7 @@ async def delete_agent_draft(
     request: Request,
     agent_id: UUID,
     org_id: OrgId,
-    user_data: Principal,
+    user_data: AgentEditor,
     agent_service: AgentServiceDep,
     audit: Audit,
 ):
@@ -412,8 +416,9 @@ async def ship_agent_draft(
     agent_id: UUID,
     org_id: OrgId,
     user_id: UserId,
-    user_data: Principal,
+    user_data: AgentEditor,
     agent_service: AgentServiceDep,
+    webhook_svc: WebhookServiceDep,
     audit: Audit,
     body: DraftShipRequest | None = None,
 ):
@@ -425,6 +430,7 @@ async def ship_agent_draft(
         raise ValidationError(str(e))
     if agent is None:
         raise NotFoundError("Agent or draft not found")
+    await fire_agent_updated(webhook_svc, org_id, agent_id, agent.name, ["draft_shipped"])
     await audit.log(
         action=Action.AGENT_UPDATED,
         resource_type="agent",

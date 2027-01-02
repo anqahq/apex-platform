@@ -105,3 +105,61 @@ async def test_replay_builds_api_tools_in_replay_mode():
     api.reset_mock()
     await svc.chat(agent.id, "hi", agent.organization_id, principal="p", agent_view=view)
     api.create_tool_spec.assert_called_once_with(tool, replay=False)
+
+
+def _pii_service(agent, *, scan_failed: bool, found: bool = False, **cfg):
+    from apex.services.pii_detector import PiiResult
+
+    agent.pii_config = {"categories": ["name"], **cfg}
+    detector = MagicMock()
+    detector.scan = AsyncMock(
+        return_value=PiiResult([], {}, "", found=found, llm_scan_failed=scan_failed)
+    )
+    return _service(agent, _FakeRuntime(Usage.of(1, 1)), pii_detector=detector)
+
+
+async def test_input_scan_outage_is_a_processing_error_not_a_block():
+    import pytest
+
+    from apex.core.exceptions import InputBlockedError, ProcessingError
+
+    agent = _agent()
+    svc = _pii_service(agent, scan_failed=True, input_action="block")
+
+    with pytest.raises(ProcessingError) as raised:
+        await svc.chat(agent.id, "hi", agent.organization_id, principal="p", source="replay")
+
+    assert not isinstance(raised.value, InputBlockedError)
+
+
+async def test_input_with_pii_is_still_a_block():
+    import pytest
+
+    from apex.core.exceptions import InputBlockedError
+
+    agent = _agent()
+    svc = _pii_service(agent, scan_failed=False, found=True, input_action="block")
+
+    with pytest.raises(InputBlockedError):
+        await svc.chat(agent.id, "hi", agent.organization_id, principal="p", source="replay")
+
+
+async def test_output_scan_outage_fails_a_replay_instead_of_swapping_a_refusal():
+    import pytest
+
+    from apex.core.exceptions import ProcessingError
+
+    agent = _agent()
+    svc = _pii_service(agent, scan_failed=True, output_action="block")
+
+    with pytest.raises(ProcessingError):
+        await svc.chat(agent.id, "hi", agent.organization_id, principal="p", source="replay")
+
+
+async def test_output_scan_outage_in_normal_chat_still_withholds_the_answer():
+    agent = _agent()
+    svc = _pii_service(agent, scan_failed=True, output_action="block")
+
+    result = await svc.chat(agent.id, "hi", agent.organization_id, principal="p")
+
+    assert "removed" in result["content"]

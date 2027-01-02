@@ -7,7 +7,7 @@ runs in your repository except the calls.
 ## How a check works
 
 1. `apex push` syncs `knowledge/<kb>/*.md|*.txt` and applies `apex.yaml` as the agent's **draft**. Live chats keep using the live config.
-2. `apex test` replays each suite against the draft and against a fresh run of the live agent with the same judge, then compares. It exits 1 when a suite fails its gate (`--max-drop`, default 0.3 on the 1-5 scale, plus optional `--min-score` and `--max-regressed-items`).
+2. `apex test` replays each suite against the draft and against a fresh run of the live agent with the same judge, then compares with the judge named by `--judge`, else by `judge:` in apex.yaml, else the suite's last judge (a suite that never ran needs one of the first two). It exits 1 when a suite fails its gate (`--max-drop`, default 0.3 on the 1-5 scale, plus optional `--min-score` and `--max-regressed-items`).
 3. `apex ship` (manual, or from a workflow on `main`) makes the draft live.
 
 `apex test` starts its own checks; saving a draft also queues the suites that have `run_on_change`
@@ -26,7 +26,7 @@ apex push [dir]              # default dir: .
 apex test [dir] [--suite NAME ...] [--target draft|version:N] [--max-drop 0.3] \
           [--min-score N] [--max-regressed-items N] [--markdown FILE] [--timeout SECONDS]
 apex ship [dir] [--note TEXT]
-apex export [AGENT] [--draft] [--judge NAME] [--output FILE]
+apex export [AGENT] [--draft] [--judge NAME] [--output FILE]   # the judge is included when named or when the org has exactly one
 ```
 
 Exit codes: `0` pass, `1` a check failed, `2` error (configuration, rejected request, timeout).

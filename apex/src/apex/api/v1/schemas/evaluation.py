@@ -3,7 +3,7 @@
 from typing import Any, Optional
 from uuid import UUID
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from apex.services.agent_overlay import TARGET_SAVED, parse_target
 
@@ -286,6 +286,18 @@ class TestSuiteUpdate(BaseModel):
     saved_conversation_ids: Optional[list[UUID]] = None
     run_on_change: Optional[bool] = None
 
+    @model_validator(mode="after")
+    def _no_null_for_required_fields(self) -> "TestSuiteUpdate":
+        """Omit a field to keep it; an explicit null is not a value for these (agent_id may be null)."""
+        nulled = [
+            f
+            for f in ("name", "saved_conversation_ids", "run_on_change")
+            if f in self.model_fields_set and getattr(self, f) is None
+        ]
+        if nulled:
+            raise ValueError(f"{', '.join(nulled)} cannot be null; omit the field to keep it")
+        return self
+
 
 class TestSuiteResponse(BaseModel):
     id: UUID
@@ -424,6 +436,10 @@ class CheckItem(BaseModel):
     baseline_answer: Optional[str] = None
     new_answer: Optional[str] = None
     regressed: bool
+    errored: bool = False
+    error: Optional[str] = Field(
+        None, description="error of the run that lacks this item's score (errored items only)"
+    )
 
 
 class CheckResponse(BaseModel):
@@ -441,3 +457,6 @@ class CheckResponse(BaseModel):
     error: Optional[str] = None
     items: list[CheckItem] = Field(default_factory=list)
     regressed_items: list[CheckItem] = Field(default_factory=list)
+    errored_items: list[CheckItem] = Field(
+        default_factory=list, description="items with no score on one side; they fail the gate"
+    )
