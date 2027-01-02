@@ -1,0 +1,31 @@
+BRIGHTFIELD COLLABORATIVE
+Remote Work, Equipment, and Information Security Policy
+Effective: January 1, 2026
+Policy owners: IT Operations & People Operations
+
+1. REMOTE WORK EXPECTATIONS
+Brightfield uses a hybrid model unless a role is designated “remote-first” in writing. Employees working remotely must:
+- Maintain core availability during their team’s published collaboration window (default 10:00–15:00 local time, unless the director approves an alternative).
+- Use approved communication tools (company Slack, email, video) for work discussions; do not conduct client work solely through personal messaging apps.
+- Ensure a private, quiet space for confidential conversations when handling client or employee data.
+
+2. EQUIPMENT
+- Company-issued laptops are the standard. Personal devices may not be used to store Brightfield or client confidential data unless enrolled in the BYOD program and approved by IT.
+- Lost or stolen company equipment must be reported to IT within 24 hours via it-help@brightfield.internal or the intranet form.
+
+3. ACCEPTABLE USE
+Company systems may not be used to: violate law; send threats or harassment; mine cryptocurrency; run personal businesses during paid work time; or bypass security controls. Limited reasonable personal use (e.g., brief personal email) is permitted if it does not interfere with work or security.
+
+4. PASSWORDS AND ACCESS
+- Use the company SSO where available; enable multi-factor authentication on all accounts.
+- Do not share passwords, badge access, or VPN credentials. Access is granted on a least-privilege basis and is reviewed quarterly for privileged roles.
+
+5. DATA HANDLING
+- Client and employee data must remain in approved systems (company Google Drive, approved CRM, HRIS). Do not store such data on personal USB drives, unapproved cloud accounts, or unencrypted devices.
+- Phishing: Report suspicious messages using the “Report phishing” button or forward to security@brightfield.internal. IT will never ask for your password by email.
+
+6. INCIDENT RESPONSE
+Suspected data incidents (lost device, mis-sent email with attachments, malware) must be reported immediately to IT and your manager. Deliberate concealment of an incident may result in discipline.
+
+7. WORKSPACE SAFETY
+Remote employees should follow ergonomic guidance in the intranet “Healthy workspace” guide and take breaks as needed. Workers’ compensation and local workplace rules may apply; report work-related injuries to People Ops as soon as practicable.
