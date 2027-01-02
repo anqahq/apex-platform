@@ -243,7 +243,39 @@ async def test_put_draft_stores_on_agent():
     result = await svc.put_draft(agent.id, agent.organization_id, draft)
 
     assert result == agent.draft_config
-    svc.agent_repo.update.assert_awaited_once_with(agent.id, draft_config=draft)
+    stored = svc.agent_repo.update.call_args.kwargs["draft_config"]
+    assert stored["system_message"] == "drafted"
+    assert stored["max_iterations"] == 7
+
+
+@pytest.mark.asyncio
+async def test_put_draft_partial_fills_from_live_config():
+    agent = _make_agent(system_message="live")
+    agent.pii_config = {"input_action": "redact"}
+    agent.guardrail_config = {"blocked_terms": ["x"]}
+    agent.max_iterations = 25
+    tool_id, kb_id = uuid4(), uuid4()
+    tool, kb_tool = MagicMock(), MagicMock()
+    tool.name, tool.knowledge_base_id = "plain", None
+    tool.organization_id = agent.organization_id
+    kb_tool.name, kb_tool.knowledge_base_id = f"kb-rag-{kb_id}", kb_id
+    links = [MagicMock(tool_id=tool_id), MagicMock(tool_id=uuid4())]
+    svc, _ = _make_service(agent, agent_tools=links)
+    svc.tool_repo.get.side_effect = [tool, kb_tool, tool]  # snapshot x2, then validation
+
+    await svc.put_draft(
+        agent.id,
+        agent.organization_id,
+        {"model_ref_id": str(agent.model_ref_id), "system_message": "drafted"},
+    )
+
+    stored = svc.agent_repo.update.call_args.kwargs["draft_config"]
+    assert stored["system_message"] == "drafted"
+    assert stored["pii_config"] == {"input_action": "redact"}
+    assert stored["guardrail_config"] == {"blocked_terms": ["x"]}
+    assert stored["max_iterations"] == 25
+    assert stored["tool_ids"] == [str(tool_id)]
+    assert stored["knowledge_base_ids"] == [str(kb_id)]
 
 
 @pytest.mark.asyncio
@@ -289,9 +321,8 @@ async def test_ship_applies_draft_records_version_and_clears():
     result = await svc.ship_draft(agent.id, agent.organization_id, user_id, note="ship it")
 
     assert result is agent
-    call_kwargs = version_repo.create_version.call_args.kwargs
-    assert call_kwargs["config"]["system_message"] == "live"
-    assert call_kwargs["note"] == "ship it"
+    notes = [c.kwargs["note"] for c in version_repo.create_version.call_args_list]
+    assert notes == ["before shipping draft", "ship it"]
     updates = [c.kwargs for c in svc.agent_repo.update.call_args_list]
     assert any(u.get("system_message") == "drafted" for u in updates)
     assert updates[-1] == {"draft_config": None}

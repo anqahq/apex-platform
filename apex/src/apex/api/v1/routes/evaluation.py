@@ -12,6 +12,7 @@ from apex.api.dependencies import get_current_principal
 from apex.api.v1.evaluation_providers import (
     CatalogDep,
     EvaluationServiceDep,
+    ResolverDep,
     OrgId,
     OwnedRun,
     RequiredStore,
@@ -58,6 +59,8 @@ from apex.api.v1.schemas.evaluation import (
     WeakSpotResponse,
 )
 from apex.core.audit_actions import Action
+from apex.core.exceptions import ValidationError
+from apex.services.agent_overlay import TARGET_SAVED
 from apex.core.database import get_db
 from apex.jobs.enqueue import enqueue_evaluation_run
 from apex.services.audit_logger import AuditLogger, get_audit_logger
@@ -380,10 +383,20 @@ async def run_test_suite(
     org_id: OrgId,
     catalog: CatalogDep,
     svc: EvaluationServiceDep,
+    resolver: ResolverDep,
     db: AsyncSession = Depends(get_db),
 ):
-    """Trigger a batch evaluation run for a test suite."""
+    """Trigger a batch evaluation run for a test suite.
+
+    ``target`` live, draft or version:N asks the agent again with that config and judges the new
+    answers; ``saved`` re-judges the saved answers.
+    """
     suite = await catalog.get_runnable_suite(suite_id, org_id)
+    version_number: int | None = None
+    if body.target != TARGET_SAVED:
+        if suite.agent_id is None:
+            raise ValidationError("Test suite has no agent to run; set one first")
+        version_number = (await resolver.resolve(suite.agent_id, org_id, body.target)).version_number
     inline = body.inline_judge_config
     judge_snapshot = await catalog.resolve_judge_snapshot(
         org_id,
@@ -404,6 +417,8 @@ async def run_test_suite(
         organization_id=org_id,
         agent_id=suite.agent_id,
         judge_config_id=body.judge_config_id,
+        target=body.target,
+        agent_version_number=version_number,
     )
     await catalog.link_run_to_suite(run.id, suite_id)
     await enqueue_evaluation_run(db, run.id, org_id)

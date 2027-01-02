@@ -3,7 +3,9 @@
 from typing import Any, Optional
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+from apex.services.agent_overlay import TARGET_SAVED, parse_target
 
 
 # --- Judge config (stored configs for evaluation judge) ---
@@ -174,6 +176,8 @@ class RunDetailResponse(BaseModel):
     organization_id: UUID
     agent_id: Optional[UUID] = None
     judge_config_id: Optional[UUID] = None
+    target: Optional[str] = None
+    agent_version_number: Optional[int] = None
     created_at: str
     updated_at: str
 
@@ -217,6 +221,9 @@ class ScoreResponse(BaseModel):
     human_comment: Optional[str] = None
     human_reviewed_at: Optional[str] = None
     saved_conversation_id: Optional[UUID] = None
+    replayed_messages: Optional[list[dict[str, Any]]] = Field(
+        None, description="Transcript the target produced when the run replayed the conversation"
+    )
     created_at: str
 
     class Config:
@@ -300,6 +307,17 @@ class RunSuiteRequest(BaseModel):
     judge_config_id: Optional[UUID] = None
     inline_judge_config: Optional[InlineJudgeConfig] = None
     name: Optional[str] = Field(None, max_length=255)
+    target: str = Field(
+        "live",
+        description="live | draft | version:N ask the agent again; saved re-judges the saved answers",
+    )
+
+    @field_validator("target")
+    @classmethod
+    def _valid_target(cls, v: str) -> str:
+        if v != TARGET_SAVED:
+            parse_target(v)
+        return v
 
 
 class SuiteRunListItem(BaseModel):
@@ -307,6 +325,8 @@ class SuiteRunListItem(BaseModel):
     name: Optional[str] = None
     status: str
     score_count: int
+    target: Optional[str] = None
+    agent_version_number: Optional[int] = None
     error_message: Optional[str] = None
     created_at: str
 

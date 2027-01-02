@@ -143,6 +143,8 @@ def run_to_detail(run: EvaluationRun, score_count: int) -> RunDetailResponse:
         organization_id=run.organization_id,
         agent_id=run.agent_id,
         judge_config_id=run.judge_config_id,
+        target=run.target,
+        agent_version_number=run.agent_version_number,
         created_at=_iso(run.created_at),
         updated_at=_iso(run.updated_at),
     )
@@ -167,6 +169,8 @@ def run_to_suite_item(run: EvaluationRun, score_count: int) -> SuiteRunListItem:
         name=run.name,
         status=run.status,
         score_count=score_count,
+        target=run.target,
+        agent_version_number=run.agent_version_number,
         error_message=run.error_message,
         created_at=_iso(run.created_at),
     )
@@ -184,6 +188,7 @@ def score_to_response(s: EvaluationScore) -> ScoreResponse:
         human_comment=s.human_comment,
         human_reviewed_at=_iso(s.human_reviewed_at) if s.human_reviewed_at else None,
         saved_conversation_id=s.saved_conversation_id,
+        replayed_messages=s.replayed_messages,
         created_at=_iso(s.created_at),
     )
 

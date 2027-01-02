@@ -33,7 +33,7 @@ async def test_evaluation_handler_processes_run():
     with patch("apex.worker.process_evaluation_job", process):
         await handlers.make_evaluation_handler()({"run_id": str(run_id)}, ctx)
     process.assert_awaited_once_with(
-        run_id, ctx.session_factory, runtime_factory=ctx.runtime_factory
+        run_id, ctx.session_factory, runtime_factory=ctx.runtime_factory, replay_builder=None
     )
 
 

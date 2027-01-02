@@ -363,7 +363,9 @@ async def put_agent_draft(
     audit: Audit,
 ):
     try:
-        draft = await agent_service.put_draft(agent_id, org_id, body.model_dump(mode="json"))
+        draft = await agent_service.put_draft(
+            agent_id, org_id, body.model_dump(mode="json", exclude_unset=True)
+        )
     except ValueError as e:
         raise ValidationError(str(e))
     if draft is None:

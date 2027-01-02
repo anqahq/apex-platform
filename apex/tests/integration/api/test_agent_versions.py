@@ -10,7 +10,7 @@ import uuid
 import pytest
 from httpx import AsyncClient
 
-from tests.integration.api.conftest import create_model_ref
+from tests.integration.api.conftest import create_model_ref, create_org_with_agent
 
 pytestmark = [
     pytest.mark.skipif(
@@ -180,7 +180,9 @@ async def test_draft_put_get_ship_delete(client: AsyncClient):
 
     versions = (await client.get(f"/api/v1/agents/{agent_id}/versions", headers=h)).json()
     assert versions[0]["note"] == "go"
-    assert versions[0]["config"]["system_message"] == "live"
+    assert versions[0]["config"]["system_message"] == "drafted"
+    assert versions[1]["note"] == "before shipping draft"
+    assert versions[1]["config"]["system_message"] == "live"
 
     await client.put(url, headers=h, json=body)
     assert (await client.delete(url, headers=h)).status_code == 204
@@ -214,3 +216,36 @@ async def test_draft_other_org_is_404(client: AsyncClient):
         json={"model_ref_id": agent["model_ref_id"]},
     )
     assert resp.status_code == 404, resp.text
+
+
+@pytest.mark.asyncio
+async def test_partial_draft_ship_keeps_unsent_config(client: AsyncClient):
+    org = await create_org_with_agent(client)
+    h = org.headers
+    kb = await client.post("/api/v1/knowledge/knowledge-bases", headers=h, json={"name": "keep-kb"})
+    assert kb.status_code == 201, kb.text
+    kb_id = kb.json()["id"]
+    pii = {"input_action": "redact"}
+    resp = await client.put(
+        f"/api/v1/agents/{org.agent_id}",
+        headers=h,
+        json={"pii_config": pii, "knowledge_base_ids": [kb_id], "max_iterations": 25},
+    )
+    assert resp.status_code == 200, resp.text
+
+    url = f"/api/v1/agents/{org.agent_id}/draft"
+    resp = await client.put(
+        url, headers=h, json={"model_ref_id": org.model_ref_id, "system_message": "partial"}
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["knowledge_base_ids"] == [kb_id]
+
+    assert (await client.post(f"{url}/ship", headers=h, json={})).status_code == 200
+    agent = (await client.get(f"/api/v1/agents/{org.agent_id}", headers=h)).json()
+    assert agent["system_message"] == "partial"
+    assert agent["max_iterations"] == 25
+    # AgentResponse does not expose pii_config, so read the shipped config from its version
+    versions = (await client.get(f"/api/v1/agents/{org.agent_id}/versions", headers=h)).json()
+    shipped = versions[0]["config"]
+    assert shipped["pii_config"] == pii
+    assert shipped["knowledge_base_ids"] == [kb_id]

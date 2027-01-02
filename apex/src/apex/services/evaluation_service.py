@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 from uuid import UUID
 
 from apex.repositories.connection_repository import ConnectionRepository
 from apex.services.connection_keys import ConnectionKeyHealth, guard_model_url, is_auth_failure, resolve_connection_key
 from apex.ml.evaluation.judge import JudgeConfig, JudgeResult, TurnInput, create_judge_model, run_judge
+from apex.services.agent_overlay import TARGET_SAVED
+from apex.services.replay_service import ReplayService, user_turns
 from apex.ml.evaluation.turn_resolver import messages_to_full_transcript, messages_to_turn_input
 from apex.models.evaluation import EvaluationRun
 from apex.repositories.evaluation_repository import (
@@ -36,6 +38,8 @@ class ScopeItem:
     turn_index: int
     turn: TurnInput
     saved_conversation_id: UUID | None = None
+    messages: list[dict[str, Any]] | None = None
+    replayed_messages: list[dict[str, Any]] | None = None
 
 
 # Scope payload formats (see IMPLEMENTATION_PLAN Phase 1.4):
@@ -59,7 +63,9 @@ class EvaluationService:
         runtime: AgentRuntime | None = None,
         connection_repo: ConnectionRepository | None = None,
         key_health: ConnectionKeyHealth | None = None,
+        replay_service: ReplayService | None = None,
     ):
+        self.replay_service = replay_service
         self.connection_repo = connection_repo
         self.key_health = key_health
         self.runtime = runtime or build_runtime()
@@ -88,6 +94,8 @@ class EvaluationService:
         agent_id: UUID | None = None,
         judge_config_id: UUID | None = None,
         name: str | None = None,
+        target: str | None = None,
+        agent_version_number: int | None = None,
     ) -> EvaluationRun:
         """Create an evaluation run (status=pending). Caller must commit the session."""
         run = await self.run_repo.create(
@@ -99,6 +107,8 @@ class EvaluationService:
             organization_id=organization_id,
             agent_id=agent_id,
             judge_config_id=judge_config_id,
+            target=target,
+            agent_version_number=agent_version_number,
         )
         logger.info("Created evaluation run %s (scope_type=%s)", run.id, scope_type)
         return run
@@ -217,7 +227,15 @@ class EvaluationService:
                 agent_response="",
                 full_transcript=transcript,
             )
-            return [ScopeItem(conversation_id=cid, turn_index=0, turn=turn, saved_conversation_id=saved_conversation_id)]
+            return [
+                ScopeItem(
+                    conversation_id=cid,
+                    turn_index=0,
+                    turn=turn,
+                    saved_conversation_id=saved_conversation_id,
+                    messages=saved.messages,
+                )
+            ]
         if scope_type == "single":
             turn_index = int(scope_payload.get("turn_index", 0))
             turn_input = messages_to_turn_input(saved.messages, turn_index)
@@ -292,6 +310,40 @@ class EvaluationService:
             return [ScopeItem(conversation_id=cid, turn_index=turn_index, turn=turn_input)]
         return await self.get_scope_items(scope_type, scope_payload, organization_id=organization_id)
 
+    async def _replay_items(
+        self, run: EvaluationRun, items: list[ScopeItem]
+    ) -> tuple[list[ScopeItem], list[str]]:
+        """Ask the run's target again: each item becomes the new transcript. Items that cannot
+        be replayed are dropped and reported (the judge never sees a stale answer as new)."""
+        if self.replay_service is None:
+            raise RuntimeError("Replay is not available in this process")
+        if run.agent_id is None or run.target is None:
+            raise ValueError("A replay run needs an agent and a target")
+        resolved = await self.replay_service.resolve_target(
+            run.agent_id, run.organization_id, run.target
+        )
+        replayed: list[ScopeItem] = []
+        errors: list[str] = []
+        for item in items:
+            turns = user_turns(item.messages or [])
+            if not turns:
+                errors.append("A saved conversation has no user messages to replay")
+                continue
+            key = str(item.saved_conversation_id or item.conversation_id)
+            try:
+                messages = await self.replay_service.replay(run.id, key, resolved.view, turns)
+            except Exception as exc:
+                logger.exception("Replay failed for run %s item %s", run.id, key)
+                errors.append(safe_error_message(exc))
+                continue
+            turn = TurnInput(
+                user_message="",
+                agent_response="",
+                full_transcript=messages_to_full_transcript(messages),
+            )
+            replayed.append(replace(item, turn=turn, replayed_messages=messages))
+        return replayed, errors
+
     async def execute_run(self, run_id: UUID) -> None:
         """
         Load run, resolve scope items, run judge for each, persist scores, update run status.
@@ -324,6 +376,9 @@ class EvaluationService:
             )
             logger.warning("Evaluation run %s had no scope items", run_id)
             return
+        replay_errors: list[str] = []
+        if run.target and run.target != TARGET_SAVED:
+            scope_items, replay_errors = await self._replay_items(run, scope_items)
         semaphore = asyncio.Semaphore(_JUDGE_CONCURRENCY)
         judge_spec = create_judge_model(config)
 
@@ -347,7 +402,7 @@ class EvaluationService:
         async with self.runtime.client(judge_spec) as client:
             outcomes = await asyncio.gather(*(_judge_one(client, item) for item in scope_items))
 
-        first_error: str | None = None
+        first_error: str | None = replay_errors[0] if replay_errors else None
         for item, result, err in outcomes:
             if result is not None:
                 await self.score_repo.create(
@@ -357,6 +412,7 @@ class EvaluationService:
                     scores=result.scores,
                     raw_judge_output=result.raw_output,
                     saved_conversation_id=item.saved_conversation_id,
+                    replayed_messages=item.replayed_messages,
                 )
             elif first_error is None:
                 first_error = err

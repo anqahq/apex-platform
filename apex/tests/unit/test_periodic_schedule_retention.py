@@ -59,7 +59,7 @@ class FakeChat:
 
     async def chat(
         self, agent_id, user_message, organization_id, principal,
-        conversation_id=None, attachments=None, source="portal", token_id=None,
+        conversation_id=None, attachments=None, source="portal", token_id=None, agent_view=None,
     ):
         self.principal = principal
         return {"content": "ok"}

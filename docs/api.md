@@ -46,6 +46,15 @@ curl -X POST http://localhost:8000/api/v1/agents/<agent_id>/chat \
   -d '{"message":"Hello","conversation_id":"<uuid or omit for new>"}'
 ```
 
+Replay runs (`target` other than `saved`) need the suite to have an agent. The run records `target` and, for `version:N`, `agent_version_number`; each score carries `replayed_messages`. Replay never calls write API tools (POST, PUT, PATCH, DELETE return "not called during replay"), fires no webhooks, counts against the org quota and appears in monitoring only with `include_replay=true`.
+
+Versions and drafts (always on):
+
+- `GET /agents/{id}/versions`, `GET /agents/{id}/versions/{n}`, `POST /agents/{id}/versions/{n}/restore`.
+- `PUT /agents/{id}/draft` stores a draft config (same shape as a version snapshot: `system_message`, `model_ref_id`, `tool_ids`, `knowledge_base_ids`, `guardrail_config`, `pii_config`, `max_iterations`, `temperature`, `max_tokens`, `config`). Only `model_ref_id` is required; keys you leave out are filled from the live agent, so a draft is always a full config. Ids must belong to the org (422 otherwise). The live agent is not changed.
+- `GET /agents/{id}/draft` returns it (404 if none); `DELETE /agents/{id}/draft` discards it (204).
+- `POST /agents/{id}/draft/ship` (body `{note?}`) applies the draft to the agent, clears it, and records two versions: "before shipping draft" (the old config) and the shipped config carrying your note. Returns the updated agent.
+
 ---
 
 ## Knowledge bases
@@ -125,6 +134,12 @@ curl -X POST http://localhost:8000/api/v1/evaluation/runs \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"name":"Run 1","scope_type":"single","scope_payload":{"saved_conversation_id":"<uuid>"},"judge_config_id":"<uuid>"}'
+
+# Run a test suite. target: live (default) | draft | version:N asks the agent again with that
+# config and judges the new answers; saved re-judges the saved answers without asking
+curl -X POST http://localhost:8000/api/v1/evaluation/test-suites/<suite_id>/run \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"judge_config_id":"<uuid>","target":"draft"}'
 
 # Get score trends
 curl "http://localhost:8000/api/v1/evaluation/trends?days=30" \
