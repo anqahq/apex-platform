@@ -49,7 +49,7 @@ def select_suites(
 
 
 def is_done(check: dict[str, Any]) -> bool:
-    return check["status"] != "running"
+    return bool(check["status"] != "running")
 
 
 def run_checks(
