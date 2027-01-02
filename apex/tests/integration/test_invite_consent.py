@@ -8,7 +8,7 @@ import pytest
 import pytest_asyncio
 from sqlalchemy import select
 
-from apex.core.exceptions import ForbiddenError, NotFoundError, ValidationError
+from apex.core.exceptions import AuthenticationError, ForbiddenError, NotFoundError, ValidationError
 from apex.core.security import get_password_hash
 
 pytestmark = pytest.mark.skipif(
@@ -215,7 +215,7 @@ async def test_link_activates_only_its_own_invitation_and_later_invites_stay_pen
     assert result.invite_token
     invitee_id = result.user_id
     assert await _active(db, invitee_id) == set()
-    with pytest.raises(ForbiddenError):
+    with pytest.raises(AuthenticationError):  # nobody knows the placeholder password
         await service.login(email, PASSWORD)
 
     await service.invite(admin_c, org_c.id, email, None)  # same address, second org, before activation
@@ -348,3 +348,127 @@ async def test_sso_session_still_enters_its_forced_org(db):
     refreshed = await service.refresh(session.refresh_token)
 
     assert again.organization.id == refreshed.organization.id == org.id
+
+
+# --- claiming a never-activated account ---------------------------------------------------------
+
+async def _invited_address(db, *orgs):
+    """A new address invited by each org in turn; returns (email, [link tokens], user_id)."""
+    service = _service(db)
+    email = f"bob-{uuid4().hex[:8]}@example.com"
+    tokens, user_id = [], None
+    for org in orgs:
+        admin = await _user(db, org, prefix="adm")
+        result, _ = await service.invite(admin, org.id, email, None)
+        user_id = result.user_id
+        if result.invite_token:
+            tokens.append(result.invite_token)
+    return email, tokens, user_id
+
+
+@pytest.mark.asyncio
+async def test_registering_claims_a_never_activated_account_and_voids_links(db):
+    outsider = await _org(db, "outsider")
+    email, tokens, user_id = await _invited_address(db, outsider)
+    service = _service(db)
+
+    session = await service.register(email, "Bob", PASSWORD, "Bob Inc")
+
+    assert session.user.id == user_id and session.organization.name == "Bob Inc"
+    assert await _active(db, user_id) == {session.organization.id}
+    assert (await _row(db, user_id, outsider.id)).pending
+    assert (await _row(db, user_id, outsider.id)).invite_token is None
+    with pytest.raises(ValidationError):  # the outsider's link no longer works
+        await service.accept_invite(tokens[0], "Outsider-pass-1")
+    login = await service.login(email, PASSWORD)
+    assert [o["id"] for o in login.orgs] == [str(session.organization.id)]
+    await service.decline_invitation(session.user, outsider.id)
+
+
+@pytest.mark.asyncio
+async def test_register_still_refuses_an_active_account(db):
+    org = await _org(db, "a")
+    user = await _user(db, org, prefix="act")
+    with pytest.raises(ValidationError, match="Email already registered"):
+        await _service(db).register(user.email, None, PASSWORD, None)
+
+
+@pytest.mark.asyncio
+async def test_sso_claims_a_never_activated_account_and_voids_every_link(db):
+    from apex.models.sso import SsoConfig
+
+    sso_org, outsider_a, outsider_b = await _org(db, "sso", sso=True), await _org(db, "oa"), await _org(db, "ob")
+    email, tokens, user_id = await _invited_address(db, outsider_a, outsider_b)
+    cfg = (await db.execute(select(SsoConfig).where(SsoConfig.organization_id == sso_org.id))).scalar_one()
+    service = _service(db)
+
+    session = await service.sso_login(cfg, Assertion(email), FakeHandler())
+
+    assert session.organization.id == sso_org.id and session.user.id == user_id
+    assert await _active(db, user_id) == {sso_org.id}
+    for org in (outsider_a, outsider_b):
+        row = await _row(db, user_id, org.id)
+        assert row.pending and row.invite_token is None
+    for token in tokens:
+        with pytest.raises(ValidationError):
+            await service.accept_invite(token, "Outsider-pass-1")
+    with pytest.raises(AuthenticationError):  # SSO-only: the password is random
+        await service.login(email, "Outsider-pass-1")
+    await service.decline_invitation(session.user, outsider_a.id)
+
+
+@pytest.mark.asyncio
+async def test_sso_can_claim_an_account_that_only_has_a_tokenless_invitation_to_another_org(db):
+    from apex.models.sso import SsoConfig
+
+    sso_org, other = await _org(db, "sso", sso=True), await _org(db, "oa")
+    email, _, user_id = await _invited_address(db, other)
+    cfg = (await db.execute(select(SsoConfig).where(SsoConfig.organization_id == sso_org.id))).scalar_one()
+
+    await _service(db).sso_login(cfg, Assertion(email), FakeHandler())
+
+    assert await _active(db, user_id) == {sso_org.id}
+
+
+# --- force_sso: invites into a forced org ---------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_invite_into_a_forced_org_is_refused_for_an_account_with_another_membership(db):
+    forced, home = await _org(db, "forced", force=True), await _org(db, "home")
+    admin = await _user(db, forced, prefix="adm")
+    member = await _user(db, home, prefix="m")
+
+    with pytest.raises(ValidationError, match="single sign-on"):
+        await _service(db).invite(admin, forced.id, member.email, None)
+    assert await _row(db, member.id, forced.id) is None
+
+
+@pytest.mark.asyncio
+async def test_accepting_a_forced_org_invite_is_refused_when_another_membership_is_active(db):
+    from apex.models.user import OrganizationMember
+
+    forced, home = await _org(db, "forced", force=True), await _org(db, "home")
+    member = await _user(db, home, prefix="m")
+    db.add(OrganizationMember(
+        user_id=member.id, organization_id=forced.id, role="end_user", is_active=False, pending=True
+    ))
+    await db.commit()
+
+    with pytest.raises(ValidationError, match="single sign-on"):
+        await _service(db).accept_invitation(member, forced.id)
+    assert await _active(db, member.id) == {home.id}
+
+
+@pytest.mark.asyncio
+async def test_me_refuses_a_password_session_of_a_forced_org(db):
+    from apex.models.sso import SsoConfig
+
+    org = await _org(db, "late", sso=True)
+    user = await _user(db, org, prefix="late")
+    cfg = (await db.execute(select(SsoConfig).where(SsoConfig.organization_id == org.id))).scalar_one()
+    cfg.force_sso = True
+    await db.commit()
+
+    with pytest.raises(ForbiddenError):
+        await _service(db).profile(user, org.id)
+    await _service(db).profile(user, org.id, sso=True)

@@ -178,18 +178,22 @@ class AuthService:
         self, email: str, name: str | None, password: str, organization_name: str | None
     ) -> AuthSession:
         await self._require_signup_open()
-        if await self.users.find_by_email_ci(email):
+        matches = await self.users.find_by_email_ci(email)
+        if len(matches) > 1 or (matches and not await self._is_unactivated(matches[0])):
             raise ValidationError("Email already registered")
 
-        user = await self.users.add(
-            User(
-                email=email,
-                name=name,
-                password_hash=get_password_hash(password),
-                is_active=True,
-                is_super_admin=False,
+        if matches:
+            user = await self._claim_unactivated(matches[0], get_password_hash(password), name)
+        else:
+            user = await self.users.add(
+                User(
+                    email=email,
+                    name=name,
+                    password_hash=get_password_hash(password),
+                    is_active=True,
+                    is_super_admin=False,
+                )
             )
-        )
         first_org = await self._is_first_org()
         org_name = organization_name or f"{name or 'My'} Organization"
         org_slug = org_name.lower().replace(" ", "-") + f"-{uuid4().hex[:8]}"
@@ -211,6 +215,27 @@ class AuthService:
 
         orgs = [{"id": str(organization.id), "name": organization.name, "role": "org_admin"}]
         return await self._issue(user, organization, member, orgs)
+
+    async def _is_unactivated(self, user: User) -> bool:
+        """A never-activated account: created by an invitation, no real membership, nobody has
+        signed in as it. Its owner is whoever proves the address first (register or SSO)."""
+        return (
+            not user.is_active
+            and not user.is_super_admin
+            and not await self.memberships.org_ids_any(user.id)
+            and bool(await self.memberships.list_pending(user.id))
+        )
+
+    async def _claim_unactivated(self, user: User, password_hash: str, name: str | None) -> User:
+        """Activate with the claimer's credentials and void every outstanding link token; the other
+        organizations' invitations stay pending (tokenless) for the new owner to decline."""
+        user.password_hash = password_hash
+        user.is_active = True
+        if name:
+            user.name = name
+        for member, _ in await self.memberships.list_pending(user.id):
+            member.invite_token = None
+        return user
 
     async def _is_first_org(self) -> bool:
         if not self.model_bootstrap:
@@ -307,6 +332,8 @@ class AuthService:
         else:
             active = await self.memberships.list_active(user.id)
             forced = await self.sso_configs.forced_org_ids({o.id for _, o in active})
+            if current[1].id in forced:
+                raise ForbiddenError(self._sso_required(current[1]))
             orgs = [row for row in active if row[1].id not in forced]
         if user.is_super_admin:
             return current, orgs, ["*"]
@@ -342,6 +369,7 @@ class AuthService:
             if await self.memberships.get_any(existing.id, org_id):
                 raise ValidationError("User is already a member of, or invited to, this organization")
             await self._require_not_sso_exclusive(existing.id)
+            await self._require_forced_org_reachable(existing.id, org_id)
             await self.memberships.add(self._pending_member(existing.id, org_id, None))
             await self.session.commit()
             return InviteResult(existing.id, None), org_id
@@ -377,6 +405,14 @@ class AuthService:
         if len(orgs) == 1 and await self.sso_configs.any_for_orgs(orgs):
             raise ValidationError("This account cannot be added to another organization")
 
+    async def _require_forced_org_reachable(self, user_id: UUID, org_id: UUID) -> None:
+        """A force_sso org is reachable only through SSO, and SSO accounts have exactly one org."""
+        if await self.sso_configs.forced_org_ids({org_id}) and await self.memberships.list_active(user_id):
+            raise ValidationError(
+                "This organization requires single sign-on, which only works for accounts that "
+                "belong to no other organization"
+            )
+
     async def accept_invite(self, token: str, password: str) -> AuthSession:
         """Link flow for a new address: activates the account and only the invitation the token
         belongs to. A token never sets the password of an account that is already active."""
@@ -411,6 +447,7 @@ class AuthService:
         if row is None:
             raise NotFoundError("Invitation not found")
         await self._require_not_sso_exclusive(user.id)
+        await self._require_forced_org_reachable(user.id, org_id)
         self._activate(row[0])
         await self.session.commit()
         return row
@@ -480,6 +517,18 @@ class AuthService:
                     user_id=user.id, organization_id=cfg.organization_id, role=role, is_active=True
                 )
             )
+        elif await self._is_unactivated(user):
+            user = await self._claim_unactivated(user, get_password_hash(secrets.token_urlsafe(32)), name)
+            member = await self.memberships.get_any(user.id, cfg.organization_id)
+            if member is None:
+                member = await self.memberships.add(
+                    OrganizationMember(
+                        user_id=user.id, organization_id=cfg.organization_id, role=role, is_active=True
+                    )
+                )
+            else:
+                self._activate(member)
+                member.role = role
         else:
             if user.is_super_admin:
                 self._refuse_sso(cfg, "super admin account")
@@ -489,10 +538,7 @@ class AuthService:
             if existing is None:
                 self._refuse_sso(cfg, "no membership")
             member = existing
-            if not user.is_active and member.pending and member.invite_token is not None:
-                user.is_active = True
-                self._activate(member)
-            elif not user.is_active or not member.is_active:
+            if not user.is_active or not member.is_active:
                 self._refuse_sso(cfg, "deactivated")
             if name:
                 user.name = name

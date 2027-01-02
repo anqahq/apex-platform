@@ -187,7 +187,7 @@ async def invite_user(
     )
     if result.invite_token is None:
         return {
-            "message": "Invitation sent. The user accepts it after signing in.",
+            "message": "Invitation created. The user sees it once signed in and must accept it; nothing changes until then.",
             "email": request.email,
         }
     return {"invite_token": result.invite_token, "email": request.email}

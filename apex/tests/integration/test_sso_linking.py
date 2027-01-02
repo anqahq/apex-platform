@@ -342,17 +342,19 @@ async def test_pending_invite_is_accepted_through_sso(db):
 
 
 @pytest.mark.asyncio
-async def test_invite_to_another_org_does_not_open_this_org(db):
+async def test_invite_to_another_org_does_not_open_this_org_and_its_link_is_voided(db):
     invited_org, _ = await _org(db, "invited")
     _, cfg = await _org(db, "acme")
     email = f"inv-{uuid4().hex[:6]}@example.com"
     invitee = await _user(db, email, invited_org, active=False, invite_token=secrets.token_urlsafe(16))
 
-    with pytest.raises(ForbiddenError):
-        await _service(db, fakeredis.FakeRedis()).sso_login(cfg, Assertion(email), FakeHandler())
+    session = await _service(db, fakeredis.FakeRedis()).sso_login(cfg, Assertion(email), FakeHandler())
+    # A never-activated account is claimed by the first proven owner; the other org's invitation
+    # stays pending, its link voided (see test_invite_consent.py for the full claim rules).
     await db.refresh(invitee)
     member = await _member_row(db, invitee.id, invited_org.id)
-    assert invitee.is_active is False and member.pending and member.invite_token is not None
+    assert invitee.is_active is True and member.pending and member.invite_token is None
+    assert session.organization.id != invited_org.id
 
 
 @pytest.mark.asyncio
