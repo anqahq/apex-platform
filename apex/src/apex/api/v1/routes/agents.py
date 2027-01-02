@@ -12,7 +12,6 @@ from apex.api.v1.agent_providers import (
     AgentEditor,
     AgentServiceDep,
     OrgId,
-    Principal,
     PublicTokenServiceDep,
     UserId,
     WebhookServiceDep,
@@ -298,7 +297,7 @@ async def set_default_agent(
     request: Request,
     agent_id: UUID,
     org_id: OrgId,
-    user_data: Principal,
+    user_data: AgentEditor,
     agent_service: AgentServiceDep,
     audit: Audit,
 ):
@@ -324,7 +323,11 @@ async def set_default_agent(
     status_code=status.HTTP_201_CREATED,
 )
 async def create_public_token(
-    agent_id: UUID, body: PublicTokenCreate, org_id: OrgId, tokens: PublicTokenServiceDep
+    agent_id: UUID,
+    body: PublicTokenCreate,
+    org_id: OrgId,
+    tokens: PublicTokenServiceDep,
+    _: AgentEditor,
 ):
     """Create a per-agent public token. The plaintext is returned exactly once."""
     token, plaintext = await tokens.create(
@@ -343,7 +346,11 @@ async def list_public_tokens(agent_id: UUID, org_id: OrgId, tokens: PublicTokenS
 
 @router.delete("/{agent_id}/public-tokens/{token_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def revoke_public_token(
-    agent_id: UUID, token_id: UUID, org_id: OrgId, tokens: PublicTokenServiceDep
+    agent_id: UUID,
+    token_id: UUID,
+    org_id: OrgId,
+    tokens: PublicTokenServiceDep,
+    _: AgentEditor,
 ):
     """Revoke a public token immediately. In-flight requests using it will receive 401."""
     await tokens.revoke(agent_id, token_id, org_id)

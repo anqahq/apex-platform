@@ -6,7 +6,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from apex.api.dependencies import get_current_principal
+from apex.api.dependencies import get_current_principal, require_permission
 from apex.api.v1.schemas.connections import connection_response
 from apex.api.v1.schemas.model_refs import ModelRefCreate, ModelRefResponse, ModelRefUpdate
 from apex.core.database import get_db
@@ -41,7 +41,7 @@ def _to_response(mr) -> ModelRefResponse:
 @router.post("", response_model=ModelRefResponse, status_code=status.HTTP_201_CREATED)
 async def create_model_ref(
     payload: ModelRefCreate,
-    user_data: dict = Depends(get_current_principal),
+    user_data: dict = Depends(require_permission("connections:manage")),
     svc: ModelRefService = Depends(get_model_ref_service),
 ):
     organization_id = UUID(user_data.get("org_id"))
@@ -84,7 +84,7 @@ async def get_model_ref(
 async def update_model_ref(
     model_ref_id: UUID,
     payload: ModelRefUpdate,
-    user_data: dict = Depends(get_current_principal),
+    user_data: dict = Depends(require_permission("connections:manage")),
     svc: ModelRefService = Depends(get_model_ref_service),
 ):
     organization_id = UUID(user_data.get("org_id"))
@@ -104,7 +104,7 @@ async def update_model_ref(
 @router.delete("/{model_ref_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_model_ref(
     model_ref_id: UUID,
-    user_data: dict = Depends(get_current_principal),
+    user_data: dict = Depends(require_permission("connections:manage")),
     svc: ModelRefService = Depends(get_model_ref_service),
 ):
     organization_id = UUID(user_data.get("org_id"))

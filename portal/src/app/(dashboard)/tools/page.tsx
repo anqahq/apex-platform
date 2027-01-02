@@ -6,8 +6,10 @@ import { Plus, X } from "lucide-react"
 import { ToolList } from "@/components/tools/ToolList"
 import { ToolForm } from "@/components/tools/ToolForm"
 import type { Tool } from "@/lib/types/tools"
+import { usePermissions } from "@/lib/hooks/usePermissions"
 
 export default function ToolsPage() {
+  const canCreate = usePermissions().hasPermission("tools:create")
   const [showCreateForm, setShowCreateForm] = useState(false)
   const [editingTool, setEditingTool] = useState<Tool | null>(null)
 
@@ -43,10 +45,12 @@ export default function ToolsPage() {
             editing an agent.
           </p>
         </div>
-        <Button onClick={handleCreateClick} disabled={showForm}>
-          <Plus className="mr-2 h-4 w-4" />
-          Create Tool
-        </Button>
+        {canCreate && (
+          <Button onClick={handleCreateClick} disabled={showForm}>
+            <Plus className="mr-2 h-4 w-4" />
+            Create Tool
+          </Button>
+        )}
       </div>
 
       {showForm && (

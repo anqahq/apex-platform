@@ -107,7 +107,7 @@ async def test_replay_builds_api_tools_in_replay_mode():
     api.create_tool_spec.assert_called_once_with(tool, replay=False)
 
 
-def _pii_service(agent, *, scan_failed: bool, found: bool = False, **cfg):
+def _pii_service(agent, *, scan_failed: bool, found: bool = False, service_kwargs=None, **cfg):
     from apex.services.pii_detector import PiiResult
 
     agent.pii_config = {"categories": ["name"], **cfg}
@@ -115,7 +115,9 @@ def _pii_service(agent, *, scan_failed: bool, found: bool = False, **cfg):
     detector.scan = AsyncMock(
         return_value=PiiResult([], {}, "", found=found, llm_scan_failed=scan_failed)
     )
-    return _service(agent, _FakeRuntime(Usage.of(1, 1)), pii_detector=detector)
+    return _service(
+        agent, _FakeRuntime(Usage.of(1, 1)), pii_detector=detector, **(service_kwargs or {})
+    )
 
 
 async def test_input_scan_outage_is_a_processing_error_not_a_block():
@@ -154,6 +156,23 @@ async def test_output_scan_outage_fails_a_replay_instead_of_swapping_a_refusal()
 
     with pytest.raises(ProcessingError):
         await svc.chat(agent.id, "hi", agent.organization_id, principal="p", source="replay")
+
+
+async def test_output_scan_outage_in_a_replay_still_counts_the_tokens_against_the_quota():
+    import pytest
+
+    from apex.core.exceptions import ProcessingError
+
+    agent = _agent()
+    quota = AsyncMock()
+    svc = _pii_service(
+        agent, scan_failed=True, output_action="block", service_kwargs={"quota_service": quota}
+    )
+
+    with pytest.raises(ProcessingError):
+        await svc.chat(agent.id, "hi", agent.organization_id, principal="p", source="replay")
+
+    quota.record.assert_awaited_once_with(agent.organization_id, 2)
 
 
 async def test_output_scan_outage_in_normal_chat_still_withholds_the_answer():

@@ -15,10 +15,12 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Button } from "@/components/ui/button"
 import { useRouter } from "next/navigation"
+import { usePermissions } from "@/lib/hooks/usePermissions"
 import { cn } from "@/lib/utils/cn"
 
 export function AgentSelector() {
   const router = useRouter()
+  const canEdit = usePermissions().hasPermission("agents:edit")
   const { selectedAgentId, selectedAgent, setSelectedAgent, clearSelection } =
     useAgentStore()
 
@@ -64,6 +66,7 @@ export function AgentSelector() {
   }
 
   if (!agents || agents.length === 0) {
+    if (!canEdit) return null
     return (
       <Button
         onClick={handleCreateAgent}
@@ -117,11 +120,15 @@ export function AgentSelector() {
             )}
           </DropdownMenuItem>
         ))}
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={handleCreateAgent}>
-          <Plus className="mr-2 h-4 w-4" />
-          Create New Agent
-        </DropdownMenuItem>
+        {canEdit && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onClick={handleCreateAgent}>
+              <Plus className="mr-2 h-4 w-4" />
+              Create New Agent
+            </DropdownMenuItem>
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   )

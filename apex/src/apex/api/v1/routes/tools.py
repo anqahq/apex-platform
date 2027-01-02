@@ -6,7 +6,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from apex.api.dependencies import get_current_principal
+from apex.api.dependencies import get_current_principal, require_permission
 from apex.core.audit_actions import Action
 from apex.services.audit_logger import AuditLogger, get_audit_logger
 from apex.api.v1.schemas.tools import ToolCreate, ToolResponse, ToolUpdate
@@ -101,7 +101,7 @@ async def get_tool(
 async def create_tool(
     request: Request,
     tool_data: ToolCreate,
-    user_data: dict = Depends(get_current_principal),
+    user_data: dict = Depends(require_permission("tools:create")),
     tool_service: ToolService = Depends(get_tool_service),
     audit: AuditLogger = Depends(get_audit_logger),
 ):
@@ -143,7 +143,7 @@ async def update_tool(
     request: Request,
     tool_id: UUID,
     tool_data: ToolUpdate,
-    user_data: dict = Depends(get_current_principal),
+    user_data: dict = Depends(require_permission("tools:edit")),
     tool_service: ToolService = Depends(get_tool_service),
     audit: AuditLogger = Depends(get_audit_logger),
 ):
@@ -189,7 +189,7 @@ async def update_tool(
 async def delete_tool(
     request: Request,
     tool_id: UUID,
-    user_data: dict = Depends(get_current_principal),
+    user_data: dict = Depends(require_permission("tools:delete")),
     tool_service: ToolService = Depends(get_tool_service),
     audit: AuditLogger = Depends(get_audit_logger),
 ):

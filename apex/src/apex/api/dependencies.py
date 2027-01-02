@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from apex.core.config import settings
 from apex.core.database import get_db
 from apex.core.security import (
+    cap_scopes_by_creator,
     _scope_to_permission,
     _scopes_to_permissions,
     check_origin,
@@ -131,6 +132,19 @@ async def get_agent_session(
     )
 
 
+async def _creator_permissions(db: AsyncSession, user_id: UUID, org_id: UUID) -> list[str] | None:
+    """The key creator's current permissions in the org; None when the creator is gone."""
+    from apex.models.user import User
+    from apex.services.role_service import RoleService
+
+    user = await db.get(User, user_id)
+    if user is None:
+        return None
+    if user.is_super_admin:
+        return ["*"]
+    return await RoleService(db).resolve_permissions(user_id, org_id)
+
+
 async def get_current_principal(
     request: Request,
     credentials: HTTPAuthorizationCredentials = Depends(security),
@@ -173,12 +187,26 @@ async def get_current_principal(
         await check_api_key_rate_limit(redis, key.id, settings.api_key_rate_limit_per_min)
         await repo.touch_last_used(key.id)
 
+        creator = (
+            await _creator_permissions(db, key.user_id, key.organization_id)
+            if key.user_id is not None
+            else None
+        )
+        if creator is None:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="API key owner no longer exists; create a new key",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        scopes = cap_scopes_by_creator(list(key.scopes or []), creator)
+        permissions = [p for p in _scopes_to_permissions(scopes) if has_permission(creator, p)]
+
         return {
             "sub": str(key.user_id) if key.user_id else "",
             "org_id": str(key.organization_id),
-            "permissions": _scopes_to_permissions(key.scopes),
+            "permissions": permissions,
             "_auth": "api_key",
-            "_scopes": key.scopes,
+            "_scopes": scopes,
             "_api_key_id": str(key.id),
         }
 
@@ -204,6 +232,22 @@ def require_permission(permission: str):
     """
     async def dependency(
         principal: dict = Depends(get_current_principal),
+    ) -> dict:
+        if not has_permission(principal.get("permissions", []), permission):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Insufficient permissions",
+            )
+        return principal
+
+    return dependency
+
+
+def require_jwt_permission(permission: str):
+    """Like require_permission, but only a logged-in user's JWT counts (API keys get 401)."""
+
+    async def dependency(
+        principal: dict = Depends(get_current_user_from_token),
     ) -> dict:
         if not has_permission(principal.get("permissions", []), permission):
             raise HTTPException(

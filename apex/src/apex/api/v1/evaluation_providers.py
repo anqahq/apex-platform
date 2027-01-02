@@ -64,6 +64,7 @@ def get_evaluation_catalog_service(
         run_repo=EvaluationRunRepository(db),
         score_repo=EvaluationScoreRepository(db),
         model_ref_repo=ModelRefRepository(db),
+        agent_repo=AgentRepository(db),
     )
 
 

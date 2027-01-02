@@ -165,7 +165,9 @@ async def get_judge_config(config_id: UUID, org_id: OrgId, catalog: CatalogDep):
     response_model=JudgeConfigResponse,
     status_code=status.HTTP_201_CREATED,
 )
-async def create_judge_config(body: JudgeConfigCreate, org_id: OrgId, catalog: CatalogDep):
+async def create_judge_config(
+    body: JudgeConfigCreate, org_id: OrgId, catalog: CatalogDep, _: AgentEditor
+):
     """Create a judge config (model_ref_id must belong to your organization)."""
     config = await catalog.create_judge_config(
         org_id=org_id,
@@ -179,7 +181,7 @@ async def create_judge_config(body: JudgeConfigCreate, org_id: OrgId, catalog: C
 
 @router.patch("/judge-configs/{config_id}", response_model=JudgeConfigResponse)
 async def update_judge_config(
-    config_id: UUID, body: JudgeConfigUpdate, org_id: OrgId, catalog: CatalogDep
+    config_id: UUID, body: JudgeConfigUpdate, org_id: OrgId, catalog: CatalogDep, _: AgentEditor
 ):
     """Update a judge config (partial; only provided fields are updated)."""
     config = await catalog.update_judge_config(
@@ -189,7 +191,9 @@ async def update_judge_config(
 
 
 @router.delete("/judge-configs/{config_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_judge_config(config_id: UUID, org_id: OrgId, catalog: CatalogDep):
+async def delete_judge_config(
+    config_id: UUID, org_id: OrgId, catalog: CatalogDep, _: AgentEditor
+):
     """Delete a judge config (must belong to your organization)."""
     await catalog.delete_judge_config(config_id, org_id)
 
@@ -226,6 +230,7 @@ async def get_saved_conversation(saved_id: UUID, org_id: OrgId, catalog: Catalog
     status_code=status.HTTP_201_CREATED,
 )
 async def persist_conversation(
+    _: AgentEditor,
     body: SaveConversationRequest,
     store: RequiredStore,
     catalog: CatalogDep,
@@ -250,7 +255,9 @@ async def persist_conversation(
 
 
 @router.delete("/saved-conversations/{saved_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_saved_conversation(saved_id: UUID, org_id: OrgId, catalog: CatalogDep):
+async def delete_saved_conversation(
+    saved_id: UUID, org_id: OrgId, catalog: CatalogDep, _: AgentEditor
+):
     """Delete a saved conversation (must belong to your organization)."""
     await catalog.delete_saved_conversation(saved_id, org_id)
 
@@ -273,6 +280,7 @@ async def create_evaluation_run(
     Create an evaluation run, enqueue it for the worker, and return run_id.
     Body: scope_type, scope_payload, and either judge_config_id or inline_judge_config (with model_ref_id required).
     """
+    await catalog.require_agent(body.agent_id, org_id)
     await catalog.validate_run_scope(org_id, body.scope_type, body.scope_payload)
     inline = body.inline_judge_config
     judge_snapshot = await catalog.resolve_judge_snapshot(
@@ -331,7 +339,11 @@ async def list_evaluation_scores(
     status_code=status.HTTP_200_OK,
 )
 async def submit_human_score(
-    run: OwnedRun, score_id: UUID, body: HumanScoreRequest, catalog: CatalogDep
+    _: AgentEditor,
+    run: OwnedRun,
+    score_id: UUID,
+    body: HumanScoreRequest,
+    catalog: CatalogDep,
 ):
     """
     Record a human score and optional comment for a given evaluation score.
@@ -394,7 +406,9 @@ async def list_test_suites(
 
 
 @router.post("/test-suites", response_model=TestSuiteResponse, status_code=status.HTTP_201_CREATED)
-async def create_test_suite(body: TestSuiteCreate, org_id: OrgId, catalog: CatalogDep):
+async def create_test_suite(
+    body: TestSuiteCreate, org_id: OrgId, catalog: CatalogDep, _: AgentEditor
+):
     suite = await catalog.create_suite(
         org_id, body.name, body.agent_id, body.saved_conversation_ids, body.run_on_change
     )
@@ -408,14 +422,14 @@ async def get_test_suite(suite_id: UUID, org_id: OrgId, catalog: CatalogDep):
 
 @router.patch("/test-suites/{suite_id}", response_model=TestSuiteResponse)
 async def update_test_suite(
-    suite_id: UUID, body: TestSuiteUpdate, org_id: OrgId, catalog: CatalogDep
+    suite_id: UUID, body: TestSuiteUpdate, org_id: OrgId, catalog: CatalogDep, _: AgentEditor
 ):
     suite = await catalog.update_suite(suite_id, org_id, body.model_dump(exclude_unset=True))
     return suite_to_response(suite)
 
 
 @router.delete("/test-suites/{suite_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_test_suite(suite_id: UUID, org_id: OrgId, catalog: CatalogDep):
+async def delete_test_suite(suite_id: UUID, org_id: OrgId, catalog: CatalogDep, _: AgentEditor):
     await catalog.delete_suite(suite_id, org_id)
 
 

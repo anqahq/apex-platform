@@ -6,6 +6,7 @@ import { Wrench, Trash2, Edit, Loader2 } from "lucide-react"
 import { useToolsList, useDeleteTool } from "@/lib/hooks/useTools"
 import type { Tool } from "@/lib/types/tools"
 import { useState } from "react"
+import { usePermissions } from "@/lib/hooks/usePermissions"
 
 interface ToolListProps {
   onEdit?: (tool: Tool) => void
@@ -14,6 +15,7 @@ interface ToolListProps {
 export function ToolList({ onEdit }: ToolListProps) {
   const { data: tools, isLoading, error } = useToolsList()
   const deleteMutation = useDeleteTool()
+  const { hasPermission } = usePermissions()
   const [deletingIds, setDeletingIds] = useState<Set<string>>(new Set())
 
   const handleDelete = async (tool: Tool) => {
@@ -107,7 +109,7 @@ export function ToolList({ onEdit }: ToolListProps) {
                   <p className="text-sm text-muted-foreground">{tool.description}</p>
                 </div>
                 <div className="flex gap-1 ml-4">
-                  {onEdit && (
+                  {onEdit && hasPermission("tools:edit") && (
                     <Button
                       variant="ghost"
                       size="sm"
@@ -117,6 +119,7 @@ export function ToolList({ onEdit }: ToolListProps) {
                       <Edit className="h-4 w-4" />
                     </Button>
                   )}
+                  {hasPermission("tools:delete") && (
                   <Button
                     variant="ghost"
                     size="sm"
@@ -130,6 +133,7 @@ export function ToolList({ onEdit }: ToolListProps) {
                       <Trash2 className="h-4 w-4" />
                     )}
                   </Button>
+                  )}
                 </div>
               </div>
             )

@@ -8,10 +8,12 @@ import { Plus, Bot, Loader2, Pencil, Star, AlertCircle } from "lucide-react"
 import { agentsApi } from "@/lib/api/agents"
 import type { Agent } from "@/lib/types/agent"
 import { useAgentStore } from "@/lib/store/agentStore"
+import { usePermissions } from "@/lib/hooks/usePermissions"
 
 export default function AgentsPage() {
   const queryClient = useQueryClient()
   const { setSelectedAgent } = useAgentStore()
+  const canEdit = usePermissions().hasPermission("agents:edit")
 
   const setDefaultMutation = useMutation({
     mutationFn: (id: string) => agentsApi.setDefault(id).then((r) => r.data),
@@ -51,12 +53,14 @@ export default function AgentsPage() {
             Manage your AI agents
           </p>
         </div>
-        <Button asChild>
-          <Link href="/agents/new">
-            <Plus className="mr-2 h-4 w-4" />
-            Create Agent
-          </Link>
-        </Button>
+        {canEdit && (
+          <Button asChild>
+            <Link href="/agents/new">
+              <Plus className="mr-2 h-4 w-4" />
+              Create Agent
+            </Link>
+          </Button>
+        )}
       </div>
 
       {isLoading && (
@@ -89,14 +93,18 @@ export default function AgentsPage() {
               <Bot className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
               <h3 className="text-lg font-semibold mb-2">No agents yet</h3>
               <p className="text-muted-foreground mb-4">
-                Create your first agent to get started
+                {canEdit
+                  ? "Create your first agent to get started"
+                  : "Ask an admin to create an agent"}
               </p>
-              <Button asChild>
-                <Link href="/agents/new">
-                  <Plus className="mr-2 h-4 w-4" />
-                  Create Agent
-                </Link>
-              </Button>
+              {canEdit && (
+                <Button asChild>
+                  <Link href="/agents/new">
+                    <Plus className="mr-2 h-4 w-4" />
+                    Create Agent
+                  </Link>
+                </Button>
+              )}
             </div>
           </CardContent>
         </Card>
@@ -125,7 +133,7 @@ export default function AgentsPage() {
                     </div>
                   </div>
                   <div className="flex shrink-0 gap-1">
-                    {!agent.is_default ? (
+                    {canEdit && !agent.is_default ? (
                       <Button
                         variant="outline"
                         size="sm"
@@ -139,19 +147,21 @@ export default function AgentsPage() {
                         Set default
                       </Button>
                     ) : null}
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-8 w-8"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                      }}
-                      asChild
-                    >
-                      <Link href={`/agents/${agent.id}/edit`}>
-                        <Pencil className="h-4 w-4" />
-                      </Link>
-                    </Button>
+                    {canEdit && (
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                        }}
+                        asChild
+                      >
+                        <Link href={`/agents/${agent.id}/edit`}>
+                          <Pencil className="h-4 w-4" />
+                        </Link>
+                      </Button>
+                    )}
                   </div>
                 </div>
                 {agent.description && (

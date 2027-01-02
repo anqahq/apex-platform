@@ -432,6 +432,9 @@ class ChatService:
             )
             if pii_output_action == "block":
                 if output_pii.llm_scan_failed and not output_pii.found and replay:
+                    if self.quota_service:
+                        spent = Usage.aggregate([result.usage, client.usage()])
+                        await self.quota_service.record(organization_id, spent.total_tokens)
                     raise ProcessingError(
                         "Response could not be checked for personal information; try again later."
                     )
