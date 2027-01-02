@@ -1367,3 +1367,10 @@ pattern) is simpler and correct. `min_judge_score` is therefore a post-fetch fil
 **What:** `docker-compose.release.yml` (published `ghcr.io/anqahq/apex-*` images, no source mounts, only the portal port published, `ollama` + one-shot `ollama-pull` under profile `local`) and `scripts/install.sh` (POSIX sh; generates `SECRET_KEY`, `POSTGRES_PASSWORD`, Fernet `APEX_ENCRYPTION_KEY` with `openssl` only; writes `.env` mode 600 and never overwrites it; one question local/cloud; writes `APEX_BOOTSTRAP_*`; waits for `/health` via `compose exec` since the API port is not published). Required secrets use `${VAR:?}` in the release compose so a missing `.env` fails loudly instead of running with placeholder defaults. README Quick start is the one command; the manual path moved to `docs/deployment.md`.
 **Why:** Plan `planning/quality-loop/` A2: no hand-made secrets, one command to first chat.
 **Alternatives rejected:** generating the Fernet key with Python (not required on the host); publishing the API port (the portal proxies `/api/v1`); insecure defaults like the dev compose.
+
+---
+
+## 2027-01-03 · Portal first run: 3-step wizard, home checklist (quality-loop A4)
+**What:** `/setup` is now Model → Agent → Try it (inline chat); the model step shows existing/bootstrapped models or one `ConnectionForm` (`withModel`) posting `default_model` to `POST /connections`. Knowledge and team invite are optional cards, not locks. `/home` is a checklist (model, agent, first chat, first test suite) and sends an org admin without agents to `/setup`; a new org admin lands on `/setup` after register. Step completion is a pure function in `portal/src/lib/setup/progress.ts`. "First chat" is a browser-local flag (`apex_first_chat_done`), set when the wizard chat gets a reply.
+**Why:** plan A4: first chat in minutes, no locked steps.
+**Alternatives rejected:** server-side first-chat tracking (needs a new endpoint/column for a hint); unit tests for `progress.ts` (portal has no unit test runner, only Playwright widget tests).
