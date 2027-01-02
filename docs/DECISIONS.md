@@ -1360,6 +1360,7 @@ pattern) is simpler and correct. `min_judge_score` is therefore a post-fetch fil
 **What:** `APEX_BOOTSTRAP_PROVIDER` / `_MODEL` / `_BASE_URL` / `_API_KEY` (optional). When the registering org is the first org on the server (checked under the signup advisory lock) and the provider is set, `AuthService.register` calls `ModelBootstrap`: Connection (key Fernet-encrypted through `ConnectionService`, same path as pasted keys), ModelRef, and a default judge config "Groundedness & helpfulness" (1-5 rubric). It runs in a savepoint; any failure logs a warning (key redacted, exception text only) and registration continues. The key is read once from settings (`SecretStr`), and `APEX_BOOTSTRAP_` is a hard-denied env prefix so it can never be allowlisted in `APEX_SHARED_KEY_ENV_VARS`. `POST /connections` accepts `default_model` and creates the ModelRef in the same transaction; the response gains `default_model_ref_id`.
 **Why:** one-command install needs a working model without manual connection + model-ref steps; the portal needs one call for "model".
 **Alternatives rejected:** an env-var connection (would expose the key through `APEX_SHARED_KEY_ENV_VARS`), failing registration on bad bootstrap config (locks the operator out), a separate `/model-refs` call from the portal (two steps, partial state on failure).
+
 ---
 
 ## 2027-01-03 · Release compose + install script (quality-loop A2)
