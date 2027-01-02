@@ -20,7 +20,7 @@ checked twice. The CLI's check is the one that gates.
 pip install --require-hashes -r cli/requirements.lock && pip install --no-deps --no-build-isolation ./cli
                              # from a checkout of this repository (a venv is wise); plain `pip install ./cli` also works
 export APEX_URL=https://apex.example.com     # base URL, without /api/v1; https required (http only for localhost)
-export APEX_API_KEY=apex_...                 # an org API key (Settings, API keys)
+export APEX_API_KEY=apex_...                 # an org API key (Settings, API keys; created by an org admin)
 
 apex push [dir]              # default dir: .
 apex test [dir] [--suite NAME ...] [--target draft|version:N] [--max-drop 0.3] \
@@ -33,6 +33,7 @@ Exit codes: `0` pass, `1` a check failed, `2` error (configuration, rejected req
 The CLI strips whitespace from the key, refuses keys with unusual characters, and never prints the key in
 an error. It does not follow redirects and does not follow symlinks in `knowledge/` or `apex.yaml`.
 The API key needs the scopes `agents:write`, `knowledge:write` and `evaluation:write` (or `*`).
+A key is created by an org admin (`org:manage`) and never does more than its creator's current role allows; if the creator is removed or deactivated, the key stops working (401).
 
 ## GitHub Action
 

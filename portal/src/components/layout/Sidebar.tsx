@@ -109,7 +109,9 @@ export function Sidebar() {
       ? [{ name: "Team", href: "/team", icon: Users } as const]
       : []),
     ...navigationBase.slice(2),
-  ].filter((item) => !("feature" in item && item.feature) || isEnabled(item.feature))
+  ]
+    .filter((item) => !("feature" in item && item.feature) || isEnabled(item.feature))
+    .filter((item) => item.href !== "/settings/api-keys" || hasPermission("org:manage"))
 
   return (
     <div className="flex h-full w-64 flex-col border-r bg-background">

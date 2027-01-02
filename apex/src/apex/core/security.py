@@ -291,12 +291,20 @@ def _scopes_to_permissions(scopes: list[str]) -> list[str]:
     return perms
 
 
+def _is_admin(permissions: list[str]) -> bool:
+    expanded = expand_permissions(permissions)
+    return "*" in expanded or all(
+        has_permission(expanded, p) for p in expand_permissions(ROLE_PERMISSIONS["org_admin"])
+    )
+
+
 def cap_scopes_by_creator(scopes: list[str], creator_permissions: list[str]) -> list[str]:
     """The scopes of an API key that its creator's current permissions still cover.
 
-    A "*" key of a creator without "*" becomes the named scopes the creator can exercise.
+    A "*" key of a creator without "*" becomes the named scopes the creator can exercise,
+    unless the creator holds everything an org admin does (then it stays "*").
     """
-    if "*" in scopes and "*" in expand_permissions(creator_permissions):
+    if "*" in scopes and _is_admin(creator_permissions):
         return scopes
     named = [s for s in _SCOPE_TO_PERMISSION if s != "*"] if "*" in scopes else scopes
     return [

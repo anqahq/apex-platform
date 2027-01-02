@@ -18,6 +18,7 @@ from apex.core.security import (
     _scopes_to_permissions,
     check_origin,
     decode_access_token,
+    expand_permissions,
     has_permission,
     hmac_sha256,
 )
@@ -133,15 +134,18 @@ async def get_agent_session(
 
 
 async def _creator_permissions(db: AsyncSession, user_id: UUID, org_id: UUID) -> list[str] | None:
-    """The key creator's current permissions in the org; None when the creator is gone."""
-    from apex.models.user import User
+    """The key creator's current permissions in the org; None unless the creator is an active
+    user with an active membership there (a super admin needs no membership)."""
+    from apex.repositories.user_repository import MembershipRepository, UserRepository
     from apex.services.role_service import RoleService
 
-    user = await db.get(User, user_id)
-    if user is None:
+    user = await UserRepository(db).get(user_id)
+    if user is None or not user.is_active:
         return None
     if user.is_super_admin:
         return ["*"]
+    if await MembershipRepository(db).get_active(user_id, org_id) is None:
+        return None
     return await RoleService(db).resolve_permissions(user_id, org_id)
 
 
@@ -195,11 +199,15 @@ async def get_current_principal(
         if creator is None:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="API key owner no longer exists; create a new key",
+                detail="API key owner is no longer an active member; create a new key",
                 headers={"WWW-Authenticate": "Bearer"},
             )
         scopes = cap_scopes_by_creator(list(key.scopes or []), creator)
-        permissions = [p for p in _scopes_to_permissions(scopes) if has_permission(creator, p)]
+        permissions = (
+            expand_permissions(creator)
+            if "*" in scopes
+            else [p for p in _scopes_to_permissions(scopes) if has_permission(creator, p)]
+        )
 
         return {
             "sub": str(key.user_id) if key.user_id else "",

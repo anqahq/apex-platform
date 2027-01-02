@@ -2,8 +2,11 @@
 
 import { KeyRound } from "lucide-react"
 import { ApiKeysCard } from "@/components/settings/ApiKeysCard"
+import { usePermissions } from "@/lib/hooks/usePermissions"
 
 export default function ApiKeysPage() {
+  const { hasPermission } = usePermissions()
+
   return (
     <div className="space-y-6">
       <div className="flex items-center gap-3">
@@ -16,7 +19,11 @@ export default function ApiKeysPage() {
         </div>
       </div>
 
-      <ApiKeysCard />
+      {hasPermission("org:manage") ? (
+        <ApiKeysCard />
+      ) : (
+        <p className="text-muted-foreground">Only organization admins can manage API keys.</p>
+      )}
     </div>
   )
 }
