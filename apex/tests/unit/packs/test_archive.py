@@ -120,3 +120,45 @@ def test_encrypted_entries_are_refused(tmp_path: Path):
 def test_not_a_zip(tmp_path: Path):
     with pytest.raises(ValidationError, match="not a valid zip"):
         extract_zip(b"this is not a zip", tmp_path)
+
+
+def _entries_zip(count: int) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for i in range(count):
+            archive.writestr(f"knowledge/kb/{i}.md", b"")
+    return buffer.getvalue()
+
+
+def test_many_entries_are_refused_from_the_directory_record_alone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    def parsed(*_args, **_kwargs):
+        raise AssertionError("the directory was parsed")
+
+    monkeypatch.setattr(zipfile, "ZipFile", parsed)
+    with pytest.raises(PayloadTooLargeError):
+        extract_zip(_entries_zip(300), tmp_path)
+
+
+def test_zip64_entry_count_is_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    data = _entries_zip(0xFFFF + 1)  # more than 65535 entries: the record holds the count in its ZIP64 form
+    assert b"PK\x06\x06" in data
+    monkeypatch.setattr(zipfile, "ZipFile", lambda *a, **k: (_ for _ in ()).throw(AssertionError("parsed")))
+    with pytest.raises(PayloadTooLargeError):
+        extract_zip(data, tmp_path)
+
+
+def test_a_lying_entry_count_does_not_hide_a_large_directory(tmp_path: Path):
+    data = bytearray(_entries_zip(6000))  # ~ 370 KB of directory
+    eocd = data.rfind(b"PK\x05\x06")
+    data[eocd + 8 : eocd + 12] = (1).to_bytes(2, "little") * 2
+    with pytest.raises(PayloadTooLargeError):
+        extract_zip(bytes(data), tmp_path)
+
+
+def test_a_file_without_a_directory_record_is_not_a_zip(tmp_path: Path):
+    with pytest.raises(ValidationError):
+        extract_zip(b"PK\x03\x04" + b"x" * 100, tmp_path)
+
+
+def test_default_caps():
+    assert ZipLimits().max_total_bytes == 20 * 1024 * 1024

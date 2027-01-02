@@ -54,6 +54,23 @@ def made_by_manifest(saved: Any) -> bool:
     return all(m.get("role") == "user" or m.get("reference") is True for m in saved.messages or [])
 
 
+def unstorable(value: Any, where: str) -> str | None:
+    """Where `value` holds what the database cannot store as JSON (a NUL in a string, a date, a set...), else None."""
+    if isinstance(value, str):
+        return f"{where} contains a NUL character" if "\x00" in value else None
+    if value is None or isinstance(value, (bool, int, float)):
+        return None
+    if isinstance(value, list):
+        children = ((f"{where}[{i}]", v) for i, v in enumerate(value))
+    elif isinstance(value, dict):
+        children = ((f"{where}.{k}", v) for k, v in value.items())
+        if bad := next((k for k in value if not isinstance(k, str) or "\x00" in k), None):
+            return f"{where}: key {bad!r} must be a plain string"
+    else:
+        return f"{where} holds a {type(value).__name__}; only strings, numbers, booleans, lists and maps are allowed (quote it)"
+    return next((msg for path, v in children if (msg := unstorable(v, path))), None)
+
+
 def _first_by_name(items: list[Any]) -> dict[str, UUID]:
     """name -> id; the oldest item wins when names repeat."""
     return {item.name: item.id for item in reversed(items)}
@@ -104,6 +121,10 @@ class ManifestService:
         `new_knowledge`: names of knowledge bases the caller is about to create."""
         if await self.agent_repo.get_by_name(org_id, manifest.agent.name) is not None:
             raise ConflictError(f"Agent {manifest.agent.name!r} already exists")
+        if manifest.judge and await self.judge_repo.get_by_name(org_id, manifest.judge.name) is not None:
+            raise ConflictError(f"Judge config {manifest.judge.name!r} already exists")
+        if problem := unstorable(manifest.model_dump(), "apex.yaml"):
+            raise UnprocessableError(problem)
         lookup = await self._lookup(org_id)
         planned = replace(lookup, knowledge={**lookup.knowledge, **{n: uuid4() for n in new_knowledge}})
         resolved = manifest_to_config(manifest, planned)

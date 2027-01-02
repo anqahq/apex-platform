@@ -12,12 +12,13 @@ from pydantic import ValidationError as SchemaError
 from apex.core.exceptions import UnprocessableError, UnsupportedMediaError, ValidationError
 from apex.manifest import Manifest
 from apex.packs.archive import ZipLimits, extract_zip
+from apex.packs.safe_yaml import UnsafeYamlError, load_untrusted
 
 MANIFEST_FILE = "apex.yaml"
 README_FILE = "README.md"
 KNOWLEDGE_DIR = "knowledge"
 UPLOADED_NAME = "upload"
-MAX_MANIFEST_BYTES = 1024 * 1024
+MAX_MANIFEST_BYTES = 64 * 1024
 MIME_BY_SUFFIX = {
     ".txt": "text/plain",
     ".md": "text/markdown",
@@ -89,11 +90,15 @@ def _read_manifest(root: Path) -> Manifest:
     if path.is_symlink() or not path.is_file():
         raise ValidationError(f"{MANIFEST_FILE} not found in the pack.")
     if path.stat().st_size > MAX_MANIFEST_BYTES:
-        raise ValidationError(f"{MANIFEST_FILE} is too large.")
+        raise UnprocessableError(f"{MANIFEST_FILE} is larger than {MAX_MANIFEST_BYTES // 1024} KB.")
     try:
-        return Manifest.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
+        return Manifest.model_validate(load_untrusted(path.read_text(encoding="utf-8")))
+    except UnsafeYamlError as exc:
+        raise UnprocessableError(f"{MANIFEST_FILE}: {exc}.") from exc
     except (yaml.YAMLError, UnicodeDecodeError) as exc:
         raise UnprocessableError(f"{MANIFEST_FILE} is not valid YAML.") from exc
+    except RecursionError as exc:
+        raise UnprocessableError(f"{MANIFEST_FILE} is nested too deeply.") from exc
     except SchemaError as exc:
         detail = "; ".join(f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors())
         raise UnprocessableError(f"{MANIFEST_FILE} is invalid: {detail}") from exc

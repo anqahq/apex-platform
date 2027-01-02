@@ -58,13 +58,13 @@ def pack_files(directory: Path) -> list[Path]:
         rel = path.relative_to(directory)
         if rel.parts[0] == ".git" or not (path.is_file() or path.is_symlink()):
             continue
+        if path.is_symlink() and (rel.parts[0] == KNOWLEDGE_DIR or rel.as_posix() in (MANIFEST_NAME, README_NAME)):
+            raise ApexError(f"{path} is a symlink; symlinks are not followed")
         in_pack = rel.as_posix() in (MANIFEST_NAME, README_NAME) or (
             rel.parts[0] == KNOWLEDGE_DIR and len(rel.parts) == 3 and path.suffix.lower() in DOCUMENT_SUFFIXES
         )
         if not in_pack:
             continue
-        if path.is_symlink():
-            raise ApexError(f"{path} is a symlink; symlinks are not followed")
         files.append(path)
     return files
 

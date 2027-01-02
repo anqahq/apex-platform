@@ -90,3 +90,25 @@ def test_git_path_must_stay_inside_the_repo(api, runner, tmp_path, monkeypatch):
     monkeypatch.setattr(pack.subprocess, "run", lambda cmd, **kw: make_pack(Path(cmd[-1])) and subprocess.CompletedProcess(cmd, 0))
     result = runner.invoke(app, ["pack", "install", "https://example.com/x.git", "--path", "../.."])
     assert result.exit_code == 2 and "inside the repository" in result.output
+
+
+def test_symlinked_knowledge_folder_is_refused(tmp_path):
+    make_pack(tmp_path)
+    other = tmp_path.parent / (tmp_path.name + "-other")
+    (other / "hb").mkdir(parents=True)
+    (other / "hb" / "a.md").write_text("doc")
+    import shutil
+
+    shutil.rmtree(tmp_path / "knowledge")
+    (tmp_path / "knowledge").symlink_to(other)
+    with pytest.raises(ApexError, match="symlink"):
+        pack.pack_files(tmp_path)
+
+
+def test_symlinked_knowledge_base_folder_is_refused(tmp_path):
+    make_pack(tmp_path)
+    other = tmp_path.parent / (tmp_path.name + "-kb")
+    other.mkdir()
+    (tmp_path / "knowledge" / "linked").symlink_to(other)
+    with pytest.raises(ApexError, match="symlink"):
+        pack.pack_files(tmp_path)
