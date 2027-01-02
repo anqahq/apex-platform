@@ -13,6 +13,9 @@ from apex.repositories.tool_repository import AgentToolRepository, ToolRepositor
 logger = logging.getLogger(__name__)
 
 _UNSET = object()
+# In version snapshots, but a draft stores them only when the caller sets them, so shipping a
+# prompt-only draft does not undo a later rename or attachment change.
+_VERSION_ONLY_KEYS = ("name", "description", "self_querying_enabled", "accepted_mime_types")
 
 
 class AgentService:
@@ -451,7 +454,8 @@ class AgentService:
             return None
         if draft.get("config") is None:
             draft = {k: v for k, v in draft.items() if k != "config"}
-        full = {**await self._snapshot_config(live), **draft}
+        snapshot = await self._snapshot_config(live)
+        full = {**{k: v for k, v in snapshot.items() if k not in _VERSION_ONLY_KEYS}, **draft}
         full["tool_ids"] = await self._without_kb_tools(organization_id, full.get("tool_ids", []))
         await self._validate_config(organization_id, full)
         agent = await self.agent_repo.update(agent_id, draft_config=full)

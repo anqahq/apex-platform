@@ -402,3 +402,23 @@ async def test_snapshot_includes_name_description_self_querying_and_mime_types()
     assert (snap["name"], snap["description"], snap["self_querying_enabled"], snap["accepted_mime_types"]) == (
         "Agent", "about", False, ["image/png"],
     )
+
+
+@pytest.mark.asyncio
+async def test_prompt_only_draft_does_not_undo_a_later_rename():
+    agent = _make_agent()
+    svc, _ = _make_service(agent)
+    await svc.put_draft(
+        agent.id, agent.organization_id, {"model_ref_id": str(agent.model_ref_id), "system_message": "drafted"}
+    )
+    stored = svc.agent_repo.update.call_args.kwargs["draft_config"]
+    assert not {"name", "description", "self_querying_enabled", "accepted_mime_types"} & stored.keys()
+
+    agent.draft_config = stored
+    agent.name = "Renamed"
+    svc.agent_repo.update.reset_mock()
+    await svc.ship_draft(agent.id, agent.organization_id, uuid4())
+
+    updates = [c.kwargs for c in svc.agent_repo.update.call_args_list]
+    assert any(u.get("system_message") == "drafted" for u in updates)
+    assert not any("name" in u for u in updates)
