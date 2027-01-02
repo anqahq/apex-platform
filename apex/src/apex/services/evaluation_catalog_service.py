@@ -375,6 +375,7 @@ class EvaluationCatalogService:
         agent_id: UUID | None,
         saved_ids: list[UUID],
         run_on_change: bool = False,
+        commit: bool = True,
     ) -> TestSuite:
         suite = await self.suite_repo.create(
             name=name,
@@ -383,11 +384,12 @@ class EvaluationCatalogService:
             saved_conversation_ids=[str(s) for s in saved_ids],
             run_on_change=run_on_change,
         )
-        await self.commit()
+        if commit:
+            await self.commit()
         return suite
 
     async def update_suite(
-        self, suite_id: UUID, org_id: UUID, changes: dict[str, Any]
+        self, suite_id: UUID, org_id: UUID, changes: dict[str, Any], commit: bool = True
     ) -> TestSuite:
         await self.get_suite(suite_id, org_id)
         if changes.get("saved_conversation_ids") is not None:
@@ -398,7 +400,8 @@ class EvaluationCatalogService:
         updated = await self.suite_repo.update(suite_id, **changes)
         if updated is None:
             raise NotFoundError("Test suite not found")
-        await self.commit()
+        if commit:
+            await self.commit()
         return updated
 
     async def delete_suite(self, suite_id: UUID, org_id: UUID) -> None:

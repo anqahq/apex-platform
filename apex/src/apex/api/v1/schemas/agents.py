@@ -147,6 +147,10 @@ class AgentConfigSnapshot(BaseModel):
     temperature: Optional[float] = Field(None, ge=0.0, le=2.0)
     max_tokens: Optional[int] = Field(None, ge=1)
     config: Optional[dict] = None
+    name: Optional[str] = Field(None, min_length=1, max_length=255)
+    description: Optional[str] = None
+    self_querying_enabled: Optional[bool] = None
+    accepted_mime_types: Optional[list[str]] = None
 
 
 class DraftShipRequest(BaseModel):

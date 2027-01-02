@@ -82,6 +82,12 @@ function Suggestion({
       {hasPrompt && (
         <div className="space-y-2">
           <p className="font-medium">Instructions: live vs draft</p>
+          {result.based_on_draft && (
+            <p className="text-xs text-muted-foreground">
+              This agent already had an unshipped draft; the suggestion rewrites the draft, not the
+              live instructions.
+            </p>
+          )}
           <InstructionsDiff live={agent?.system_message ?? ""} draft={current} />
           <p className="text-xs text-muted-foreground">Edit the draft</p>
           <Textarea

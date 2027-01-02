@@ -54,3 +54,29 @@ async def test_foreign_agent_and_unknown_scores_are_404(client: AsyncClient):
     assert unknown_score.status_code == 404, unknown_score.text
     draft = await client.get(f"/api/v1/agents/{mine.agent_id}/draft", headers=mine.headers)
     assert draft.status_code == 404
+
+
+WEAK = "/api/v1/evaluation/weak-spots"
+
+
+@pytest.mark.asyncio
+async def test_weak_spots_needs_evaluation_read(client: AsyncClient):
+    org = await create_org_with_agent(client)
+
+    ok = await client.get(WEAK, headers=org.headers)
+    assert ok.status_code == 200, ok.text
+    assert ok.json()["clusters"] == []
+
+    async def key(scopes: list[str]) -> dict:
+        created = await client.post(
+            "/api/v1/api-keys", headers=org.headers, json={"name": "k", "scopes": scopes}
+        )
+        return {"Authorization": f"Bearer {created.json()['plaintext_key']}"}
+
+    allowed = await client.get(WEAK, headers=await key(["evaluation:read"]))
+    denied = await client.get(WEAK, headers=await key(["chat:send"]))
+    builder = await client.get(WEAK, headers=await key(["agents:write"]))
+    assert allowed.status_code == 200, allowed.text
+    assert builder.status_code == 200, builder.text
+    assert denied.status_code == 403, denied.text
+

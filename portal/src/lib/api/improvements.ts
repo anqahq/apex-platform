@@ -18,6 +18,7 @@ export interface ImprovementResponse {
   draft_saved: boolean
   suite_id: string
   check_id: string | null
+  based_on_draft: boolean
 }
 
 export interface AgentDraft {
@@ -33,6 +34,15 @@ export interface AgentDraft {
   config: Record<string, unknown> | null
 }
 
+/** What PUT /agents/{id}/draft accepts: keys left out keep the live value. */
+export type AgentDraftInput = Partial<AgentDraft> & {
+  model_ref_id: string
+  name?: string
+  description?: string
+  self_querying_enabled?: boolean
+  accepted_mime_types?: string[] | null
+}
+
 export const improvementsApi = {
   suggest: (data: ImprovementRequest) =>
     apiClient.post<ImprovementResponse>("/evaluation/improvements", data),
@@ -40,7 +50,7 @@ export const improvementsApi = {
 
 export const agentDraftsApi = {
   get: (agentId: string) => apiClient.get<AgentDraft>(`/agents/${agentId}/draft`),
-  put: (agentId: string, draft: AgentDraft) =>
+  put: (agentId: string, draft: AgentDraftInput) =>
     apiClient.put<AgentDraft>(`/agents/${agentId}/draft`, draft),
   ship: (agentId: string, note?: string) =>
     apiClient.post<Agent>(`/agents/${agentId}/draft/ship`, note ? { note } : {}),
@@ -58,7 +68,7 @@ export async function fetchAgentDraft(agentId: string): Promise<AgentDraft | nul
 }
 
 /** Draft config built from the live agent with the given instructions. */
-export function draftFromAgent(agent: Agent, systemMessage: string): AgentDraft {
+export function draftFromAgent(agent: Agent, systemMessage: string): AgentDraftInput {
   return {
     system_message: systemMessage,
     model_ref_id: agent.model_ref_id,
@@ -69,6 +79,6 @@ export function draftFromAgent(agent: Agent, systemMessage: string): AgentDraft 
     max_iterations: agent.max_iterations,
     temperature: agent.temperature ?? null,
     max_tokens: agent.max_tokens ?? null,
-    config: agent.config ?? null,
+    ...(agent.config ? { config: agent.config } : {}),
   }
 }

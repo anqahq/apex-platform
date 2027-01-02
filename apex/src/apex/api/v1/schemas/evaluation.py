@@ -487,3 +487,4 @@ class ImprovementResponse(BaseModel):
     draft_saved: bool = Field(description="True when instructions were written to the agent's draft")
     suite_id: UUID
     check_id: Optional[UUID] = Field(None, description="Check of the draft on the weak-spot suite")
+    based_on_draft: bool = Field(False, description="True when the suggestion rewrote the agent's existing draft instead of the live instructions")

@@ -190,3 +190,22 @@ async def test_resolve_knowledge_base_reuses_the_stored_rag_tool():
     (link,) = resolved.view.agent_tools
     assert link.tool is stored
     resolver.tool_repo.get_by_name.assert_awaited_once_with(f"kb-rag-{kb_id}", agent.organization_id)
+
+
+def test_overlay_applies_draft_only_fields():
+    agent = _agent()
+
+    view = overlay_config(
+        agent,
+        {"name": "Renamed", "self_querying_enabled": True, "accepted_mime_types": ["image/png"], "description": None},
+    )
+
+    assert (view.name, view.self_querying_enabled, view.accepted_mime_types) == ("Renamed", True, ["image/png"])
+
+
+def test_overlay_ignores_null_name_and_self_querying():
+    agent = _agent()
+
+    view = overlay_config(agent, {"name": None, "self_querying_enabled": None})
+
+    assert (view.name, view.self_querying_enabled) == ("A", False)
