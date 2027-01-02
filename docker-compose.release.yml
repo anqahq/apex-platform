@@ -3,7 +3,7 @@
 #   docker compose -f docker-compose.release.yml up -d
 # Local model (Ollama): COMPOSE_PROFILES=local (set by the installer when you pick it).
 
-name: apex-release
+name: ${APEX_PROJECT:-apex-release}
 
 x-apex-env: &apex-env
   DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:?run scripts/install.sh to create .env}@postgres:5432/${POSTGRES_DB:-apex_db}
@@ -53,8 +53,9 @@ services:
     restart: unless-stopped
 
   # The model downloads on first start; the API does not wait for it.
+  # TEI has no multi-arch tag: the installer sets APEX_EMBEDDINGS_TAG=cpu-arm64-1.10 on arm64 hosts.
   embeddings:
-    image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.10
+    image: ghcr.io/huggingface/text-embeddings-inference:${APEX_EMBEDDINGS_TAG:-cpu-1.10}
     command: ["--model-id", "${EMBEDDING_MODEL:-BAAI/bge-small-en-v1.5}", "--port", "8080"]
     environment:
       HUGGINGFACE_HUB_CACHE: /data
