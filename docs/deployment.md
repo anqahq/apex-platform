@@ -9,7 +9,21 @@
 
 ---
 
-## Quick start (bundled stack)
+## One-command install (release images)
+
+```bash
+./scripts/install.sh            # or: curl -fsSL https://raw.githubusercontent.com/anqahq/apex-platform/main/scripts/install.sh | sh
+```
+
+Uses `docker-compose.release.yml`: published images `ghcr.io/anqahq/apex-api` and `apex-portal` (tag `APEX_VERSION`, default `latest`), no source mounts, and one published port (the portal, `APEX_PORT`, default 3000, bound to `127.0.0.1` unless `APEX_BIND=0.0.0.0`: the first registrant becomes owner and gets the bootstrapped key, so only expose it deliberately; the API, worker, Postgres, Redis and embeddings stay internal). The installer writes `.env` (mode 600, never overwritten) with generated `SECRET_KEY`, `POSTGRES_PASSWORD` and `APEX_ENCRYPTION_KEY`, and the `APEX_BOOTSTRAP_*` model variables. Choosing the local model also sets `APEX_ALLOW_PRIVATE_MODEL_URLS=true` and `COMPOSE_PROFILES=local`, which starts `ollama` and a one-shot `ollama-pull` for `APEX_LOCAL_MODEL` (default `qwen2.5:3b`). A 3B model on CPU is slow and a weak judge; use a cloud key for real evaluation.
+
+Flags: `--non-interactive` (variables `APEX_INSTALL_MODE=local|cloud`, `APEX_BOOTSTRAP_PROVIDER`, `APEX_BOOTSTRAP_MODEL`, `APEX_BOOTSTRAP_API_KEY`, `APEX_LOCAL_MODEL`, `APEX_INSTALL_DIR`, `APEX_PROJECT` for the compose project name, default `apex-release`), `--no-start` (write `.env` only), `--no-key` (cloud without a key: the setup wizard asks for it). `APEX_SKIP_PULL=1` skips `compose pull` for locally built images; a missing image stops the installer with its name. On arm64 hosts the embeddings image uses TEI's `cpu-arm64-1.10` tag (`APEX_EMBEDDINGS_TAG`). Readiness through the published port: `GET /api/health` and `/api/health/ready` (200 or 503, status only).
+
+---
+
+## Manual install from source
+
+### Quick start (bundled stack)
 
 Runs Postgres, Redis, the embedding service (`embeddings`), the API, the job worker (`apex-worker`), and the portal in a single compose file. The optional `reranker` service is not started (it needs `--profile reranker`; see Embedding service).
 
@@ -17,13 +31,15 @@ Runs Postgres, Redis, the embedding service (`embeddings`), the API, the job wor
 git clone https://github.com/anqahq/apex-platform.git
 cd apex-platform
 cp .env.example .env
-# Edit .env: set SECRET_KEY, POSTGRES_PASSWORD and at least one LLM API key
-# (the .env.example values are placeholders)
+# Edit .env: set SECRET_KEY, POSTGRES_PASSWORD and APEX_ENCRYPTION_KEY
+# (a Fernet key: python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())")
 docker compose up -d
 ```
 
 Portal: http://localhost:3000  
 API docs: http://localhost:8000/docs
+
+Open the portal, register (the first account becomes the owner), then create a connection (provider keys pasted in the portal are stored encrypted), a model ref and an agent, and chat. A server env key such as `OPENAI_API_KEY` is only used if named in `APEX_SHARED_KEY_ENV_VARS`.
 
 ---
 
@@ -67,10 +83,13 @@ The optional cross-encoder `reranker` service (`BAAI/bge-reranker-base`) is off 
 | `APEX_ENCRYPTION_KEY` | To store provider keys in the portal | Fernet key encrypting stored API keys — generate with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. Comma-separated list rotates keys (first encrypts, all decrypt). Back it up: without it stored keys cannot be read |
 | `APEX_SHARED_KEY_ENV_VARS` | No (empty by default) | Comma-separated names of server env vars that connections may read as provider key, e.g. `OPENAI_API_KEY,ANTHROPIC_API_KEY`. Opt in only on a single-tenant server or with self-registration off: every registrant is admin of their own org and could otherwise spend your provider credit. Such keys are only sent to the provider's default URL (Azure: the endpoint in `AZURE_OPENAI_ENDPOINT`); a custom base URL needs a pasted key. `SECRET_KEY`, `APEX_ENCRYPTION_KEY`, `DATABASE_URL`, `REDIS_URL`, `POSTGRES_*`, `LANGFUSE_*` and names containing `PASSWORD`/`SECRET` are never usable |
 | `APEX_ALLOW_PRIVATE_MODEL_URLS` | No (`false`) | Set `true` to let `ollama` / `openai_compatible` connections use localhost, private-range or compose-service URLs (local Ollama, vLLM). Link-local and cloud-metadata addresses are always blocked; other providers never get private URLs |
+| `APEX_TRUSTED_PROXIES` | No (empty) | Set this only when a reverse proxy you control in front of Apex overwrites `X-Forwarded-For` with the real client IP, and trust that proxy's exact address (`/32`), not a subnet. Used for rate limits and the audit log; a bad entry stops the API at startup |
 | A provider key | Yes | Either paste it in the portal (needs `APEX_ENCRYPTION_KEY`), or set e.g. `OPENAI_API_KEY` and list it in `APEX_SHARED_KEY_ENV_VARS` |
 | `POSTGRES_PASSWORD` | Yes (bundled stack) | Password of the bundled Postgres; the compose default is the placeholder `postgres` |
 
 See `.env.example` for the full list with comments.
+
+**Known limit:** behind the portal alone, all browsers share one rate-limit bucket (the API sees the portal as the client; the portal drops client-sent `X-Forwarded-For`, `Forwarded` and `X-Real-IP`). Put a reverse proxy in front for per-client limits and set `APEX_TRUSTED_PROXIES` to its address.
 
 ### Using OpenRouter
 

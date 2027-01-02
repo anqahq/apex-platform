@@ -20,19 +20,12 @@ Apex is an open-source platform for the full agent lifecycle: configure agents w
 ## Quick start
 
 ```bash
-git clone https://github.com/anqahq/apex-platform.git
-cd apex-platform
-cp .env.example .env
-# Edit .env: set SECRET_KEY, POSTGRES_PASSWORD and APEX_ENCRYPTION_KEY
-# (a Fernet key: python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())")
-docker compose up -d
+curl -fsSL https://raw.githubusercontent.com/anqahq/apex-platform/main/scripts/install.sh | sh
 ```
 
-Provider API keys (OpenAI, Anthropic, Groq, OpenRouter, Azure OpenAI) can be pasted in the portal under **Connections** (or in the setup wizard); they are stored encrypted and need `APEX_ENCRYPTION_KEY`. Server environment variables such as `OPENAI_API_KEY` are **not** used by connections unless you opt in: a single-user install should either paste the key in the portal or set `APEX_SHARED_KEY_ENV_VARS=OPENAI_API_KEY` in `.env` (then choose \"Read key from server environment variable\" under Advanced). Do not opt in on a server where others can register.
+The installer generates the secrets (`.env`, mode 600), asks one question (local model via Ollama, ~2 GB, or a cloud key), pulls the release images, starts the stack and prints the URL (http://localhost:3000). Open it and register: the first account becomes the owner. Re-running it keeps an existing `.env`. Scripted installs: `scripts/install.sh --non-interactive` (see the header of the script for the variables).
 
-The `.env.example` values for `SECRET_KEY` and `POSTGRES_PASSWORD` are placeholders; change them before any real use. The first start downloads the embedding model (`BAAI/bge-small-en-v1.5`, up to ~2 min) into the `embeddings` service; uploads made before it is ready are embedded once it is up.
-
-Open **http://localhost:3000** → register (the first account becomes the owner; sign-up is then closed by default in Docker, so invite others from the portal, or set `APEX_ALLOW_SIGNUP=true` for a public service) → create a connection and model ref → create an agent → chat.
+The manual path (clone, hand-made `.env`, build from source) is in [docs/deployment.md](docs/deployment.md#manual-install-from-source).
 
 Full deployment guide: [docs/deployment.md](docs/deployment.md)
 
