@@ -234,7 +234,7 @@ class AuthService:
         """Activate with the claimer's credentials. Every pending invitation (and any role
         assignment for it) is deleted: proving an address here does not prove the invitee, so the
         claimer must not inherit access the inviting org meant for someone else. Inviting orgs
-        re-invite the now-active account, which then goes through the accept flow."""
+        invite the now-active account again once they have confirmed the owner, and that invitation goes through the accept flow."""
         user.password_hash = password_hash
         user.is_active = True
         if name:
@@ -566,7 +566,7 @@ class AuthService:
         if not fields["metadata_url"] and not fields["metadata_xml"]:
             raise ValidationError("Provide either metadata_url or metadata_xml")
 
-        if fields.get("force_sso") and len(await self.memberships.list_active(user.id)) > 1:
+        if fields.get("force_sso") and await self.memberships.org_ids_any(user.id) - {org_id}:
             raise ValidationError(
                 "Force SSO cannot be enabled by an account that belongs to another organization: "
                 "SSO accounts have exactly one organization, so you would lock yourself out. "

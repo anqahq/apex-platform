@@ -519,6 +519,11 @@ async def test_force_sso_cannot_be_enabled_by_a_multi_org_admin(db):
     with pytest.raises(ValidationError, match="lock yourself out"):
         await service.upsert_sso_config(admin, org.id, **fields)
 
+    (await _row(db, admin.id, other.id)).is_active = False  # SSO counts deactivated rows too
+    await db.commit()
+    with pytest.raises(ValidationError, match="lock yourself out"):
+        await service.upsert_sso_config(admin, org.id, **fields)
+
     await service.upsert_sso_config(admin, org.id, **{**fields, "force_sso": False})
     await db.delete(await _row(db, admin.id, other.id))
     await db.commit()
