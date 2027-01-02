@@ -27,6 +27,12 @@ class Settings(BaseSettings):
     apex_shared_key_env_vars: str = ""
     # Allow loopback/private/compose-internal hosts as base_url for ollama/openai_compatible
     apex_allow_private_model_urls: bool = False
+    # First registration on the server gets this model (connection + model ref + default judge).
+    # The key is stored encrypted like a pasted key; APEX_BOOTSTRAP_* is never readable as a shared env key.
+    apex_bootstrap_provider: str = ""
+    apex_bootstrap_model: str = ""
+    apex_bootstrap_base_url: str = ""
+    apex_bootstrap_api_key: SecretStr | None = None
     algorithm: str = "HS256"
     access_token_expire_minutes: int = 15
     refresh_token_expire_days: int = 7

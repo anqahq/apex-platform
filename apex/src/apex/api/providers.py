@@ -23,6 +23,7 @@ from apex.repositories.sso_repository import SsoConfigRepository
 from apex.repositories.tool_repository import ToolRepository
 from apex.repositories.user_repository import MembershipRepository, UserRepository
 from apex.core.signup import effective_allow_signup
+from apex.services.model_bootstrap import build_model_bootstrap
 from apex.services.auth_service import AuthService
 from apex.services.auth_tokens import LoginThrottle, RefreshTokenStore
 from apex.services.role_service import RoleService
@@ -105,6 +106,7 @@ def get_auth_service(
         refresh_tokens=RefreshTokenStore(redis),
         throttle=LoginThrottle(redis),
         allow_signup=effective_allow_signup(settings.allow_signup, settings.environment),
+        model_bootstrap=build_model_bootstrap(db),
     )
 
 
