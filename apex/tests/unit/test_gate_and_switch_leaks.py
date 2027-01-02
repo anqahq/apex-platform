@@ -178,11 +178,11 @@ async def _forced_login(monkeypatch, features):
     user = SimpleNamespace(id=uuid4(), is_active=True, password_hash=get_password_hash(password))
     org = SimpleNamespace(id=uuid4(), slug="acme")
     memberships = MagicMock()
-    memberships.first_active = AsyncMock(return_value=(SimpleNamespace(role="org_admin"), org))
+    memberships.list_active = AsyncMock(return_value=[(SimpleNamespace(role="org_admin"), org)])
     users = MagicMock()
     users.get_by_email = AsyncMock(return_value=user)
     sso = MagicMock()
-    sso.get_forced = AsyncMock(return_value=SimpleNamespace(force_sso=True))
+    sso.forced_org_ids = AsyncMock(return_value={org.id})
     throttle = MagicMock(check=AsyncMock(), clear=AsyncMock(), record_failure=AsyncMock())
     service = AuthService(
         session=MagicMock(commit=AsyncMock()), users=users, memberships=memberships,

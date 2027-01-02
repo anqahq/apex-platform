@@ -1,5 +1,6 @@
 """Pydantic schemas for authentication endpoints."""
 
+from datetime import datetime
 from typing import List, Optional
 
 from pydantic import BaseModel, EmailStr, Field
@@ -52,6 +53,15 @@ class OrganizationInfo(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+class PendingInvitationResponse(BaseModel):
+    """An invitation to an organization that the signed-in user has not accepted yet."""
+
+    org_id: str
+    org_name: str
+    role: str
+    invited_at: datetime
 
 
 class UserResponse(BaseModel):
