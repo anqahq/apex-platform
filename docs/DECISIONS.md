@@ -21,6 +21,14 @@ alternative we rejected. Git tells you *what* changed; this tells you *why*.
 ```
 <!-- New entries go below this line, newest first. Never inside the template block above. -->
 
+## 2027-01-02 — Replay worker registers the same guardrail providers as the API (B3)
+
+**What:** `guardrails/bootstrap.build_guardrail_registry(env)` registers pattern, no-op and, by `LAKERA_ENABLED` / `PERSPECTIVE_ENABLED`, Lakera and Perspective. The API lifespan and the worker's replay guardrails both call it.
+
+**Why:** a replay must behave like live chat, or a check compares two different guardrail behaviours.
+
+**Alternatives rejected:** copying the env checks into the worker (drifts); a registry on worker start (the replay builds its service per job, the registry is cheap and stateless).
+
 ## 2026-12-26 — Request body size limit, poetry lock fix, Postgres conversation-state tests
 
 **What:** (1) `apex/api/body_limit.py`: pure ASGI middleware, outermost, answering 413 `{detail, request_id}` when `Content-Length` exceeds the limit (app never called) or when streamed bytes (chunked / no Content-Length) pass it. Limit: `MAX_UPLOAD_SIZE_MB` + 64 KiB multipart overhead for `.../documents/upload-files`; `MAX_REQUEST_BODY_MB` (new, default 2) elsewhere. nginx example in docs/deployment.md gets `client_max_body_size`. (2) Dropped `source = "pypi"` from the darwin torch line (no such source declared; PyPI is the default), `poetry lock` changed only the content-hash. (3) Integration tests for `PostgresConversationStateStore` built explicitly (update/TTL reset, restart survival, principal/org isolation, cleanup job), independent of `CONVERSATION_STATE_BACKEND`.

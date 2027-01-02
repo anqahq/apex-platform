@@ -34,9 +34,7 @@ from apex.repositories.agent_repository import AgentRepository
 from apex.repositories.agent_version_repository import AgentVersionRepository
 from apex.repositories.model_ref_repository import ModelRefRepository
 from apex.repositories.tool_repository import ToolRepository
-from apex.guardrails.providers.noop import NoopProvider
-from apex.guardrails.providers.pattern import PatternProvider
-from apex.guardrails.registry import ProviderRegistry
+from apex.guardrails.bootstrap import build_guardrail_registry
 from apex.repositories.connection_repository import ConnectionRepository
 from apex.services.agent_overlay import AgentConfigResolver
 from apex.services.guardrail_service import GuardrailService
@@ -60,12 +58,10 @@ WEBHOOK_SWEEP_BATCH = 50
 
 
 def _replay_guardrails(session: AsyncSession) -> GuardrailService:
-    """Pattern and no-op providers, so replay applies an agent's guardrails like the API does.
-    The optional third-party providers (env-enabled in the API process) are not registered here."""
-    registry = ProviderRegistry()
-    registry.register(PatternProvider())
-    registry.register(NoopProvider())
-    return GuardrailService(registry=registry, connection_repo=ConnectionRepository(session))
+    """The same providers as live chat (``build_guardrail_registry``), so replays compare like with like."""
+    return GuardrailService(
+        registry=build_guardrail_registry(), connection_repo=ConnectionRepository(session)
+    )
 
 
 def make_evaluation_handler(build_chat: ChatServiceBuilder | None = None) -> Handler:
