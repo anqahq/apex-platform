@@ -384,10 +384,11 @@ class AuthService:
                 )
             )
         else:
-            member = await self.memberships.get_any(user.id, cfg.organization_id)
-            if member is None:
+            existing = await self.memberships.get_any(user.id, cfg.organization_id)
+            if existing is None:
                 logger.warning("SSO refused: existing account without membership in org %s", cfg.organization_id)
                 raise ForbiddenError(SSO_DENIED_MESSAGE)
+            member = existing
             pending_invite = not user.is_active and user.invite_token is not None
             if pending_invite:
                 user.is_active = True
