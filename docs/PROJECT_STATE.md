@@ -45,6 +45,7 @@ Clear an item by moving it to the relevant "done" row in the Status table, or de
 | Evaluation — score trends | ✅ Done | Recharts, 7/30/90-day |
 | Evaluation — test suites + regression | ✅ Done | compare delta per conversation |
 | Evaluation — replay (agent-ci B2) | ✅ Done | `POST /evaluation/test-suites/{id}/run` takes `target`: `live` (default), `draft`, `version:N` ask the agent again (`ReplayService` → `ChatService` with a detached `AgentView`, principal `replay:{run}:{item}`, `source="replay"`) and judge the new transcript (stored in `evaluation_scores.replayed_messages`); `saved` re-judges the saved answers. Non-GET API tools return a stub in replay; no webhooks; quota counts; monitoring hides `replay` unless `?include_replay=true`. |
+| Agent manifest `apex.yaml` (agent-ci B4) | ✅ Done | `apex/manifest/` (schema v1 + pure `manifest_to_config`), `ManifestService`, `POST /manifest/apply` (`draft`/`ship`/`create`, via `put_draft`/`ship_draft`, partial over live), `GET /agents/{id}/manifest`; judge and suites upserted by name. `docs/manifest.schema.json` is checked by a unit test; `packs/*/apex.yaml` are validated by a test (no packs yet). |
 | Evaluation — weak spot clustering | ✅ Done | |
 | Monitoring | ✅ Done | ChatEvent model, MonitoringService, `/monitoring` routes + portal page |
 | Multi-tenancy (org + members + roles) | ✅ Done | org isolation verified (Phase 0 audit complete) |
