@@ -80,7 +80,7 @@ from apex.services.evaluation_catalog_service import (
 )
 
 router = APIRouter(prefix="/evaluation", tags=["evaluation"])
-EvaluationReader = Annotated[dict, Depends(require_any_permission("evaluation:view", "agents:edit"))]
+EvaluationReader = Annotated[dict, Depends(require_any_permission("evaluation:view", "evaluation:read", "agents:edit"))]
 
 
 def _rounded(value: float | None) -> float | None:

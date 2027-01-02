@@ -1492,3 +1492,8 @@ pattern) is simpler and correct. `min_judge_score` is therefore a post-fetch fil
 **Why:** hand review of feature `improve-loop`: blocking 500, and paths that lost a colleague's draft, live config or knowledge links.
 **Alternatives rejected:** a 409 unless "overwrite" (extra request flag and UI); `agents:edit` only (analysts read results); adding `evaluation:*` to the builder role (needs a migration for existing orgs); validating everything before the first commit (the suite needs the draft to exist for the check, so one transaction is simpler and exact).
 
+## 2027-01-02 · improve-loop review fixes, round 2
+**What:** `GET /weak-spots` also accepts `evaluation:read` (the built-in analyst role holds that string; JWT permissions are not scope-translated); tests run the guard against the real built-in role lists. The draft replay overlay now applies `accepted_mime_types`, `self_querying_enabled` and `name` (non-null) so a draft check tests what ship applies. `_snapshot_config` includes name, description, self-querying and attachment types, so the "before shipping draft" version restores them. The suggester re-reads the draft after the model call before writing.
+**Why:** hand review of PR #150.
+**Alternatives rejected:** none beyond round 1.
+

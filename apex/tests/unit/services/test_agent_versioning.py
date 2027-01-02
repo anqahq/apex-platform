@@ -22,6 +22,8 @@ def _make_agent(*, system_message="hello", model_ref_id=None, org_id=None):
     agent.temperature = None
     agent.max_tokens = None
     agent.config = {}
+    agent.name, agent.description = "Agent", "about"
+    agent.self_querying_enabled, agent.accepted_mime_types = False, ["image/png"]
     return agent
 
 
@@ -388,3 +390,15 @@ async def test_delete_draft():
 
     agent.draft_config = None
     assert await svc.delete_draft(agent.id, agent.organization_id) is False
+
+
+@pytest.mark.asyncio
+async def test_snapshot_includes_name_description_self_querying_and_mime_types():
+    agent = _make_agent()
+    svc, _ = _make_service(agent)
+
+    snap = await svc.get_live_config(agent.id, agent.organization_id)
+
+    assert (snap["name"], snap["description"], snap["self_querying_enabled"], snap["accepted_mime_types"]) == (
+        "Agent", "about", False, ["image/png"],
+    )

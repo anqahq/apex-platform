@@ -255,3 +255,13 @@ async def test_no_draft_uses_live_instructions():
 def test_diagnosis_and_rationale_are_capped():
     parsed = parse_suggestion(json.dumps({**GOOD, "diagnosis": "d" * 5000, "rationale": "r" * 5000}))
     assert len(parsed.diagnosis) == 1000 and len(parsed.rationale) == 1000
+
+
+@pytest.mark.asyncio
+async def test_draft_is_re_read_after_the_model_call_before_writing():
+    svc, org, agent, ids, agents, *_ = _service(json.dumps(GOOD), draft={"temperature": 0.1})
+    agents.get_draft.side_effect = [{"temperature": 0.1}, {"temperature": 0.9}]
+
+    await svc.suggest(org, agent, ids)
+
+    assert agents.put_draft.await_args.args[2] == {"temperature": 0.9, "system_message": GOOD["instructions"]}

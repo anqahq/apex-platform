@@ -81,6 +81,10 @@ class AgentService:
             "temperature": agent.temperature,
             "max_tokens": agent.max_tokens,
             "config": agent.config,
+            "name": agent.name,
+            "description": agent.description,
+            "self_querying_enabled": agent.self_querying_enabled,
+            "accepted_mime_types": agent.accepted_mime_types,
         }
 
     async def _record_version(

@@ -85,7 +85,7 @@ def _any_app(principal: dict):
     app = FastAPI()
 
     @app.get("/test")
-    async def test_route(p: dict = FastAPIDepends(require_any_permission("evaluation:view", "agents:edit"))):
+    async def test_route(p: dict = FastAPIDepends(require_any_permission("evaluation:view", "evaluation:read", "agents:edit"))):
         return {"ok": True}
 
     async def _fake_principal():
@@ -105,3 +105,12 @@ def test_any_permission_rejects_when_none_match():
     for held in ([], ["chat:send", "chat:view_own"], ["agents:view"]):
         principal = {"_auth": "api_key", "permissions": held, "org_id": str(uuid4())}
         assert TestClient(_any_app(principal)).get("/test").status_code == 403, held
+
+
+def test_weak_spots_guard_against_the_built_in_roles():
+    from apex.repositories.role_repository import _BUILTIN_ROLES
+
+    expected = {"admin": 200, "agent_builder": 200, "analyst": 200, "end_user": 403}
+    for role, status_code in expected.items():
+        principal = {"_auth": "jwt", "permissions": _BUILTIN_ROLES[role], "org_id": str(uuid4())}
+        assert TestClient(_any_app(principal)).get("/test").status_code == status_code, role

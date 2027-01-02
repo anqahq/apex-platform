@@ -157,6 +157,7 @@ class ImprovementService:
         )
         check_id = None
         if suggestion.changes_prompt:
+            existing = await self.agents.get_draft(agent_id, org_id)  # re-read: the model call took a while
             try:
                 await self.agents.put_draft(
                     agent_id, org_id, {**(existing or {}), "system_message": suggestion.instructions}
