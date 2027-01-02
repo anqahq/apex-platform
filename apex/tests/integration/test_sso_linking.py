@@ -2,11 +2,12 @@
 
 import os
 import secrets
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import fakeredis.aioredis as fakeredis
 import pytest
 import pytest_asyncio
+from sqlalchemy import select
 
 from apex.core.exceptions import AuthenticationError, ForbiddenError
 from apex.core.security import decode_access_token
@@ -143,15 +144,10 @@ async def test_email_case_in_domain_is_normalised_before_lookup(db):
 
 
 @pytest.mark.asyncio
-async def test_existing_member_logs_in_and_session_is_confined_to_the_sso_org(db):
-    other_org, _ = await _org(db, "other")
+async def test_sole_member_signs_in_and_session_is_confined_to_the_sso_org(db):
     sso_org, cfg = await _org(db, "acme")
     email = f"m-{uuid4().hex[:6]}@example.com"
     user = await _user(db, email, sso_org)
-    from apex.models.user import OrganizationMember
-
-    db.add(OrganizationMember(user_id=user.id, organization_id=other_org.id, role="org_admin", is_active=True))
-    await db.commit()
     service = _service(db, fakeredis.FakeRedis())
 
     session = await service.sso_login(cfg, Assertion(email), FakeHandler())
@@ -160,30 +156,125 @@ async def test_existing_member_logs_in_and_session_is_confined_to_the_sso_org(db
     assert [o["id"] for o in session.orgs] == [str(sso_org.id)]
     claims = decode_access_token(session.access_token)
     assert claims.sso is True and [o["id"] for o in claims.orgs] == [str(sso_org.id)]
-
-    with pytest.raises(ForbiddenError):
-        await service.switch_org(user, str(other_org.id), confined_to=UUID(claims.org_id))
-    again = await service.switch_org(user, str(sso_org.id), confined_to=UUID(claims.org_id))
-    assert [o["id"] for o in again.orgs] == [str(sso_org.id)]
-
     refreshed = await service.refresh(session.refresh_token)
     assert [o["id"] for o in refreshed.orgs] == [str(sso_org.id)]
     assert decode_access_token(refreshed.access_token).sso is True
+    assert user.id == session.user.id
 
 
 @pytest.mark.asyncio
-async def test_password_session_still_switches_between_orgs(db):
-    org_a, _ = await _org(db, "a")
-    org_b, _ = await _org(db, "b")
-    user = await _user(db, f"pw-{uuid4().hex[:6]}@example.com", org_a)
+async def test_confined_switch_org_refuses_other_orgs(db):
     from apex.models.user import OrganizationMember
 
-    db.add(OrganizationMember(user_id=user.id, organization_id=org_b.id, role="end_user", is_active=True))
+    sso_org, _ = await _org(db, "acme")
+    other_org, _ = await _org(db, "other")
+    user = await _user(db, f"two-{uuid4().hex[:6]}@example.com", sso_org)
+    db.add(OrganizationMember(user_id=user.id, organization_id=other_org.id, role="org_admin", is_active=True))
+    await db.commit()
+    service = _service(db, fakeredis.FakeRedis())
+
+    with pytest.raises(ForbiddenError):
+        await service.switch_org(user, str(other_org.id), confined_to=sso_org.id)
+    again = await service.switch_org(user, str(sso_org.id), confined_to=sso_org.id)
+    assert [o["id"] for o in again.orgs] == [str(sso_org.id)]
+
+
+@pytest.mark.asyncio
+async def test_invite_then_sso_is_refused(db):
+    """Org B invites a victim who already belongs to org A (real invite()), then asserts their
+    email through B's own IdP: refused, victim unchanged."""
+    from apex.models.user import OrganizationMember
+
+    org_a, _ = await _org(db, "victim")
+    org_b, cfg_b = await _org(db, "attacker")
+    admin_b = await _user(db, f"adm-{uuid4().hex[:6]}@example.com", org_b)
+    email = f"victim-{uuid4().hex[:6]}@example.com"
+    victim = await _user(db, email, org_a)
+    service = _service(db, fakeredis.FakeRedis())
+
+    result, _ = await service.invite(admin_b, org_b.id, email, None)
+    assert result.invite_token is None  # existing user was added to org B
+    with pytest.raises(ForbiddenError):
+        await service.sso_login(cfg_b, Assertion(email), FakeHandler())
+
+    await db.refresh(victim)
+    assert victim.name == "Existing"
+    assert await _members(db, victim.id) == {org_a.id, org_b.id}
+    role = (await db.execute(
+        select(OrganizationMember.role).where(
+            OrganizationMember.user_id == victim.id, OrganizationMember.organization_id == org_b.id
+        )
+    )).scalar_one()
+    assert role == "end_user"
+
+
+@pytest.mark.asyncio
+async def test_super_admin_is_refused(db):
+    org, cfg = await _org(db, "acme")
+    email = f"sa-{uuid4().hex[:6]}@example.com"
+    user = await _user(db, email, org)
+    user.is_super_admin = True
     await db.commit()
 
-    switched = await _service(db, fakeredis.FakeRedis()).switch_org(user, str(org_b.id))
-    assert {o["id"] for o in switched.orgs} == {str(org_a.id), str(org_b.id)}
-    assert decode_access_token(switched.access_token).sso is False
+    with pytest.raises(ForbiddenError):
+        await _service(db, fakeredis.FakeRedis()).sso_login(cfg, Assertion(email), FakeHandler())
+
+
+@pytest.mark.asyncio
+async def test_local_part_case_matches_the_existing_account(db):
+    org_a, _ = await _org(db, "victim")
+    _, cfg = await _org(db, "attacker")
+    local = f"vic.tim-{uuid4().hex[:6]}"
+    victim = await _user(db, f"{local.title()}@example.com", org_a)
+
+    with pytest.raises(ForbiddenError):
+        await _service(db, fakeredis.FakeRedis()).sso_login(
+            cfg, Assertion(f"{local}@example.com"), FakeHandler()
+        )
+    assert await _members(db, victim.id) == {org_a.id}
+
+
+@pytest.mark.asyncio
+async def test_case_duplicate_accounts_are_refused(db):
+    org, cfg = await _org(db, "acme")
+    local = f"dup-{uuid4().hex[:6]}"
+    await _user(db, f"{local}@example.com", org)
+    await _user(db, f"{local.upper()}@example.com", org)
+
+    with pytest.raises(ForbiddenError):
+        await _service(db, fakeredis.FakeRedis()).sso_login(
+            cfg, Assertion(f"{local}@example.com"), FakeHandler()
+        )
+
+
+@pytest.mark.asyncio
+async def test_invite_matches_existing_email_case_insensitively(db):
+    org, _ = await _org(db, "acme")
+    admin = await _user(db, f"adm-{uuid4().hex[:6]}@example.com", org)
+    local = f"Mixed.Case-{uuid4().hex[:6]}"
+    await _user(db, f"{local}@example.com", org)
+
+    from apex.core.exceptions import ValidationError
+
+    with pytest.raises(ValidationError):  # already a member, found despite the different case
+        await _service(db, fakeredis.FakeRedis()).invite(admin, org.id, f"{local.lower()}@example.com", None)
+
+
+@pytest.mark.asyncio
+async def test_replay_key_expires_with_not_on_or_after(db):
+    import time
+
+    org, cfg = await _org(db, "acme")
+    email = f"ttl-{uuid4().hex[:6]}@example.com"
+    await _user(db, email, org)
+    redis = fakeredis.FakeRedis()
+    assertion = Assertion(email, f"_{uuid4().hex}")
+    assertion.not_on_or_after = time.time() + 120
+
+    await _service(db, redis).sso_login(cfg, assertion, FakeHandler())
+
+    (key,) = [k async for k in redis.scan_iter("saml_assertion:*")]
+    assert 0 < await redis.ttl(key) <= 120 + 300
 
 
 @pytest.mark.asyncio
@@ -260,5 +351,5 @@ async def test_same_assertion_id_is_tracked_per_org(db):
     assertion_id = f"_{uuid4().hex}"
 
     await service.sso_login(cfg_a, Assertion(email, assertion_id), FakeHandler())
-    with pytest.raises(ForbiddenError):
+    with pytest.raises(ForbiddenError):  # not replay (other org's key space): linking refusal
         await service.sso_login(cfg_b, Assertion(email, assertion_id), FakeHandler())

@@ -28,6 +28,7 @@ class SamlAssertion:
     email: str
     attributes: dict
     assertion_id: Optional[str]
+    not_on_or_after: Optional[float] = None  # epoch seconds; bounds how long the id is remembered
 
 
 # ---------------------------------------------------------------------------

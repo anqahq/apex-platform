@@ -2,6 +2,8 @@
 
 import logging
 import secrets
+import time
+from typing import NoReturn
 from dataclasses import dataclass
 from uuid import UUID, uuid4
 
@@ -81,6 +83,19 @@ def saml_sp_urls(slug: str) -> tuple[str, str]:
     return f"{base}/api/v1/auth/saml/{slug}/metadata", f"{base}/api/v1/auth/saml/{slug}/acs"
 
 logger = logging.getLogger(__name__)
+
+
+def _replay_ttl(not_on_or_after: float | None) -> int:
+    """How long to remember an assertion id: until its NotOnOrAfter (plus clock-skew slack),
+    bounded; a full day when the assertion carries none."""
+    if not_on_or_after is None:
+        return _REPLAY_DEFAULT_TTL
+    return int(min(max(not_on_or_after - time.time() + _REPLAY_SKEW, _REPLAY_SKEW), _REPLAY_MAX_TTL))
+
+
+_REPLAY_DEFAULT_TTL = 86400
+_REPLAY_SKEW = 300
+_REPLAY_MAX_TTL = 7 * 86400
 
 
 class AuthService:
@@ -258,14 +273,21 @@ class AuthService:
         if refresh_token:
             await self.refresh_tokens.revoke(refresh_token)
 
-    async def profile(self, user: User) -> tuple[list[MembershipRow], list[str]]:
-        memberships = await self.memberships.list_active(user.id)
-        if not memberships:
-            raise NotFoundError("User has no active organization memberships")
+    async def _require_member(self, user: User, org_id: UUID) -> MembershipRow:
+        membership = await self.memberships.get_active(user.id, org_id)
+        if not membership:
+            raise ForbiddenError("User is not a member of this organization")
+        return membership
+
+    async def profile(
+        self, user: User, org_id: UUID, sso: bool = False
+    ) -> tuple[MembershipRow, list[MembershipRow], list[str]]:
+        """Current membership (the session's org), the orgs the session may list, permissions."""
+        current = await self._require_member(user, org_id)
+        orgs = [current] if sso else await self.memberships.list_active(user.id)
         if user.is_super_admin:
-            return memberships, ["*"]
-        permissions = await self.role_service.resolve_permissions(user.id, memberships[0][1].id)
-        return memberships, permissions
+            return current, orgs, ["*"]
+        return current, orgs, await self.role_service.resolve_permissions(user.id, org_id)
 
     async def switch_org(
         self, user: User, org_id: str, confined_to: UUID | None = None
@@ -273,33 +295,33 @@ class AuthService:
         """confined_to: the only org an SSO session may act in (None for password sessions)."""
         if confined_to is not None and UUID(org_id) != confined_to:
             raise ForbiddenError("This session is limited to its SSO organization")
-        membership = await self.memberships.get_active(user.id, UUID(org_id))
-        if not membership:
-            raise ForbiddenError("User is not a member of this organization")
+        membership = await self._require_member(user, UUID(org_id))
         member, organization = membership
         active = [membership] if confined_to is not None else await self.memberships.list_active(user.id)
         return await self._issue(
             user, organization, member, org_summaries(active), sso=confined_to is not None
         )
 
-    async def invite(self, inviter: User, email: str, name: str | None) -> tuple[InviteResult, UUID]:
-        """Returns the result and the inviting organization id."""
-        first = await self.memberships.first_active(inviter.id)
-        if not first:
-            raise ForbiddenError("No active organization membership")
-        organization_id = first[0].organization_id
-
-        existing = await self.users.get_by_email(email)
+    async def invite(
+        self, inviter: User, org_id: UUID, email: str, name: str | None
+    ) -> tuple[InviteResult, UUID]:
+        """Invite into org_id (the caller's session org, checked). Returns the result and org id."""
+        await self._require_member(inviter, org_id)
+        email = normalize_email(email)
+        matches = await self.users.find_by_email_ci(email)
+        if len(matches) > 1:
+            raise ValidationError("Email matches more than one account")
+        existing = matches[0] if matches else None
         if existing:
-            if await self.memberships.get_any(existing.id, organization_id):
+            if await self.memberships.get_any(existing.id, org_id):
                 raise ValidationError("User is already a member of this organization")
             await self.memberships.add(
                 OrganizationMember(
-                    user_id=existing.id, organization_id=organization_id, role="end_user", is_active=True
+                    user_id=existing.id, organization_id=org_id, role="end_user", is_active=True
                 )
             )
             await self.session.commit()
-            return InviteResult(existing.id, None), organization_id
+            return InviteResult(existing.id, None), org_id
 
         invite_token = secrets.token_urlsafe(32)
         user = await self.users.add(
@@ -314,11 +336,11 @@ class AuthService:
         )
         await self.memberships.add(
             OrganizationMember(
-                user_id=user.id, organization_id=organization_id, role="end_user", is_active=True
+                user_id=user.id, organization_id=org_id, role="end_user", is_active=True
             )
         )
         await self.session.commit()
-        return InviteResult(user.id, invite_token), organization_id
+        return InviteResult(user.id, invite_token), org_id
 
     async def accept_invite(self, token: str, password: str) -> AuthSession:
         user = await self.users.get_by_invite_token(token)
@@ -349,7 +371,9 @@ class AuthService:
         """Sign in through the org's IdP. The session is confined to that org: an assertion proves
         identity to this org only, so it never opens the user's other organizations."""
         assertion_id = getattr(assertion, "assertion_id", None)
-        if assertion_id and not await self.assertion_replay.claim(str(cfg.organization_id), assertion_id):
+        if assertion_id and not await self.assertion_replay.claim(
+            str(cfg.organization_id), assertion_id, _replay_ttl(getattr(assertion, "not_on_or_after", None))
+        ):
             raise AuthenticationError("SAML assertion has already been used")
         member = await self._provision_sso_member(assertion, cfg, handler)
         user = await self.users.get(member.user_id)
@@ -360,11 +384,20 @@ class AuthService:
             user, organization, member, org_summaries([(member, organization)]), sso=True
         )
 
+    def _refuse_sso(self, cfg: SsoConfig, reason: str) -> NoReturn:
+        logger.warning("SSO refused for org %s: %s", cfg.organization_id, reason)
+        raise ForbiddenError(SSO_DENIED_MESSAGE)
+
     async def _provision_sso_member(self, assertion, cfg: SsoConfig, handler) -> OrganizationMember:
-        """Linking rule: an assertion never attaches an existing account to an org it does not
-        already belong to (or was invited to); only a brand-new email gets an account."""
+        """Linking rule: an SSO account has exactly one org. An assertion creates a user for an
+        unknown email, or signs in an existing user whose only membership is this org (a pending
+        invite to this org is accepted). Anyone else (a member of another org, a super admin, a
+        case-duplicate email) is refused, because the IdP owner must not be able to act as them."""
         email = normalize_email(assertion.email)
-        user = await self.users.get_by_email(email)
+        matches = await self.users.find_by_email_ci(email)
+        if len(matches) > 1:
+            self._refuse_sso(cfg, "email matches more than one account")
+        user = matches[0] if matches else None
         name = handler.extract_name(assertion, cfg)
         role = handler.extract_role(assertion, cfg)
 
@@ -384,18 +417,20 @@ class AuthService:
                 )
             )
         else:
+            if user.is_super_admin:
+                self._refuse_sso(cfg, "super admin account")
+            if await self.memberships.org_ids_any(user.id) != {cfg.organization_id}:
+                self._refuse_sso(cfg, "account is not exclusive to this org")
             existing = await self.memberships.get_any(user.id, cfg.organization_id)
             if existing is None:
-                logger.warning("SSO refused: existing account without membership in org %s", cfg.organization_id)
-                raise ForbiddenError(SSO_DENIED_MESSAGE)
+                self._refuse_sso(cfg, "no membership")
             member = existing
-            pending_invite = not user.is_active and user.invite_token is not None
-            if pending_invite:
+            if not user.is_active and user.invite_token is not None:
                 user.is_active = True
                 user.invite_token = None
                 member.is_active = True
             elif not user.is_active or not member.is_active:
-                raise ForbiddenError(SSO_DENIED_MESSAGE)
+                self._refuse_sso(cfg, "deactivated")
             if name:
                 user.name = name
             member.role = role
@@ -404,22 +439,17 @@ class AuthService:
         await self.session.refresh(member)
         return member
 
-    async def get_sso_config(self, user: User) -> SsoConfig:
-        first = await self.memberships.first_active(user.id)
-        if not first:
-            raise ForbiddenError("No active org membership")
-        cfg = await self.sso_configs.get_by_org(first[0].organization_id)
+    async def get_sso_config(self, user: User, org_id: UUID) -> SsoConfig:
+        await self._require_member(user, org_id)
+        cfg = await self.sso_configs.get_by_org(org_id)
         if cfg is None:
             raise NotFoundError("No SSO config found")
         return cfg
 
     async def upsert_sso_config(
-        self, user: User, *, attribute_mapping: dict | None, **fields
+        self, user: User, org_id: UUID, *, attribute_mapping: dict | None, **fields
     ) -> SsoConfig:
-        first = await self.memberships.first_active(user.id)
-        if not first:
-            raise ForbiddenError("No active org membership")
-        _, organization = first
+        _, organization = await self._require_member(user, org_id)
         if not fields["metadata_url"] and not fields["metadata_xml"]:
             raise ValidationError("Provide either metadata_url or metadata_xml")
 

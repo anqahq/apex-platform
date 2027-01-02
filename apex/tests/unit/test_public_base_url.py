@@ -40,3 +40,8 @@ def test_public_base_url_without_scheme_or_host_is_rejected(bad):
 
 def test_public_base_url_valid_is_kept():
     assert Settings(public_base_url="https://apex.example.com/").public_base_url == "https://apex.example.com/"
+
+
+def test_public_base_url_with_non_numeric_port_is_rejected():
+    with pytest.raises(ValidationError, match="PUBLIC_BASE_URL"):
+        Settings(public_base_url="https://apex.example.com:abc")

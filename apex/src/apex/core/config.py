@@ -162,6 +162,10 @@ class Settings(BaseSettings):
     @classmethod
     def _check_public_base_url(cls, value: str) -> str:
         parts = urlsplit(value.strip())
+        try:
+            parts.port
+        except ValueError:
+            raise ValueError("PUBLIC_BASE_URL has an invalid port") from None
         if parts.scheme not in ("http", "https") or not parts.hostname:
             raise ValueError(
                 "PUBLIC_BASE_URL must be an absolute http(s) URL with a host, e.g. https://apex.example.com"

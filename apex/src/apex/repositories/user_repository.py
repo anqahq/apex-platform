@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from apex.models.user import Organization, OrganizationMember, User
@@ -21,6 +21,11 @@ class UserRepository:
     async def get_by_email(self, email: str) -> User | None:
         result = await self.session.execute(select(User).where(User.email == email))
         return result.scalar_one_or_none()
+
+    async def find_by_email_ci(self, email: str) -> list[User]:
+        """Every user whose email matches ignoring case (EmailStr only lowercases the domain)."""
+        result = await self.session.execute(select(User).where(func.lower(User.email) == email.lower()))
+        return list(result.scalars().all())
 
     async def get_by_invite_token(self, token: str) -> User | None:
         result = await self.session.execute(select(User).where(User.invite_token == token))
@@ -92,6 +97,13 @@ class MembershipRepository:
             )
         )
         return result.scalar_one_or_none()
+
+    async def org_ids_any(self, user_id: UUID) -> set[UUID]:
+        """Organizations the user has a membership in, active or not."""
+        result = await self.session.execute(
+            select(OrganizationMember.organization_id).where(OrganizationMember.user_id == user_id)
+        )
+        return set(result.scalars().all())
 
     async def get_organization(self, org_id: UUID) -> Organization | None:
         result = await self.session.execute(select(Organization).where(Organization.id == org_id))

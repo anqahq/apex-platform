@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 _RT_PREFIX = "refresh_token"
 _BRUTE_PREFIX = "login_attempts"
 _ASSERTION_PREFIX = "saml_assertion"
-_ASSERTION_TTL = 3600  # well above any assertion NotOnOrAfter window
+_ASSERTION_TTL = 86400  # fallback when the assertion has no NotOnOrAfter
 
 
 def _rt_key(token_hash: str) -> str:
