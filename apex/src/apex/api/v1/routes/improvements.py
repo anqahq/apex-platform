@@ -66,15 +66,18 @@ async def suggest_improvement(
     result = await service.suggest(
         org_id, body.agent_id, body.score_ids, body.judge_config_id, body.theme
     )
-    if result.draft_written:
-        await audit.log(
-            action=Action.AGENT_UPDATED,
-            resource_type="agent",
-            resource_id=body.agent_id,
-            payload={"draft": "saved", "source": "improvement"},
-            principal=principal,
-            request=request,
-        )
+    await audit.log(
+        action=Action.AGENT_UPDATED,
+        resource_type="agent",
+        resource_id=body.agent_id,
+        payload={
+            "draft": "saved" if result.draft_written else "unchanged",
+            "suite_id": str(result.suite_id),
+            "source": "improvement",
+        },
+        principal=principal,
+        request=request,
+    )
     s = result.suggestion
     return ImprovementResponse(
         diagnosis=s.diagnosis,
@@ -85,4 +88,5 @@ async def suggest_improvement(
         draft_saved=result.draft_written,
         suite_id=result.suite_id,
         check_id=result.check_id,
+        based_on_draft=result.based_on_draft,
     )

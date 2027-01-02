@@ -29,7 +29,7 @@ import { SchedulesCard } from "@/components/agents/SchedulesCard"
 import { EmbedTokensCard } from "@/components/agents/EmbedTokensCard"
 import { VersionHistoryDrawer } from "@/components/agents/VersionHistoryDrawer"
 import { DraftBanner } from "@/components/agents/DraftBanner"
-import { agentDraftsApi, type AgentDraft } from "@/lib/api/improvements"
+import { agentDraftsApi, type AgentDraftInput } from "@/lib/api/improvements"
 import { usePermissions } from "@/lib/hooks/usePermissions"
 
 const MIME_OPTIONS = [
@@ -74,19 +74,10 @@ const agentSchema = z.object({
 
 type AgentFormData = z.infer<typeof agentSchema>
 
-function draftFromUpdate(update: AgentUpdate): AgentDraft {
-  return {
-    system_message: update.system_message ?? null,
-    model_ref_id: update.model_ref_id ?? "",
-    tool_ids: update.tool_ids ?? [],
-    knowledge_base_ids: update.knowledge_base_ids ?? [],
-    guardrail_config: (update.guardrail_config as Record<string, unknown> | null | undefined) ?? null,
-    pii_config: (update.pii_config as Record<string, unknown> | null | undefined) ?? null,
-    max_iterations: update.max_iterations ?? 10,
-    temperature: update.temperature ?? null,
-    max_tokens: update.max_tokens ?? null,
-    config: update.config ?? null,
-  }
+function draftFromUpdate(update: AgentUpdate): AgentDraftInput {
+  const { config: _config, ...fields } = update
+  const defined = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined))
+  return { ...defined, model_ref_id: update.model_ref_id ?? "" } as AgentDraftInput
 }
 
 function transformFormDataToApi(data: AgentFormData): AgentUpdate {

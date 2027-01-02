@@ -20,6 +20,7 @@ MAX_INSTRUCTIONS_CHARS = 8000
 MAX_THEME_CHARS = 120
 MAX_TOPICS = 10
 MAX_TOPIC_CHARS = 200
+MAX_TEXT_CHARS = 1000
 
 _SYSTEM = (
     "You improve the system prompt of a chat agent. Below are the agent's current instructions and "
@@ -45,6 +46,11 @@ class FixSuggestion(BaseModel):
     instructions: str | None = Field(default=None, max_length=MAX_INSTRUCTIONS_CHARS)
     missing_topics: list[str] = Field(default_factory=list, max_length=MAX_TOPICS)
     rationale: str = ""
+
+    @field_validator("diagnosis", "rationale")
+    @classmethod
+    def _cap_text(cls, text: str) -> str:
+        return text.strip()[:MAX_TEXT_CHARS]
 
     @field_validator("missing_topics")
     @classmethod

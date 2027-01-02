@@ -6,7 +6,7 @@ from uuid import uuid4
 
 import pytest
 
-from apex.core.exceptions import BadGatewayError, NotFoundError
+from apex.core.exceptions import BadGatewayError, NotFoundError, ValidationError
 from apex.runtime import CompletionResult
 from apex.services.improvement_prompt import (
     MAX_COMMENT_CHARS,
@@ -86,7 +86,7 @@ def _no_real_model(monkeypatch):
     monkeypatch.setattr("apex.services.improvement_service.create_judge_model", lambda config: None)
 
 
-def _service(reply: str | Exception, rows=None, draft=None):
+def _service(reply: str | Exception, rows=None, draft=None, live_message="old"):
     org, agent = uuid4(), uuid4()
     conv = SimpleNamespace(id=uuid4(), label="c", messages=[{"role": "user", "content": "hi"}])
     score = SimpleNamespace(id=uuid4(), raw_judge_output="j", human_comment="h")
@@ -101,7 +101,7 @@ def _service(reply: str | Exception, rows=None, draft=None):
         create_suite=AsyncMock(return_value=suite),
     )
     agents = MagicMock(
-        get_live_config=AsyncMock(return_value={"system_message": "old"}),
+        get_live_config=AsyncMock(return_value={"system_message": live_message}),
         get_draft=AsyncMock(return_value=draft),
         put_draft=AsyncMock(),
     )
@@ -110,18 +110,22 @@ def _service(reply: str | Exception, rows=None, draft=None):
 
     class Client:
         async def complete(self, messages, **kw):
+            runtime.last_prompt = messages[0].content
             if isinstance(reply, Exception):
                 raise reply
             return CompletionResult(text=reply)
 
     class Runtime:
+        last_prompt = ""
+
         @asynccontextmanager
         async def client(self, spec):
             yield Client()
 
+    runtime = Runtime()
     svc = ImprovementService(
         score_repo, catalog, agents, checks, run_on_change,
-        MagicMock(get_for_org=AsyncMock()), Runtime(),  # type: ignore[arg-type]
+        MagicMock(get_for_org=AsyncMock()), runtime,  # type: ignore[arg-type]
     )
     return svc, org, agent, [score.id], agents, catalog, checks, run_on_change
 
@@ -175,3 +179,79 @@ async def test_unknown_or_foreign_scores_are_404():
     svc, org, agent, ids, *_ = _service(json.dumps(GOOD), rows=[])
     with pytest.raises(NotFoundError):
         await svc.suggest(org, agent, ids)
+
+
+@pytest.mark.asyncio
+async def test_writes_are_flush_only_so_a_failing_check_leaves_nothing_committed():
+    svc, org, agent, ids, agents, catalog, checks, roc = _service(json.dumps(GOOD))
+    checks.start_check.side_effect = ValidationError("Test suite has no conversations")
+
+    with pytest.raises(ValidationError):
+        await svc.suggest(org, agent, ids)
+
+    assert catalog.create_suite.await_args.kwargs["commit"] is False
+
+
+@pytest.mark.asyncio
+async def test_merge_does_not_commit_and_create_dedupes_saved_ids():
+    conv_id = uuid4()
+    conv = SimpleNamespace(id=conv_id, label="c", messages=[{"role": "user", "content": "hi"}])
+    score = SimpleNamespace(id=uuid4(), raw_judge_output=None, human_comment=None)
+    other = SimpleNamespace(id=uuid4(), raw_judge_output=None, human_comment=None)
+    svc, org, agent, ids, agents, catalog, checks, roc = _service(
+        json.dumps(GOOD), rows=[(score, conv), (other, conv)]
+    )
+    ids = [score.id, other.id]
+    await svc.suggest(org, agent, ids)
+    assert catalog.create_suite.await_args.args[3] == [conv_id]
+
+    existing = SimpleNamespace(id=uuid4(), name=catalog.create_suite.await_args.args[1], saved_conversation_ids=[])
+    catalog.suite_repo.list_for_agent.return_value = [existing]
+    catalog.update_suite = AsyncMock(return_value=SimpleNamespace(id=existing.id, run_on_change=False))
+    await svc.suggest(org, agent, ids)
+    assert catalog.update_suite.await_args.kwargs["commit"] is False
+
+
+@pytest.mark.asyncio
+async def test_overlong_live_instructions_are_422_and_write_nothing():
+    svc, org, agent, ids, agents, catalog, checks, roc = _service(json.dumps(GOOD), live_message="x" * 8001)
+
+    with pytest.raises(ValidationError):
+        await svc.suggest(org, agent, ids)
+
+    agents.put_draft.assert_not_awaited()
+    catalog.create_suite.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_overlong_instructions_are_fine_for_a_knowledge_only_fix():
+    raw = json.dumps({**GOOD, "kind": "knowledge", "instructions": None})
+    svc, org, agent, ids, *_ = _service(raw, live_message="x" * 8001)
+
+    assert (await svc.suggest(org, agent, ids)).suggestion.kind == "knowledge"
+
+
+@pytest.mark.asyncio
+async def test_existing_draft_is_the_base_of_the_suggestion():
+    draft = {"system_message": "colleague edit", "temperature": 0.1}
+    svc, org, agent, ids, agents, *_ = _service(json.dumps(GOOD), draft=draft)
+
+    result = await svc.suggest(org, agent, ids)
+
+    assert "colleague edit" in svc.runtime.last_prompt
+    assert "old" not in svc.runtime.last_prompt.split("BEGIN CURRENT INSTRUCTIONS")[1].split("END CURRENT")[0]
+    assert result.based_on_draft
+
+
+@pytest.mark.asyncio
+async def test_no_draft_uses_live_instructions():
+    svc, org, agent, ids, *_ = _service(json.dumps(GOOD))
+
+    result = await svc.suggest(org, agent, ids)
+
+    assert "old" in svc.runtime.last_prompt and not result.based_on_draft
+
+
+def test_diagnosis_and_rationale_are_capped():
+    parsed = parse_suggestion(json.dumps({**GOOD, "diagnosis": "d" * 5000, "rationale": "r" * 5000}))
+    assert len(parsed.diagnosis) == 1000 and len(parsed.rationale) == 1000

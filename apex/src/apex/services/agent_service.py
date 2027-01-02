@@ -363,12 +363,26 @@ class AgentService:
             return None
         return await self.version_repo.get_version(agent_id, version_number)
 
+    async def _without_kb_tools(self, tool_ids: list) -> list:
+        """Tool ids minus the managed ``kb-rag-*`` tools; those follow ``knowledge_base_ids``."""
+        kept = []
+        for tool_id in tool_ids:
+            tool = await self.tool_repo.get(UUID(str(tool_id)))
+            if not (tool and tool.name.startswith("kb-rag-") and tool.knowledge_base_id):
+                kept.append(tool_id)
+        return kept
+
     async def _apply_config(self, agent_id: UUID, organization_id: UUID, cfg: dict) -> None:
         update_data: dict = {}
         for field in ("system_message", "max_iterations", "temperature", "max_tokens",
                       "guardrail_config", "pii_config", "config"):
             if field in cfg:
                 update_data[field] = cfg[field]
+        for field in ("name", "description", "self_querying_enabled"):
+            if cfg.get(field) is not None:
+                update_data[field] = cfg[field]
+        if "accepted_mime_types" in cfg:
+            update_data["accepted_mime_types"] = cfg["accepted_mime_types"]
         if "model_ref_id" in cfg:
             update_data["model_ref_id"] = UUID(str(cfg["model_ref_id"]))
 
@@ -424,7 +438,10 @@ class AgentService:
         live = await self._get_org_agent(agent_id, organization_id)
         if not live:
             return None
+        if draft.get("config") is None:
+            draft = {k: v for k, v in draft.items() if k != "config"}
         full = {**await self._snapshot_config(live), **draft}
+        full["tool_ids"] = await self._without_kb_tools(full.get("tool_ids", []))
         await self._validate_config(organization_id, full)
         agent = await self.agent_repo.update(agent_id, draft_config=full)
         return agent.draft_config if agent else None

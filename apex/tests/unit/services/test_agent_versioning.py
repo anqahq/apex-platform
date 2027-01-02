@@ -261,7 +261,7 @@ async def test_put_draft_partial_fills_from_live_config():
     kb_tool.name, kb_tool.knowledge_base_id = f"kb-rag-{kb_id}", kb_id
     links = [MagicMock(tool_id=tool_id), MagicMock(tool_id=uuid4())]
     svc, _ = _make_service(agent, agent_tools=links)
-    svc.tool_repo.get.side_effect = [tool, kb_tool, tool]  # snapshot x2, then validation
+    svc.tool_repo.get.side_effect = [tool, kb_tool, tool, tool]  # snapshot x2, kb strip, validation
 
     await svc.put_draft(
         agent.id,
@@ -276,6 +276,45 @@ async def test_put_draft_partial_fills_from_live_config():
     assert stored["max_iterations"] == 25
     assert stored["tool_ids"] == [str(tool_id)]
     assert stored["knowledge_base_ids"] == [str(kb_id)]
+
+
+@pytest.mark.asyncio
+async def test_put_draft_strips_kb_tools_and_null_config():
+    agent = _make_agent()
+    agent.config = {"live": True}
+    plain_id, kb_tool_id = uuid4(), uuid4()
+    plain, kb_tool = MagicMock(), MagicMock()
+    plain.name, plain.knowledge_base_id = "plain", None
+    plain.organization_id = agent.organization_id
+    kb_tool.name, kb_tool.knowledge_base_id = "kb-rag-x", uuid4()
+    kb_tool.organization_id = agent.organization_id
+    svc, _ = _make_service(agent)
+    svc.tool_repo.get.side_effect = lambda tid: kb_tool if tid == kb_tool_id else plain
+
+    await svc.put_draft(
+        agent.id,
+        agent.organization_id,
+        {**_draft(agent.model_ref_id), "tool_ids": [str(plain_id), str(kb_tool_id)], "config": None},
+    )
+
+    stored = svc.agent_repo.update.call_args.kwargs["draft_config"]
+    assert stored["tool_ids"] == [str(plain_id)]
+    assert stored["config"] == {"live": True}
+
+
+@pytest.mark.asyncio
+async def test_apply_config_sets_draft_only_fields():
+    agent = _make_agent()
+    svc, _ = _make_service(agent)
+
+    await svc._apply_config(
+        agent.id,
+        agent.organization_id,
+        {"name": "New", "description": None, "self_querying_enabled": True, "accepted_mime_types": None},
+    )
+
+    changes = svc.agent_repo.update.call_args.kwargs
+    assert changes == {"name": "New", "self_querying_enabled": True, "accepted_mime_types": None}
 
 
 @pytest.mark.asyncio
