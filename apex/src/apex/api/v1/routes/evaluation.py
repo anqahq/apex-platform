@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from apex.api.dependencies import get_current_principal
+from apex.api.dependencies import get_current_principal, require_any_permission
 from apex.api.v1.agent_providers import AgentEditor
 from apex.api.v1.evaluation_providers import (
     CatalogDep,
@@ -79,6 +80,7 @@ from apex.services.evaluation_catalog_service import (
 )
 
 router = APIRouter(prefix="/evaluation", tags=["evaluation"])
+EvaluationReader = Annotated[dict, Depends(require_any_permission("evaluation:view", "evaluation:read", "agents:edit"))]
 
 
 def _rounded(value: float | None) -> float | None:
@@ -555,14 +557,16 @@ async def get_check(check_id: UUID, org_id: OrgId, checks: CheckServiceDep):
 
 @router.get("/weak-spots", response_model=WeakSpotResponse)
 async def get_weak_spots(
+    org_id: OrgId,
+    _: EvaluationReader,
     service: WeakSpotServiceDep,
     days: int = Query(default=30, ge=1, le=90, description="Look back window in days"),
     threshold: float = Query(default=3.0, ge=0.0, le=5.0, description="Max avg score to consider weak (inclusive)"),
     n_clusters: int = Query(default=None, ge=2, le=20, description="Number of clusters; auto if omitted"),
     agent_id: UUID = Query(default=None, description="Limit to a specific agent"),
-    user_data: dict = Depends(get_current_principal),
 ):
-    org_id = UUID(user_data["organization_id"])
+    """Clusters of low-scoring conversations; transcript previews are org-wide, so reading
+    evaluation results is required."""
     result = await service.cluster(
         org_id=org_id,
         agent_id=agent_id,

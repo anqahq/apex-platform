@@ -3,7 +3,9 @@
 import { useState } from "react"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { History, RotateCcw, ChevronDown, ChevronRight } from "lucide-react"
+import Link from "next/link"
 import { agentVersionsApi } from "@/lib/api/agents"
+import { checkIdFromNote } from "@/lib/checks"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -176,6 +178,14 @@ export function VersionHistoryDrawer({ agentId }: Props) {
                   <p className="text-xs text-muted-foreground mb-3">{formatDate(selectedVersion.created_at)}</p>
                   {selectedVersion.note && (
                     <p className="text-xs italic text-muted-foreground mb-3">{selectedVersion.note}</p>
+                  )}
+                  {checkIdFromNote(selectedVersion.note) && (
+                    <Link
+                      href={`/evaluation/checks/${checkIdFromNote(selectedVersion.note)}`}
+                      className="text-xs underline mb-3 inline-block"
+                    >
+                      View the check this version shipped with
+                    </Link>
                   )}
                   <pre className="text-xs bg-muted rounded p-3 overflow-auto whitespace-pre-wrap">
                     {JSON.stringify(selectedVersion.config, null, 2)}

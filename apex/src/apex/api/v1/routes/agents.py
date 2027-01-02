@@ -349,7 +349,7 @@ async def revoke_public_token(
     await tokens.revoke(agent_id, token_id, org_id)
 
 
-@router.get("/{agent_id}/draft", response_model=AgentConfigSnapshot)
+@router.get("/{agent_id}/draft", response_model=AgentConfigSnapshot, response_model_exclude_unset=True)
 async def get_agent_draft(agent_id: UUID, org_id: OrgId, agent_service: AgentServiceDep):
     draft = await agent_service.get_draft(agent_id, org_id)
     if draft is None:
@@ -357,7 +357,7 @@ async def get_agent_draft(agent_id: UUID, org_id: OrgId, agent_service: AgentSer
     return draft
 
 
-@router.put("/{agent_id}/draft", response_model=AgentConfigSnapshot)
+@router.put("/{agent_id}/draft", response_model=AgentConfigSnapshot, response_model_exclude_unset=True)
 async def put_agent_draft(
     request: Request,
     agent_id: UUID,
