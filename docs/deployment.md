@@ -91,9 +91,37 @@ See `.env.example` for the full list with comments.
 
 **Known limit:** behind the portal alone, all browsers share one rate-limit bucket (the API sees the portal as the client; the portal drops client-sent `X-Forwarded-For`, `Forwarded` and `X-Real-IP`). A reverse proxy in front of the portal does not change that, because the portal does not pass the client address on. For per-client limits the proxy must reach the API directly (route `/api/` to the API, as in the nginx example below), overwrite `X-Forwarded-For` with the real client IP, and be listed in `APEX_TRUSTED_PROXIES`.
 
-**SAML SSO URLs:** the SP entity id, ACS URL and the Destination check are built from `PUBLIC_BASE_URL`, not from the request's Host, so they hold behind the portal proxy. Set `PUBLIC_BASE_URL` to the origin the browser and the IdP use (the portal origin when the browser only talks to the portal, e.g. `https://apex.example.com`) and `PORTAL_URL` to the portal origin; register `<PUBLIC_BASE_URL>/api/v1/auth/saml/<org-slug>/acs` at the IdP. **Upgrade note (users in more than one org):** SSO now refuses (403) an existing account that has a membership in any org other than the SSO org, or a case-variant twin (`lower(email)` shared by two users), including accounts earlier versions auto-linked. Fix one by deleting the extra membership rows (deactivating them is not enough, SSO counts inactive rows too): `SELECT organization_id, is_active FROM organization_members WHERE user_id = '<user id>';` then, with the same ids, delete the extra rows only if the user really has the SSO org membership (`<keep>` is `EXISTS (SELECT 1 FROM organization_members WHERE user_id = '<user id>' AND organization_id = '<sso org id>')`): `DELETE FROM role_assignments WHERE user_id = '<user id>' AND organization_id <> '<sso org id>' AND <keep>;` and `DELETE FROM organization_members WHERE user_id = '<user id>' AND organization_id <> '<sso org id>' AND <keep>;` (back up first; the user loses access to those orgs; role assignments go too, so old roles do not come back on a re-invite). For a case twin, keep the user row that holds the SSO org membership and delete the other (`SELECT id, email FROM users WHERE lower(email) = lower('<email>')`); deleting a user removes that user's memberships. **Known limit:** behind the portal alone, all browsers share one rate-limit bucket (the API sees the portal as the client; the portal drops client-sent `X-Forwarded-For`, `Forwarded` and `X-Real-IP`). A reverse proxy in front of the portal does not change that, because the portal does not pass the client address on. For per-client limits the proxy must reach the API directly (route `/api/` to the API, as in the nginx example below), overwrite `X-Forwarded-For` with the real client IP, and be listed in `APEX_TRUSTED_PROXIES`.
+**SAML SSO URLs:** the SP entity id, ACS URL and the Destination check are built from `PUBLIC_BASE_URL`, not from the request's Host, so they hold behind the portal proxy. Set `PUBLIC_BASE_URL` to the origin the browser and the IdP use (the portal origin when the browser only talks to the portal, e.g. `https://apex.example.com`) and `PORTAL_URL` to the portal origin; register `<PUBLIC_BASE_URL>/api/v1/auth/saml/<org-slug>/acs` at the IdP. `PUBLIC_BASE_URL` must be an absolute `http(s)` URL with a host; the API refuses to start otherwise, and an explicit default port (`:443`/`:80`) is treated as absent. After changing `PUBLIC_BASE_URL`, save the SSO config again so the stored entity id and ACS URL follow.
 
-**SAML SSO URLs:** the SP entity id, ACS URL and the Destination check are built from `PUBLIC_BASE_URL`, not from the request's Host, so they hold behind the portal proxy. Set `PUBLIC_BASE_URL` to the origin the browser and the IdP use (the portal origin when the browser only talks to the portal, e.g. `https://apex.example.com`) and `PORTAL_URL` to the portal origin; register `<PUBLIC_BASE_URL>/api/v1/auth/saml/<org-slug>/acs` at the IdP. **Upgrade note (users in more than one org):** SSO now refuses (403) an existing account that has a membership in any org other than the SSO org, or a case-variant twin (`lower(email)` shared by two users), including accounts earlier versions auto-linked. Fix one by deleting the extra membership rows (deactivating them is not enough, SSO counts inactive rows too): `SELECT organization_id, is_active FROM organization_members WHERE user_id = '<user id>';` then `DELETE FROM organization_members WHERE user_id = '<user id>' AND organization_id <> '<sso org id>';` (back up first; the user loses access to those orgs). For a case twin, merge or delete one user row (`SELECT id, email FROM users WHERE lower(email) = lower('<email>')`). **Known limit:** an address can still be claimed before its first SSO sign-in by registering or inviting it, until consent-based invites or verified domains exist. **Account linking:** an assertion never attaches an existing account to an org it is not already a member of (or invited to): such a sign-in is refused (403); an unknown email gets a new SSO-only account. An SSO session can only act in the SSO org (no org switching), and a repeated assertion id is refused (401). `PUBLIC_BASE_URL` must be an absolute `http(s)` URL with a host; the API refuses to start otherwise, and an explicit default port (`:443`/`:80`) is treated as absent. After changing `PUBLIC_BASE_URL`, save the SSO config again so the stored entity id and ACS URL follow.
+**SSO account linking:** an assertion never attaches an existing account to an org it is not already a member of (or invited to): such a sign-in is refused (403); an unknown email gets a new SSO-only account. An SSO account has exactly one org: SSO also refuses super admins, accounts with a membership in another org, and case-variant twins (`lower(email)` shared by two users). An SSO session can only act in the SSO org (no org switching), and a repeated assertion id is refused (401).
+
+**Known limit (SSO):** an address can still be claimed before its first SSO sign-in, by registering or inviting it, until consent-based invites or verified domains exist.
+
+**Upgrade note (users in more than one org):** after this release, an existing account with a membership in more than one org, including accounts earlier versions auto-linked, gets 403 at SSO. Fix it by deleting the extra membership rows; deactivating them is not enough, because SSO counts inactive rows too. Back up first: the user loses access to those orgs, and the role assignments go too, so old roles do not come back on a re-invite. Inspect first with `SELECT organization_id, is_active FROM organization_members WHERE user_id = '<user_id>';`, then run, with `<user_id>` and `<sso_org_id>` filled in (the `EXISTS` guard makes a wrong id delete nothing):
+
+```sql
+BEGIN;
+
+DELETE FROM role_assignments
+WHERE user_id = '<user_id>'
+  AND organization_id <> '<sso_org_id>'
+  AND EXISTS (
+    SELECT 1 FROM organization_members
+    WHERE user_id = '<user_id>' AND organization_id = '<sso_org_id>'
+  );
+
+DELETE FROM organization_members
+WHERE user_id = '<user_id>'
+  AND organization_id <> '<sso_org_id>'
+  AND EXISTS (
+    SELECT 1 FROM organization_members
+    WHERE user_id = '<user_id>' AND organization_id = '<sso_org_id>'
+  );
+
+COMMIT;
+```
+
+For a case twin, list both rows with `SELECT id, email FROM users WHERE lower(email) = lower('<email>');`, keep the user row that holds the SSO org membership and delete the other; deleting a user removes that user's memberships.
 
 ### Using OpenRouter
 

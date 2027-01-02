@@ -32,5 +32,5 @@ async def test_acs_redirects_to_the_portal_sso_callback_page():
         response = await saml_acs("acme", request, service)
 
     assert response.headers["location"] == "https://portal.example.com/sso-callback#sso_access_token=a&sso_refresh_token=r"
-    if PORTAL_PAGE.parent.is_dir():
+    if PORTAL_PAGE.parents[3].is_dir():
         assert PORTAL_PAGE.is_dir()
