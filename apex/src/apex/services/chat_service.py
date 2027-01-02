@@ -25,7 +25,7 @@ from apex.storage.conversation_state import (
 )
 from apex.core.config import settings
 from apex.core.error_safety import log_exc_info, redact_secrets, safe_error_message
-from apex.core.exceptions import ValidationError
+from apex.core.exceptions import InputBlockedError, ValidationError
 from apex.runtime.providers import is_keyless_provider
 from apex.services.connection_keys import ConnectionKeyHealth, guard_connection_url, is_auth_failure, resolve_connection_key
 from apex.storage.conversation_state_store import ConversationStateStore
@@ -242,7 +242,7 @@ class ChatService:
                 user_message, agent, organization_id, client=client
             )
             if not input_result.passed:
-                raise ValidationError(input_result.reason or "Message blocked by guardrail.")
+                raise InputBlockedError(input_result.reason or "Message blocked by guardrail.")
 
         # PII input scan (enterprise) — runs before message is sent to the model
         pii_cfg = getattr(agent, "pii_config", None) or {}
@@ -262,7 +262,7 @@ class ChatService:
             )
             if pii_input_action == "block":
                 if input_pii.found or input_pii.llm_scan_failed:
-                    raise ValidationError(
+                    raise InputBlockedError(
                         "Message blocked: contains personal information that cannot be processed."
                     )
             elif pii_input_action == "redact" and input_pii.found:

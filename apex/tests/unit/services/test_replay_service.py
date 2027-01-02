@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import pytest
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
-from apex.core.exceptions import ValidationError
+from apex.core.exceptions import InputBlockedError, ValidationError
 from apex.services.agent_overlay import view_of
 from apex.services.replay_service import ReplayService, replay_principal, user_turns
 from apex.storage.conversation_state_store import (
@@ -44,7 +45,7 @@ class _FakeChat:
             {"message": message, "principal": principal, "source": source, "view": agent_view}
         )
         if message == self.fail_on:
-            raise ValidationError("Message blocked by guardrail.")
+            raise InputBlockedError("Message blocked by guardrail.")
         state = await self.store.get(principal, conversation_id) or ConversationState(
             messages=[],
             metadata=ConversationStateMetadata(
@@ -97,4 +98,16 @@ async def test_other_errors_propagate_and_still_clean_up():
         pass
     else:
         raise AssertionError("expected RuntimeError")
+    assert store._store == {}
+
+
+async def test_runtime_failure_is_an_error_not_a_blocked_answer():
+    """chat() wraps provider failures in ValidationError; replay must not turn them into text."""
+    store = MemoryConversationStateStore()
+    chat = _FakeChat(store)
+    chat.chat = AsyncMock(side_effect=ValidationError("Provider error: 429"))
+    svc = ReplayService(chat, store, MagicMock())
+
+    with pytest.raises(ValidationError, match="429"):
+        await svc.replay(uuid4(), "i", _view(), ["x"])
     assert store._store == {}

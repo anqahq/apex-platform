@@ -116,7 +116,7 @@ def _report(check, status, gate=None, error=None):
 @pytest.mark.asyncio
 async def test_finalize_announces_a_finished_check_once():
     check = _check()
-    gate = GateResult(False, 4.0, 3.0, -1.0, (uuid4(),), ("Overall score dropped by 1.00",))
+    gate = GateResult(False, 4.0, 3.0, -1.0, (uuid4(),), (), ("Overall score dropped by 1.00",))
     svc, deps = _service()
     deps["check_repo"].list_open_for_run = AsyncMock(return_value=[check])
     deps["check_repo"].claim_completion = AsyncMock(return_value=True)

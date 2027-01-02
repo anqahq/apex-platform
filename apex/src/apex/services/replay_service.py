@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any, Protocol
 from uuid import UUID, uuid4
 
-from apex.core.exceptions import ValidationError
+from apex.core.exceptions import InputBlockedError
 from apex.repositories.chat_event_repository import REPLAY_SOURCE
 from apex.services.agent_overlay import AgentConfigResolver, AgentView, ResolvedTarget
 from apex.storage.conversation_state_store import ConversationStateStore
@@ -90,7 +90,7 @@ class ReplayService:
                         source=REPLAY_SOURCE,
                         agent_view=view,
                     )
-                except ValidationError as e:
+                except InputBlockedError as e:
                     stopped = (message, str(e))
                     break
             state = await self.store.get(principal, conversation_id)

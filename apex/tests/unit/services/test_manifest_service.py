@@ -109,3 +109,55 @@ async def test_suite_cases_are_stored_as_user_turns_only():
 
     messages = saved_repo.create.call_args.kwargs["messages"]
     assert messages == [{"role": "user", "content": "q1"}, {"role": "user", "content": "q2"}]
+
+
+def _saved(messages):
+    saved = MagicMock(id=uuid4(), messages=messages)
+    saved.label = "c"
+    return saved
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "current, overwritten",
+    [
+        ([{"role": "user", "content": "old"}], True),
+        ([{"role": "user", "content": "q"}, {"role": "assistant", "content": "a"}], False),
+    ],
+)
+async def test_same_named_case_only_overwrites_manifest_made_conversations(current, overwritten):
+    existing = MagicMock(id=uuid4(), model_ref_id=uuid4())
+    service, _, saved_repo = _service(existing)
+    saved = _saved(current)
+    service.suite_repo.list_for_agent.return_value = [
+        MagicMock(saved_conversation_ids=[str(saved.id)])
+    ]
+    service.suite_repo.list_for_agent.return_value[0].name = "s"
+    saved_repo.get_many_for_org.return_value = [saved]
+    manifest = _manifest(suites=[{"name": "s", "cases": [{"name": "c", "turns": ["new"]}]}])
+
+    await service.apply(ORG, None, manifest, "draft")
+
+    assert saved_repo.update.await_count == int(overwritten)
+    assert saved_repo.create.await_count == int(not overwritten)
+    if not overwritten:
+        assert saved.messages == current
+
+
+@pytest.mark.asyncio
+async def test_export_of_unexportable_names_is_422_not_500():
+    agent = MagicMock(id=uuid4(), organization_id=ORG)
+    agent.name = "a"
+    service, agents, saved_repo = _service(agent)
+    service.agent_repo.get.return_value = agent
+    agents.get_live_config.return_value = {"system_message": "x"}
+    suite = MagicMock(saved_conversation_ids=["1", "2"], run_on_change=None)
+    suite.name = "s"
+    service.suite_repo.list_for_agent.return_value = [suite]
+    same = [_saved([{"role": "user", "content": "q"}]) for _ in range(2)]
+    saved_repo.get_many_for_org.return_value = same
+    for s in same:
+        s.label = "dup"
+
+    with pytest.raises(UnprocessableError, match="cannot be exported"):
+        await service.export(ORG, agent.id)

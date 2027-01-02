@@ -130,7 +130,7 @@ def overlay_config(
 
 
 def kb_tool(knowledge_base_id: UUID, name: str, organization_id: UUID) -> Tool:
-    """The RAG tool ``_sync_kb_tools`` would create, built in memory and never added to a session."""
+    """The RAG tool ``_sync_kb_tools`` would create when none is stored, built in memory and never added to a session."""
     return Tool(
         name=f"{KB_TOOL_PREFIX}{knowledge_base_id}",
         description=f"Search {name}",
@@ -192,5 +192,6 @@ class AgentConfigResolver:
                 kb = await self.tool_repo.get_org_knowledge_base(UUID(str(raw)), org_id)
                 if kb is None:
                     raise ValidationError("A knowledge base of this config no longer exists")
-                tools.append(kb_tool(kb.id, kb.name, org_id))
+                stored = await self.tool_repo.get_by_name(f"{KB_TOOL_PREFIX}{kb.id}", org_id)
+                tools.append(stored or kb_tool(kb.id, kb.name, org_id))
         return overlay_config(agent, cfg, model_ref=model_ref, tools=tools)

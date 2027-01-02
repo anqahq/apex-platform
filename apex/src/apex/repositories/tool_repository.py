@@ -35,7 +35,7 @@ class ToolRepository(BaseRepository[Tool]):
             select(Tool).where(
                 Tool.name == name,
                 Tool.organization_id == organization_id,
-            )
+            ).options(selectinload(Tool.knowledge_base))
         )
         return result.scalar_one_or_none()
 

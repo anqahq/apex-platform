@@ -105,6 +105,7 @@ def _resolver(agent):
     model_ref_repo = AsyncMock()
     tool_repo = AsyncMock()
     tool_repo.get_many_for_org.return_value = []
+    tool_repo.get_by_name.return_value = None
     version_repo = AsyncMock()
     return AgentConfigResolver(agent_repo, model_ref_repo, tool_repo, version_repo)
 
@@ -172,3 +173,20 @@ async def test_resolve_knowledge_bases_become_in_memory_tools():
     (link,) = resolved.view.agent_tools
     assert link.tool.name == f"kb-rag-{kb_id}"
     assert link.tool.knowledge_base_id == kb_id
+
+
+async def test_resolve_knowledge_base_reuses_the_stored_rag_tool():
+    """An unchanged draft behaves like live: rag_k / template / description come from the row."""
+    agent = _agent()
+    kb_id = uuid4()
+    agent.draft_config = {"knowledge_base_ids": [str(kb_id)]}
+    resolver = _resolver(agent)
+    resolver.tool_repo.get_org_knowledge_base.return_value = MagicMock(id=kb_id)
+    stored = MagicMock(name="stored")
+    resolver.tool_repo.get_by_name.return_value = stored
+
+    resolved = await resolver.resolve(agent.id, agent.organization_id, "draft")
+
+    (link,) = resolved.view.agent_tools
+    assert link.tool is stored
+    resolver.tool_repo.get_by_name.assert_awaited_once_with(f"kb-rag-{kb_id}", agent.organization_id)

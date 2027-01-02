@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from typing import Any, Literal
 from uuid import UUID, uuid4
 
+from pydantic import ValidationError as SchemaError
+
 from apex.core.exceptions import ConflictError, NotFoundError, UnprocessableError, ValidationError
 from apex.manifest import (
     Lookup,
@@ -44,6 +46,12 @@ class ApplyResult:
     shipped: bool
     judge_id: UUID | None
     suite_ids: list[UUID]
+
+
+def made_by_manifest(saved: Any) -> bool:
+    """A manifest case holds user turns only; a transcript saved from a chat has assistant turns
+    and is never overwritten (there is no other marker on the row)."""
+    return all(m.get("role") == "user" for m in saved.messages or [])
 
 
 def _first_by_name(items: list[Any]) -> dict[str, UUID]:
@@ -149,7 +157,7 @@ class ManifestService:
         current = await self.saved_repo.get_many_for_org(
             [UUID(str(i)) for i in (existing.saved_conversation_ids if existing else [])], org_id
         )
-        by_label = {s.label: s for s in current}
+        by_label = {s.label: s for s in current if made_by_manifest(s)}
         case_ids: list[str] = []
         for case in suite.cases:
             messages = case_to_messages(case)
@@ -179,6 +187,13 @@ class ManifestService:
     async def apply(
         self, org_id: UUID, user_id: UUID | None, manifest: Manifest, mode: ApplyMode
     ) -> ApplyResult:
+        """Write the agent (draft, ship or create) and upsert its judge and suites.
+
+        ``mode=draft`` only defers the agent config: the judge rubric and the suites (cases,
+        ``run_on_change``) are updated live. Cases overwrite only conversations a manifest made
+        (user turns only); a same-named transcript saved from a chat is left alone and a new
+        conversation is created.
+        """
         resolved = manifest_to_config(manifest, await self._lookup(org_id))
         if resolved.errors:
             raise UnprocessableError("; ".join(resolved.errors))
@@ -214,12 +229,19 @@ class ManifestService:
             str(i): n for n, i in lookup.knowledge.items()
         }
         judge = await self._export_judge(org_id, judge_name) if judge_name else None
-        return Manifest(
-            version=MANIFEST_VERSION,
-            agent=agent_to_manifest(agent.name, config, *by_id),
-            judge=judge,
-            suites=[await self._export_suite(org_id, s) for s in await self.suite_repo.list_for_agent(org_id, agent_id)],
-        )
+        suites = [await self._export_suite(org_id, s) for s in await self.suite_repo.list_for_agent(org_id, agent_id)]
+        try:
+            return Manifest(
+                version=MANIFEST_VERSION,
+                agent=agent_to_manifest(agent.name, config, *by_id),
+                judge=judge,
+                suites=suites,
+            )
+        except SchemaError as e:
+            raise UnprocessableError(
+                "This agent cannot be exported as a manifest: "
+                + "; ".join(f"{'.'.join(map(str, err['loc']))}: {err['msg']}" for err in e.errors())
+            ) from e
 
     async def _export_judge(self, org_id: UUID, name: str) -> ManifestJudge:
         judge = await self.judge_repo.get_by_name(org_id, name)
@@ -232,6 +254,12 @@ class ManifestService:
             [UUID(str(i)) for i in suite.saved_conversation_ids or []], org_id
         )
         cases = [messages_to_case(s.label, s.messages) for s in saved]
-        return ManifestSuite(
-            name=suite.name, run_on_change=suite.run_on_change, cases=[c for c in cases if c]
-        )
+        try:
+            return ManifestSuite(
+                name=suite.name, run_on_change=suite.run_on_change, cases=[c for c in cases if c]
+            )
+        except SchemaError as e:
+            raise UnprocessableError(
+                f"Suite {suite.name!r} cannot be exported: "
+                + "; ".join(err["msg"] for err in e.errors())
+            ) from e

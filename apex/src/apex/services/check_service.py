@@ -40,6 +40,7 @@ class ItemReport:
     baseline_answer: str | None
     new_answer: str | None
     regressed: bool
+    errored: bool
 
 
 @dataclass(frozen=True)
@@ -81,6 +82,7 @@ def completed_event_data(report: CheckReport) -> dict[str, Any]:
         "new_overall": gate.new_overall if gate else None,
         "delta": gate.delta if gate else None,
         "regressed_items": len(gate.regressed) if gate else 0,
+        "errored_items": len(gate.errored_items) if gate else 0,
         "reasons": list(gate.reasons) if gate else [report.error] if report.error else [],
     }
 
@@ -216,7 +218,7 @@ class CheckService:
         gate: GateResult,
         answers: dict[tuple[UUID, UUID], str | None],
     ) -> tuple[ItemReport, ...]:
-        regressed = set(gate.regressed)
+        regressed, errored = set(gate.regressed), set(gate.errored_items)
         return tuple(
             ItemReport(
                 saved_conversation_id=r.saved_conversation_id,
@@ -227,6 +229,7 @@ class CheckService:
                 baseline_answer=answers.get((check.baseline_run_id, r.saved_conversation_id)),
                 new_answer=answers.get((check.target_run_id, r.saved_conversation_id)),
                 regressed=r.saved_conversation_id in regressed,
+                errored=r.saved_conversation_id in errored,
             )
             for r in rows
         )

@@ -30,7 +30,8 @@ def row(saved, baseline, new):
         ),
         ([row(A, 4.0, 4.0)], GateThresholds(min_score=4.5), False, 0.0, [], "below the minimum"),
         ([row(A, 4.0, 4.0)], GateThresholds(min_score=4.0), True, 0.0, [], None),
-        ([row(A, 4.0, 4.0), row(B, 4.0, None)], GateThresholds(), True, 0.0, [B], None),
+        ([row(A, 4.0, 4.0), row(B, 4.0, None)], GateThresholds(), False, 0.0, [B], "cannot be compared"),
+        ([row(A, 4.0, 4.0), row(B, None, 4.0)], GateThresholds(), False, 0.0, [], "cannot be compared"),
         ([row(A, None, 4.0)], GateThresholds(), False, None, [], "No item has both"),
         ([], GateThresholds(), False, None, [], "No item has both"),
         ([row(A, 3.0, 3.0)], GateThresholds(max_drop=0.0), True, 0.0, [], None),
@@ -46,6 +47,21 @@ def test_evaluate_gate(rows, thresholds, passed, delta, regressed, reason):
         assert result.reasons == ()
     else:
         assert any(reason in r for r in result.reasons)
+
+
+@pytest.mark.parametrize(
+    "rows, errored",
+    [
+        ([row(A, 4.0, 4.0), row(B, 4.0, None)], [B]),
+        ([row(A, 4.0, 4.0), row(B, None, 4.0)], [B]),
+        ([row(A, None, None), row(B, 4.0, 4.0)], [A]),
+        ([row(A, 4.0, 4.0)], []),
+    ],
+)
+def test_errored_items_are_reported(rows, errored):
+    result = evaluate_gate(rows, GateThresholds())
+    assert list(result.errored_items) == errored
+    assert result.passed is (not errored)
 
 
 def test_all_reasons_are_reported():

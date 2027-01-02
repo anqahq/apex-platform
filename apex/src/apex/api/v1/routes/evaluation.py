@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, Query, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from apex.api.dependencies import get_current_principal
+from apex.api.v1.agent_providers import AgentEditor
 from apex.api.v1.evaluation_providers import (
     CatalogDep,
     CheckServiceDep,
@@ -104,6 +105,7 @@ def _check_item(item: ItemReport) -> CheckItem:
         baseline_answer=item.baseline_answer,
         new_answer=item.new_answer,
         regressed=item.regressed,
+        errored=item.errored,
     )
 
 
@@ -125,6 +127,7 @@ def _check_response(report: CheckReport) -> CheckResponse:
         error=report.error,
         items=items,
         regressed_items=[i for i in items if i.regressed],
+        errored_items=[i for i in items if i.errored],
     )
 
 
@@ -425,6 +428,7 @@ async def run_test_suite(
     catalog: CatalogDep,
     svc: EvaluationServiceDep,
     resolver: ResolverDep,
+    _: AgentEditor,
     db: AsyncSession = Depends(get_db),
 ):
     """Trigger a batch evaluation run for a test suite.
@@ -509,6 +513,7 @@ async def start_check(
     org_id: OrgId,
     catalog: CatalogDep,
     checks: CheckServiceDep,
+    _: AgentEditor,
 ):
     """Replay the suite against ``target`` and against a baseline (a fresh live run unless
     ``baseline_run_id`` is given) with the same judge; read the verdict at GET /checks/{id}."""
