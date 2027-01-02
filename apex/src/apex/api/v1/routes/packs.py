@@ -8,6 +8,7 @@ from pydantic import BaseModel
 
 from apex.api.dependencies import require_permission
 from apex.api.providers import KnowledgeServiceDep
+from apex.api.rate_limit import principal_org_rate_limit
 from apex.api.v1.agent_events import fire_agent_updated
 from apex.api.v1.agent_providers import ManifestServiceDep, OrgId, UserId, WebhookServiceDep
 from apex.core.audit_actions import Action
@@ -19,6 +20,8 @@ from apex.services.pack_service import InstallResult, PackService
 router = APIRouter(prefix="/packs", tags=["packs"])
 
 Audit = Annotated[AuditLogger, Depends(get_audit_logger)]
+
+install_rate_limit = Depends(principal_org_rate_limit(limit=20, window=60, prefix="pack_install"))
 
 
 def get_pack_service(knowledge: KnowledgeServiceDep, manifests: ManifestServiceDep) -> PackService:
@@ -74,7 +77,12 @@ async def list_packs(service: PackServiceDep):
     return [s.__dict__ for s in await service.list_builtin()]
 
 
-@router.post("/install", response_model=PackInstallResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/install",
+    response_model=PackInstallResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[install_rate_limit],
+)
 async def install_uploaded_pack(
     request: Request,
     org_id: OrgId,
@@ -95,7 +103,12 @@ async def install_uploaded_pack(
     return await _finish(await service.install(org_id, user_id, pack), request, org_id, audit, webhooks, principal)
 
 
-@router.post("/{name}/install", response_model=PackInstallResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/{name}/install",
+    response_model=PackInstallResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[install_rate_limit],
+)
 async def install_builtin_pack(
     name: str,
     request: Request,

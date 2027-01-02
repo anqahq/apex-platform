@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime
 from pathlib import Path
 
 import pytest
@@ -49,3 +50,28 @@ async def test_load_builtin_rejects_other_names(service: PackService, name: str)
 @pytest.mark.asyncio
 async def test_missing_packs_dir_lists_nothing(tmp_path: Path):
     assert await PackService(None, None, tmp_path / "none").list_builtin() == []  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    "value, fragment",
+    [
+        ({"a": "x\x00y"}, "NUL"),
+        ({"a": [1, {"b": "c\x00"}]}, "a[1].b"),
+        ({"d": datetime.date(2024, 1, 1)}, "date"),
+        ({"s": {1, 2}}, "set"),
+        ({1: "x"}, "plain string"),
+        ({"f": float("nan")}, "NaN"),
+        ({"f": [float("inf")]}, "infinite"),
+        ({"s": "a\ud800b"}, "surrogate"),
+    ],
+)
+def test_unstorable_values_are_named(value: dict, fragment: str):
+    from apex.services.manifest_service import unstorable
+
+    assert fragment in (unstorable(value, "apex.yaml") or "")
+
+
+def test_plain_json_values_are_storable():
+    from apex.services.manifest_service import unstorable
+
+    assert unstorable({"a": [1, 2.5, True, None, "x", {"b": "ü"}]}, "apex.yaml") is None

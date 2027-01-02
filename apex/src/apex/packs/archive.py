@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import re
 import stat
+import struct
 import zipfile
 import zlib
 from dataclasses import dataclass
@@ -22,8 +23,31 @@ _DRIVE = re.compile(r"^[A-Za-z]:")
 @dataclass(frozen=True)
 class ZipLimits:
     max_files: int = 200
-    max_total_bytes: int = 100 * 1024 * 1024
+    max_total_bytes: int = 20 * 1024 * 1024  # a pack is text; 20 MB is ~25k chunks to embed
     max_file_bytes: int = 50 * 1024 * 1024
+    max_directory_bytes: int = 256 * 1024  # central directory: ~1 KB per allowed entry
+
+
+_EOCD = b"PK\x05\x06"
+_EOCD_SIZE = 22
+_ZIP64_LOCATOR = b"PK\x06\x07"
+_ZIP64_LOCATOR_SIZE = 20
+_MAX_EOCD_COMMENT = 0xFFFF
+
+
+def check_directory(data: bytes, limits: ZipLimits) -> None:
+    """Refuse an archive whose central directory is over the caps, before `zipfile` parses it (it
+    builds one object per entry). The size cap also bounds a directory that holds more entries than
+    its record declares. ZIP64 archives are refused: `zipfile` takes the counts from the ZIP64 record
+    whenever a locator is present, and a pack never needs more than the classic limits."""
+    at = data.rfind(_EOCD, max(0, len(data) - _EOCD_SIZE - _MAX_EOCD_COMMENT))
+    if at < 0 or at + _EOCD_SIZE > len(data):
+        raise ValidationError("The file is not a valid zip archive.")
+    if at >= _ZIP64_LOCATOR_SIZE and data[at - _ZIP64_LOCATOR_SIZE : at - _ZIP64_LOCATOR_SIZE + 4] == _ZIP64_LOCATOR:
+        raise ValidationError("ZIP64 archives are not supported; pack zips are small.")
+    entries, size = struct.unpack_from("<HI", data, at + 10)
+    if entries > limits.max_files or size > limits.max_directory_bytes:
+        raise PayloadTooLargeError(f"The zip holds more than {limits.max_files} entries.")
 
 
 def unsafe_name(name: str) -> str | None:
@@ -95,6 +119,7 @@ def extract_zip(data: bytes, dest: Path, limits: ZipLimits = ZipLimits()) -> lis
     entries, duplicate names, and archives over the count or size caps (declared sizes are checked
     first, then the bytes actually read)."""
     root = dest.resolve()
+    check_directory(data, limits)
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             files = check_members(archive.infolist(), limits)

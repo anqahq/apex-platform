@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
 import pytest
@@ -93,3 +94,50 @@ def test_zip_temp_dir_is_removed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path
         load_zip_pack(make_zip({"README.md": b"x"}))
     load_zip_pack(make_zip({"apex.yaml": MANIFEST}))
     assert list(tmp_path.iterdir()) == []
+
+
+def _merge_bomb(levels: int = 12) -> bytes:
+    lines = ["x0: &x0 {a: 1, b: 2}"] + [f"x{i}: &x{i} {{<<: [*x{i - 1}, *x{i - 1}], k{i}: 1}}" for i in range(1, levels)]
+    return ("version: 1\nagent: {name: a}\n" + "\n".join(lines)).encode()
+
+
+def _alias_bomb(levels: int = 10) -> bytes:
+    lines = ["l0: &l0 [aaaaaaaaaa, bbbbbbbbbb]"] + [f"l{i}: &l{i} [*l{i - 1}, *l{i - 1}, *l{i - 1}, *l{i - 1}]" for i in range(1, levels)]
+    return ("version: 1\nagent: {name: a}\njudge: {name: j, rubric: {r: *l%d}}\n" % (levels - 1) + "\n".join(lines)).encode()
+
+
+@pytest.mark.parametrize(
+    "manifest",
+    [_merge_bomb(), _alias_bomb(), b"version: 1\nagent: &a {name: a}\n", b"version: 1\nagent: {<<: {name: a}}\n"],
+    ids=["merge-key-bomb", "alias-bomb", "anchor", "inline-merge"],
+)
+def test_aliases_anchors_and_merge_keys_are_refused_quickly(tmp_path: Path, manifest: bytes):
+    write(tmp_path, {"apex.yaml": manifest})
+    started = time.monotonic()
+    with pytest.raises(UnprocessableError, match="(?i)alias|anchor|merge"):
+        load_pack(tmp_path)
+    assert time.monotonic() - started < 2
+
+
+def test_deeply_nested_yaml_is_422(tmp_path: Path):
+    write(tmp_path, {"apex.yaml": b"[" * 5000})
+    with pytest.raises(UnprocessableError, match="nested"):
+        load_pack(tmp_path)
+
+
+def test_oversize_manifest_is_422_without_parsing(tmp_path: Path):
+    write(tmp_path, {"apex.yaml": b"version: 1\n# " + b"x" * (64 * 1024)})
+    with pytest.raises(UnprocessableError, match="larger than 64 KB"):
+        load_pack(tmp_path)
+
+
+def test_oversize_manifest_in_a_zip_is_422():
+    with pytest.raises(UnprocessableError, match="larger than"):
+        load_zip_pack(make_zip({"apex.yaml": b"version: 1\n# " + b"x" * (64 * 1024)}))
+
+
+@pytest.mark.parametrize("value", ["2024-13-45", "9" * 5000])
+def test_impossible_date_or_huge_number_is_422(tmp_path: Path, value: str):
+    write(tmp_path, {"apex.yaml": f"version: 1\nagent: {{name: a, x: {value}}}\n".encode()})
+    with pytest.raises(UnprocessableError, match="invalid"):
+        load_pack(tmp_path)

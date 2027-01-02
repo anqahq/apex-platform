@@ -119,8 +119,16 @@ class PackService:
         )
 
     async def _remove(self, created: dict[str, UUID]) -> None:
+        """Undo a failed install. Ingestion committed each knowledge base, so the request's rollback
+        cannot remove them: drop what the session still holds, delete them, and commit."""
+        session = self.knowledge.doc_repo.session
+        await session.rollback()
         for kb_id in created.values():
             try:
                 await self.knowledge.delete_knowledge_base(kb_id)
+                await session.commit()
+            except NotFoundError:
+                pass  # never committed: the rollback already removed it
             except Exception:
+                await session.rollback()
                 logger.exception("Could not remove knowledge base %s after a failed pack install", kb_id)
