@@ -187,15 +187,19 @@ async def get_current_principal(
         await check_api_key_rate_limit(redis, key.id, settings.api_key_rate_limit_per_min)
         await repo.touch_last_used(key.id)
 
-        scopes = list(key.scopes or [])
-        permissions = _scopes_to_permissions(scopes)
-        if key.user_id is not None:
-            creator = await _creator_permissions(db, key.user_id, key.organization_id)
-            if creator is not None:
-                scopes = cap_scopes_by_creator(scopes, creator)
-                permissions = [
-                    p for p in _scopes_to_permissions(scopes) if has_permission(creator, p)
-                ]
+        creator = (
+            await _creator_permissions(db, key.user_id, key.organization_id)
+            if key.user_id is not None
+            else None
+        )
+        if creator is None:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="API key owner no longer exists; create a new key",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        scopes = cap_scopes_by_creator(list(key.scopes or []), creator)
+        permissions = [p for p in _scopes_to_permissions(scopes) if has_permission(creator, p)]
 
         return {
             "sub": str(key.user_id) if key.user_id else "",

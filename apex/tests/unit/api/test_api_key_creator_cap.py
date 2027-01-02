@@ -30,9 +30,11 @@ def test_named_scopes_are_kept_only_when_the_creator_still_holds_them():
     assert cap_scopes_by_creator(["agents:write"], []) == []
 
 
-def _client(monkeypatch, scopes: list[str], creator: list[str] | None) -> TestClient:
+def _client(
+    monkeypatch, scopes: list[str], creator: list[str] | None, *, owner_id=uuid4
+) -> TestClient:
     key = SimpleNamespace(
-        id=uuid4(), user_id=uuid4(), organization_id=uuid4(), scopes=scopes,
+        id=uuid4(), user_id=owner_id() if owner_id else None, organization_id=uuid4(), scopes=scopes,
         revoked_at=None, expires_at=None,
     )
     repo = MagicMock()
@@ -76,5 +78,12 @@ def test_star_key_of_a_builder_keeps_agent_writes_but_not_tool_writes(monkeypatc
     assert client.post("/tools", headers=AUTH).status_code == 403
 
 
-def test_key_whose_creator_is_gone_keeps_its_scopes(monkeypatch):
-    assert _client(monkeypatch, ["*"], None).post("/tools", headers=AUTH).status_code == 200
+def test_key_whose_creator_row_is_gone_is_unusable(monkeypatch):
+    resp = _client(monkeypatch, ["*"], None).post("/tools", headers=AUTH)
+    assert resp.status_code == 401
+    assert "owner no longer exists" in resp.json()["detail"]
+
+
+def test_key_without_an_owner_is_unusable(monkeypatch):
+    client = _client(monkeypatch, ["*"], ADMIN, owner_id=None)
+    assert client.post("/tools", headers=AUTH).status_code == 401
