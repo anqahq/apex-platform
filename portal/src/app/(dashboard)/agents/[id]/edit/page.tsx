@@ -28,6 +28,9 @@ import { FeatureGate } from "@/components/features/FeatureGate"
 import { SchedulesCard } from "@/components/agents/SchedulesCard"
 import { EmbedTokensCard } from "@/components/agents/EmbedTokensCard"
 import { VersionHistoryDrawer } from "@/components/agents/VersionHistoryDrawer"
+import { DraftBanner } from "@/components/agents/DraftBanner"
+import { agentDraftsApi, type AgentDraft } from "@/lib/api/improvements"
+import { usePermissions } from "@/lib/hooks/usePermissions"
 
 const MIME_OPTIONS = [
   { value: "image/jpeg", label: "JPEG images" },
@@ -70,6 +73,21 @@ const agentSchema = z.object({
 })
 
 type AgentFormData = z.infer<typeof agentSchema>
+
+function draftFromUpdate(update: AgentUpdate): AgentDraft {
+  return {
+    system_message: update.system_message ?? null,
+    model_ref_id: update.model_ref_id ?? "",
+    tool_ids: update.tool_ids ?? [],
+    knowledge_base_ids: update.knowledge_base_ids ?? [],
+    guardrail_config: (update.guardrail_config as Record<string, unknown> | null | undefined) ?? null,
+    pii_config: (update.pii_config as Record<string, unknown> | null | undefined) ?? null,
+    max_iterations: update.max_iterations ?? 10,
+    temperature: update.temperature ?? null,
+    max_tokens: update.max_tokens ?? null,
+    config: update.config ?? null,
+  }
+}
 
 function transformFormDataToApi(data: AgentFormData): AgentUpdate {
   const result: AgentUpdate = {
@@ -451,6 +469,15 @@ export default function EditAgentPage() {
     },
   })
 
+  const { hasPermission } = usePermissions()
+  const saveDraftMutation = useMutation({
+    mutationFn: (data: AgentFormData) =>
+      agentDraftsApi.put(agentId, draftFromUpdate(transformFormDataToApi(data))),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["agent-draft", agentId] })
+    },
+  })
+
   const onSubmit = async (data: AgentFormData) => {
     // Ensure transformation happens before sending
     const transformedData = transformFormDataToApi(data)
@@ -505,6 +532,8 @@ export default function EditAgentPage() {
         </div>
         <VersionHistoryDrawer agentId={agentId} />
       </div>
+
+      <DraftBanner agentId={agentId} />
 
       <Card className="max-w-2xl">
         <CardHeader>
@@ -840,6 +869,23 @@ export default function EditAgentPage() {
             >
               Cancel
             </Button>
+            <div className="flex gap-2">
+            {hasPermission("agents:edit") && (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={saveDraftMutation.isPending}
+                onClick={handleSubmit((data) => saveDraftMutation.mutateAsync(data).then(() => undefined))}
+              >
+                {saveDraftMutation.isPending ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : saveDraftMutation.isSuccess ? (
+                  "Draft saved"
+                ) : (
+                  "Save as draft"
+                )}
+              </Button>
+            )}
             <Button type="submit" disabled={isSubmitting || updateAgentMutation.isPending}>
               {isSubmitting || updateAgentMutation.isPending ? (
                 <>
@@ -850,6 +896,7 @@ export default function EditAgentPage() {
                 "Update Agent"
               )}
             </Button>
+            </div>
           </CardFooter>
         </form>
       </Card>
