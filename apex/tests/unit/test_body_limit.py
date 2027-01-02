@@ -92,3 +92,9 @@ def test_chat_paths_allow_base64_attachments_up_to_upload_size():
         assert LIMITS.for_path(path) == 1333
     assert LIMITS.for_path("/api/v1/agents/abc/chat/extra") == 100
     assert LIMITS.for_path("/api/v1/agents") == 100
+
+
+def test_pack_install_uses_the_upload_limit():
+    assert LIMITS.for_path("/api/v1/packs/install") == 1000
+    assert LIMITS.for_path("/api/v1/packs/install/") == 1000
+    assert LIMITS.for_path("/api/v1/packs/demo/install") == 100

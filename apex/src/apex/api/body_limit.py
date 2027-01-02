@@ -10,7 +10,9 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from apex.api.middleware import REQUEST_ID_HEADER, resolve_request_id
 
 MULTIPART_OVERHEAD_BYTES = 64 * 1024
-UPLOAD_PATH = re.compile(r"^/api/v1/knowledge/knowledge-bases/[^/]+/documents/upload-files/?$")
+UPLOAD_PATH = re.compile(
+    r"^/api/v1/(knowledge/knowledge-bases/[^/]+/documents/upload-files|packs/install)/?$"
+)
 # Chat requests carry attachments as base64 inside JSON (4/3 of the raw size).
 CHAT_PATH = re.compile(r"^/api/v1/(agents/[^/]+/chat|public/chat)/?$")
 

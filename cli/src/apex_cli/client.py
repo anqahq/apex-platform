@@ -82,6 +82,9 @@ class ApexClient:
     def post(self, path: str, body: Any = None) -> Any:
         return self.request("POST", path, json=body)
 
+    def upload(self, path: str, filename: str, data: bytes, content_type: str) -> Any:
+        return self.request("POST", path, files={"file": (filename, data, content_type)})
+
 
 def _detail(response: httpx.Response) -> str:
     try:

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Literal
 from uuid import UUID, uuid4
 
@@ -97,6 +97,20 @@ class ManifestService:
         if default is None:
             raise ValidationError("agent.model is required: the organization has no agent to take a default from")
         return default.model_ref_id
+
+    async def preflight_create(self, org_id: UUID, manifest: Manifest, new_knowledge: set[str]) -> None:
+        """Raise what `apply(mode="create")` would raise, before anything is written.
+
+        `new_knowledge`: names of knowledge bases the caller is about to create."""
+        if await self.agent_repo.get_by_name(org_id, manifest.agent.name) is not None:
+            raise ConflictError(f"Agent {manifest.agent.name!r} already exists")
+        lookup = await self._lookup(org_id)
+        planned = replace(lookup, knowledge={**lookup.knowledge, **{n: uuid4() for n in new_knowledge}})
+        resolved = manifest_to_config(manifest, planned)
+        if resolved.errors:
+            raise UnprocessableError("; ".join(resolved.errors))
+        if "model_ref_id" not in resolved.config:
+            await self._default_model_ref(org_id)
 
     async def _create_agent(self, org_id: UUID, user_id: UUID | None, manifest: Manifest, config: dict) -> Agent:
         model_ref_id = UUID(config["model_ref_id"]) if "model_ref_id" in config else await self._default_model_ref(org_id)
