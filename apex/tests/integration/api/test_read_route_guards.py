@@ -114,3 +114,37 @@ async def test_quota_usage_stays_readable_by_members(client: AsyncClient):
     headers = await _role_headers(client, org.headers, "end_user")
 
     assert await _status(client, headers, "/orgs/quota") != 403
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("role", ["end_user", "analyst"])
+async def test_tools_need_tools_view(client: AsyncClient, role: str):
+    org = await create_org_with_agent(client)
+    headers = await _role_headers(client, org.headers, role)
+
+    assert await _status(client, headers, "/tools") == 403
+    assert await _status(client, headers, f"/tools/{ID}") == 403
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("role", ["agent_builder", "admin"])
+async def test_tools_readable_by_builder_and_admin(client: AsyncClient, role: str):
+    org = await create_org_with_agent(client)
+    headers = await _role_headers(client, org.headers, role)
+
+    assert await _status(client, headers, "/tools") == 200
+
+
+@pytest.mark.asyncio
+async def test_model_refs_embed_the_connection_only_with_connections_view(client: AsyncClient):
+    org = await create_org_with_agent(client)
+
+    async def first(role: str) -> dict:
+        headers = await _role_headers(client, org.headers, role)
+        resp = await client.get(f"{API}/model-refs", headers=headers)
+        assert resp.status_code == 200, resp.text
+        return resp.json()[0]
+
+    assert (await first("end_user"))["connection"] is None
+    assert (await first("agent_builder"))["connection"]["id"] == org.connection_id
+    assert (await first("analyst"))["connection"]["id"] == org.connection_id

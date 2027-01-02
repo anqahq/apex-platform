@@ -6,7 +6,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from apex.api.dependencies import get_current_principal, require_permission
+from apex.api.dependencies import require_permission
 from apex.core.audit_actions import Action
 from apex.services.audit_logger import AuditLogger, get_audit_logger
 from apex.api.v1.schemas.tools import ToolCreate, ToolResponse, ToolUpdate
@@ -48,7 +48,7 @@ async def list_tools(
     skip: int = 0,
     limit: int = 100,
     db: AsyncSession = Depends(get_db),
-    user_data: dict = Depends(get_current_principal),
+    user_data: dict = Depends(require_permission("tools:view")),
     tool_service: ToolService = Depends(get_tool_service),
 ):
     """List all tools for the current organization.
@@ -71,7 +71,7 @@ async def list_tools(
 @router.get("/{tool_id}", response_model=ToolResponse)
 async def get_tool(
     tool_id: UUID,
-    user_data: dict = Depends(get_current_principal),
+    user_data: dict = Depends(require_permission("tools:view")),
     tool_service: ToolService = Depends(get_tool_service),
 ):
     """Get a single tool by ID.
