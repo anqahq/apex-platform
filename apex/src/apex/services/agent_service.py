@@ -38,17 +38,8 @@ class AgentService:
         organization_id: UUID,
         knowledge_base_ids: list[UUID],
     ) -> None:
-        from apex.models.knowledge import KnowledgeBase
-        from sqlalchemy import select
-
         for kb_id in knowledge_base_ids:
-            result = await self.tool_repo.session.execute(
-                select(KnowledgeBase).where(
-                    KnowledgeBase.id == kb_id,
-                    KnowledgeBase.organization_id == organization_id,
-                )
-            )
-            kb = result.scalar_one_or_none()
+            kb = await self.tool_repo.get_org_knowledge_base(kb_id, organization_id)
             if kb is None:
                 raise ValueError(f"Knowledge base {kb_id} not found")
             tool_name = f"kb-rag-{kb_id}"
@@ -372,6 +363,101 @@ class AgentService:
             return None
         return await self.version_repo.get_version(agent_id, version_number)
 
+    async def _apply_config(self, agent_id: UUID, organization_id: UUID, cfg: dict) -> None:
+        update_data: dict = {}
+        for field in ("system_message", "max_iterations", "temperature", "max_tokens",
+                      "guardrail_config", "pii_config", "config"):
+            if field in cfg:
+                update_data[field] = cfg[field]
+        if "model_ref_id" in cfg:
+            update_data["model_ref_id"] = UUID(str(cfg["model_ref_id"]))
+
+        if update_data:
+            await self.agent_repo.update(agent_id, **update_data)
+
+        existing_tools = await self.agent_tool_repo.get_by_agent(agent_id)
+        for at in existing_tools:
+            await self.agent_tool_repo.delete(at.id)
+
+        for tool_id in cfg.get("tool_ids", []):
+            await self.agent_tool_repo.add_tool_to_agent(agent_id, UUID(str(tool_id)))
+
+        if cfg.get("knowledge_base_ids"):
+            await self._sync_kb_tools(
+                agent_id,
+                organization_id,
+                [UUID(str(kb_id)) for kb_id in cfg["knowledge_base_ids"]],
+            )
+
+    async def _validate_config(self, organization_id: UUID, cfg: dict) -> None:
+        """Raise ValueError unless every id in a snapshot-shaped config belongs to the org."""
+        if "model_ref_id" in cfg:
+            model_ref_id = UUID(str(cfg["model_ref_id"]))
+            if not await self.model_ref_repo.get_for_org(model_ref_id, organization_id):
+                raise ValueError(f"ModelRef {model_ref_id} not found")
+        for tool_id in cfg.get("tool_ids", []):
+            tool = await self.tool_repo.get(UUID(str(tool_id)))
+            if not tool or tool.organization_id != organization_id:
+                raise ValueError(f"Tool {tool_id} not found")
+        for kb_id in cfg.get("knowledge_base_ids", []):
+            if not await self.tool_repo.get_org_knowledge_base(UUID(str(kb_id)), organization_id):
+                raise ValueError(f"Knowledge base {kb_id} not found")
+
+    async def _get_org_agent(self, agent_id: UUID, organization_id: UUID) -> Optional[Agent]:
+        agent = await self.agent_repo.get(agent_id)
+        if not agent or agent.organization_id != organization_id:
+            return None
+        return agent
+
+    async def get_live_config(self, agent_id: UUID, organization_id: UUID) -> Optional[dict]:
+        agent = await self._get_org_agent(agent_id, organization_id)
+        return await self._snapshot_config(agent) if agent else None
+
+    async def get_draft(self, agent_id: UUID, organization_id: UUID) -> Optional[dict]:
+        agent = await self._get_org_agent(agent_id, organization_id)
+        return agent.draft_config if agent else None
+
+    async def put_draft(
+        self, agent_id: UUID, organization_id: UUID, draft: dict
+    ) -> Optional[dict]:
+        """Store a draft; keys the caller left out are filled from the live config."""
+        live = await self._get_org_agent(agent_id, organization_id)
+        if not live:
+            return None
+        full = {**await self._snapshot_config(live), **draft}
+        await self._validate_config(organization_id, full)
+        agent = await self.agent_repo.update(agent_id, draft_config=full)
+        return agent.draft_config if agent else None
+
+    async def delete_draft(self, agent_id: UUID, organization_id: UUID) -> bool:
+        """True when a draft existed and was removed."""
+        agent = await self._get_org_agent(agent_id, organization_id)
+        if not agent or agent.draft_config is None:
+            return False
+        await self.agent_repo.update(agent_id, draft_config=None)
+        return True
+
+    async def ship_draft(
+        self,
+        agent_id: UUID,
+        organization_id: UUID,
+        user_id: Optional[UUID],
+        note: Optional[str] = None,
+    ) -> Optional[Agent]:
+        """Apply the draft to the agent, record a version, clear the draft."""
+        agent = await self._get_org_agent(agent_id, organization_id)
+        if not agent or agent.draft_config is None or self.version_repo is None:
+            return None
+        draft = dict(agent.draft_config)
+        await self._validate_config(organization_id, draft)
+        await self._record_version(agent, user_id, note="before shipping draft")
+        await self._apply_config(agent_id, organization_id, draft)
+        await self.agent_repo.update(agent_id, draft_config=None)
+        shipped = await self.agent_repo.get_with_tools(agent_id)
+        if shipped:
+            await self._record_version(shipped, user_id, note=note or "shipped draft")
+        return shipped
+
     async def restore_version(
         self,
         agent_id: UUID,
@@ -391,31 +477,7 @@ class AgentService:
 
         await self._record_version(agent, user_id, note=f"before restore to v{version_number}")
 
-        cfg = target.config
-        update_data: dict = {}
-        for field in ("system_message", "max_iterations", "temperature", "max_tokens",
-                      "guardrail_config", "pii_config", "config"):
-            if field in cfg:
-                update_data[field] = cfg[field]
-        if "model_ref_id" in cfg:
-            update_data["model_ref_id"] = UUID(cfg["model_ref_id"])
-
-        if update_data:
-            await self.agent_repo.update(agent_id, **update_data)
-
-        existing_tools = await self.agent_tool_repo.get_by_agent(agent_id)
-        for at in existing_tools:
-            await self.agent_tool_repo.delete(at.id)
-
-        for tool_id_str in cfg.get("tool_ids", []):
-            await self.agent_tool_repo.add_tool_to_agent(agent_id, UUID(tool_id_str))
-
-        if cfg.get("knowledge_base_ids"):
-            await self._sync_kb_tools(
-                agent_id,
-                organization_id,
-                [UUID(kb_id) for kb_id in cfg["knowledge_base_ids"]],
-            )
+        await self._apply_config(agent_id, organization_id, target.config)
 
         return await self.agent_repo.get_with_tools(agent_id)
 

@@ -60,7 +60,7 @@ Next.js App Router → TanStack Query (server state) → Axios → /api/v1
 
 ## Optional features (`APEX_FEATURES`, comma-separated)
 
-`schedules`, `webhooks`, `sso`, `custom_roles`, `agent_versioning` — off by default; `retention` — on by default. Disabled → routes 404, portal hides them.
+`schedules`, `webhooks`, `sso`, `custom_roles` — off by default; `retention` — on by default. Disabled → routes 404, portal hides them.
 
 ---
 

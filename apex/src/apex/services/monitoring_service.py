@@ -12,17 +12,33 @@ class MonitoringService:
         self.chat_event_repo = chat_event_repo
         self.webhook_service = webhook_service
 
-    async def get_summary(self, organization_id: UUID, days: int = 7) -> dict[str, Any]:
-        return await self.chat_event_repo.get_summary(organization_id, days)
+    async def get_summary(
+        self, organization_id: UUID, days: int = 7, include_replay: bool = False
+    ) -> dict[str, Any]:
+        return await self.chat_event_repo.get_summary(
+            organization_id, days, include_replay
+        )
 
-    async def get_daily_usage(self, organization_id: UUID, days: int = 7) -> list[dict[str, Any]]:
-        return await self.chat_event_repo.get_daily_usage(organization_id, days)
+    async def get_daily_usage(
+        self, organization_id: UUID, days: int = 7, include_replay: bool = False
+    ) -> list[dict[str, Any]]:
+        return await self.chat_event_repo.get_daily_usage(
+            organization_id, days, include_replay
+        )
 
-    async def get_tool_stats(self, organization_id: UUID, days: int = 7) -> list[dict[str, Any]]:
-        return await self.chat_event_repo.get_tool_stats(organization_id, days)
+    async def get_tool_stats(
+        self, organization_id: UUID, days: int = 7, include_replay: bool = False
+    ) -> list[dict[str, Any]]:
+        return await self.chat_event_repo.get_tool_stats(
+            organization_id, days, include_replay
+        )
 
-    async def get_agent_breakdown(self, organization_id: UUID, days: int = 7) -> list[dict[str, Any]]:
-        return await self.chat_event_repo.get_agent_breakdown(organization_id, days)
+    async def get_agent_breakdown(
+        self, organization_id: UUID, days: int = 7, include_replay: bool = False
+    ) -> list[dict[str, Any]]:
+        return await self.chat_event_repo.get_agent_breakdown(
+            organization_id, days, include_replay
+        )
 
     async def check_error_rate_spike(
         self,

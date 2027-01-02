@@ -10,7 +10,7 @@ import uuid
 import pytest
 from httpx import AsyncClient
 
-from tests.integration.api.conftest import create_model_ref
+from tests.integration.api.conftest import create_model_ref, create_org_with_agent
 
 pytestmark = [
     pytest.mark.skipif(
@@ -159,15 +159,93 @@ async def test_versions_org_isolation(client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_versions_feature_switch_off_returns_404(client: AsyncClient, monkeypatch):
-    from apex.core.config import settings
-
+async def test_draft_put_get_ship_delete(client: AsyncClient):
     token, _ = await _register_login(client, uuid.uuid4().hex[:8])
+    h = {"Authorization": f"Bearer {token}"}
+    agent = await _create_agent(client, token, system_message="live")
+    agent_id = agent["id"]
+    url = f"/api/v1/agents/{agent_id}/draft"
+
+    assert (await client.get(url, headers=h)).status_code == 404
+
+    body = {"model_ref_id": agent["model_ref_id"], "system_message": "drafted"}
+    resp = await client.put(url, headers=h, json=body)
+    assert resp.status_code == 200, resp.text
+    assert (await client.get(url, headers=h)).json()["system_message"] == "drafted"
+
+    resp = await client.post(f"{url}/ship", headers=h, json={"note": "go"})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["system_message"] == "drafted"
+    assert (await client.get(url, headers=h)).status_code == 404
+
+    versions = (await client.get(f"/api/v1/agents/{agent_id}/versions", headers=h)).json()
+    assert versions[0]["note"] == "go"
+    assert versions[0]["config"]["system_message"] == "drafted"
+    assert versions[1]["note"] == "before shipping draft"
+    assert versions[1]["config"]["system_message"] == "live"
+
+    await client.put(url, headers=h, json=body)
+    assert (await client.delete(url, headers=h)).status_code == 204
+    assert (await client.delete(url, headers=h)).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_draft_rejects_foreign_model_ref(client: AsyncClient):
+    token, _ = await _register_login(client, uuid.uuid4().hex[:8])
+    other_token, _ = await _register_login(client, uuid.uuid4().hex[:8])
+    agent = await _create_agent(client, token)
+    foreign_ref = await create_model_ref(client, other_token)
+
+    resp = await client.put(
+        f"/api/v1/agents/{agent['id']}/draft",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"model_ref_id": foreign_ref},
+    )
+    assert resp.status_code in (400, 422), resp.text
+
+
+@pytest.mark.asyncio
+async def test_draft_other_org_is_404(client: AsyncClient):
+    token, _ = await _register_login(client, uuid.uuid4().hex[:8])
+    other_token, _ = await _register_login(client, uuid.uuid4().hex[:8])
     agent = await _create_agent(client, token)
 
-    monkeypatch.setattr(settings, "apex_features", "")
-    resp = await client.get(
-        f"/api/v1/agents/{agent['id']}/versions",
-        headers={"Authorization": f"Bearer {token}"},
+    resp = await client.put(
+        f"/api/v1/agents/{agent['id']}/draft",
+        headers={"Authorization": f"Bearer {other_token}"},
+        json={"model_ref_id": agent["model_ref_id"]},
     )
-    assert resp.status_code == 404
+    assert resp.status_code == 404, resp.text
+
+
+@pytest.mark.asyncio
+async def test_partial_draft_ship_keeps_unsent_config(client: AsyncClient):
+    org = await create_org_with_agent(client)
+    h = org.headers
+    kb = await client.post("/api/v1/knowledge/knowledge-bases", headers=h, json={"name": "keep-kb"})
+    assert kb.status_code == 201, kb.text
+    kb_id = kb.json()["id"]
+    pii = {"input_action": "redact"}
+    resp = await client.put(
+        f"/api/v1/agents/{org.agent_id}",
+        headers=h,
+        json={"pii_config": pii, "knowledge_base_ids": [kb_id], "max_iterations": 25},
+    )
+    assert resp.status_code == 200, resp.text
+
+    url = f"/api/v1/agents/{org.agent_id}/draft"
+    resp = await client.put(
+        url, headers=h, json={"model_ref_id": org.model_ref_id, "system_message": "partial"}
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["knowledge_base_ids"] == [kb_id]
+
+    assert (await client.post(f"{url}/ship", headers=h, json={})).status_code == 200
+    agent = (await client.get(f"/api/v1/agents/{org.agent_id}", headers=h)).json()
+    assert agent["system_message"] == "partial"
+    assert agent["max_iterations"] == 25
+    # AgentResponse does not expose pii_config, so read the shipped config from its version
+    versions = (await client.get(f"/api/v1/agents/{org.agent_id}/versions", headers=h)).json()
+    shipped = versions[0]["config"]
+    assert shipped["pii_config"] == pii
+    assert shipped["knowledge_base_ids"] == [kb_id]

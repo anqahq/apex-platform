@@ -33,18 +33,26 @@ from apex.runtime.contract import AgentRuntime
 from apex.runtime.factory import build_runtime
 from apex.runtime.tracing import tracer_from
 from apex.services.evaluation_service import EvaluationService
+from apex.services.replay_service import ReplayService
+from apex.storage.conversation_state_store import ConversationStateStore
 from apex.storage.conversation_state_store import build_conversation_state_store
 from apex.services.embedding_model_check import warn_on_embedding_model_mismatch
 from apex.utils.logging import setup_logging
 
 logger = logging.getLogger(__name__)
 
+ReplayBuilder = Callable[[AsyncSession, ConversationStateStore], ReplayService]
+
 async def process_evaluation_job(
     run_id: UUID,
     session_factory: Callable[[], AsyncSession] = AsyncSessionLocal,
     runtime_factory: Callable[[], AgentRuntime] = build_runtime,
+    replay_builder: ReplayBuilder | None = None,
 ) -> None:
-    """Execute one evaluation run and persist its scores; mark the run failed on error."""
+    """Execute one evaluation run and persist its scores; mark the run failed on error.
+
+    ``replay_builder`` wires the replay service for runs that ask the agent again.
+    """
     async with session_factory() as session:
         try:
             run_repo = EvaluationRunRepository(session)
@@ -63,6 +71,7 @@ async def process_evaluation_job(
                 runtime=runtime_factory(),
                 connection_repo=ConnectionRepository(session),
                 key_health=ConnectionKeyHealth(session_factory),
+                replay_service=replay_builder(session, store) if replay_builder else None,
             )
             await svc.execute_run(run_id)
             await session.commit()

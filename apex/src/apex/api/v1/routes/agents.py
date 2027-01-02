@@ -4,10 +4,12 @@ import logging
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request, status
+from fastapi import APIRouter, Depends, Request, Response, status
 
-from apex.api.dependencies import get_current_principal, require_feature
+from apex.api.dependencies import get_current_principal
+from apex.api.v1.agent_events import fire_agent_updated
 from apex.api.v1.agent_providers import (
+    AgentEditor,
     AgentServiceDep,
     OrgId,
     Principal,
@@ -15,16 +17,19 @@ from apex.api.v1.agent_providers import (
     UserId,
     WebhookServiceDep,
 )
+from apex.api.v1.evaluation_providers import RunOnChangeDep
 from apex.api.v1.mappers import (
     agent_response,
     agent_version_response,
     public_token_response,
 )
 from apex.api.v1.schemas.agents import (
+    AgentConfigSnapshot,
     AgentCreate,
     AgentResponse,
     AgentUpdate,
     AgentVersionResponse,
+    DraftShipRequest,
     PublicTokenCreate,
     PublicTokenCreateResponse,
     PublicTokenResponse,
@@ -51,7 +56,7 @@ async def create_agent(
     request: Request,
     agent_data: AgentCreate,
     org_id: OrgId,
-    user_data: Principal,
+    user_data: AgentEditor,
     agent_service: AgentServiceDep,
     audit: Audit,
 ):
@@ -155,7 +160,7 @@ async def update_agent(
     agent_data: AgentUpdate,
     org_id: OrgId,
     user_id: UserId,
-    user_data: Principal,
+    user_data: AgentEditor,
     agent_service: AgentServiceDep,
     webhook_svc: WebhookServiceDep,
     audit: Audit,
@@ -216,7 +221,6 @@ async def update_agent(
 @router.get(
     "/{agent_id}/versions",
     response_model=list[AgentVersionResponse],
-    dependencies=[Depends(require_feature("agent_versioning"))],
 )
 async def list_agent_versions(agent_id: UUID, org_id: OrgId, agent_service: AgentServiceDep):
     versions = await agent_service.list_versions(agent_id, org_id)
@@ -228,7 +232,6 @@ async def list_agent_versions(agent_id: UUID, org_id: OrgId, agent_service: Agen
 @router.get(
     "/{agent_id}/versions/{version_number}",
     response_model=AgentVersionResponse,
-    dependencies=[Depends(require_feature("agent_versioning"))],
 )
 async def get_agent_version(
     agent_id: UUID, version_number: int, org_id: OrgId, agent_service: AgentServiceDep
@@ -242,7 +245,6 @@ async def get_agent_version(
 @router.post(
     "/{agent_id}/versions/{version_number}/restore",
     response_model=AgentResponse,
-    dependencies=[Depends(require_feature("agent_versioning"))],
 )
 async def restore_agent_version(
     request: Request,
@@ -250,13 +252,15 @@ async def restore_agent_version(
     version_number: int,
     org_id: OrgId,
     user_id: UserId,
-    user_data: Principal,
+    user_data: AgentEditor,
     agent_service: AgentServiceDep,
+    webhook_svc: WebhookServiceDep,
     audit: Audit,
 ):
     agent = await agent_service.restore_version(agent_id, org_id, version_number, user_id)
     if agent is None:
         raise NotFoundError("Agent or version not found")
+    await fire_agent_updated(webhook_svc, org_id, agent_id, agent.name, ["restored_version"])
     await audit.log(
         action=Action.AGENT_UPDATED,
         resource_type="agent",
@@ -273,7 +277,7 @@ async def delete_agent(
     request: Request,
     agent_id: UUID,
     org_id: OrgId,
-    user_data: Principal,
+    user_data: AgentEditor,
     agent_service: AgentServiceDep,
     audit: Audit,
 ):
@@ -343,3 +347,96 @@ async def revoke_public_token(
 ):
     """Revoke a public token immediately. In-flight requests using it will receive 401."""
     await tokens.revoke(agent_id, token_id, org_id)
+
+
+@router.get("/{agent_id}/draft", response_model=AgentConfigSnapshot)
+async def get_agent_draft(agent_id: UUID, org_id: OrgId, agent_service: AgentServiceDep):
+    draft = await agent_service.get_draft(agent_id, org_id)
+    if draft is None:
+        raise NotFoundError("Draft not found")
+    return draft
+
+
+@router.put("/{agent_id}/draft", response_model=AgentConfigSnapshot)
+async def put_agent_draft(
+    request: Request,
+    agent_id: UUID,
+    body: AgentConfigSnapshot,
+    org_id: OrgId,
+    user_data: AgentEditor,
+    agent_service: AgentServiceDep,
+    audit: Audit,
+    run_on_change: RunOnChangeDep,
+):
+    try:
+        draft = await agent_service.put_draft(
+            agent_id, org_id, body.model_dump(mode="json", exclude_unset=True)
+        )
+    except ValueError as e:
+        raise ValidationError(str(e))
+    if draft is None:
+        raise _agent_not_found(agent_id)
+    await audit.log(
+        action=Action.AGENT_UPDATED,
+        resource_type="agent",
+        resource_id=agent_id,
+        payload={"draft": "saved"},
+        principal=user_data,
+        request=request,
+    )
+    await run_on_change.draft_saved(agent_id, org_id)
+    return draft
+
+
+@router.delete("/{agent_id}/draft", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_agent_draft(
+    request: Request,
+    agent_id: UUID,
+    org_id: OrgId,
+    user_data: AgentEditor,
+    agent_service: AgentServiceDep,
+    audit: Audit,
+):
+    if not await agent_service.delete_draft(agent_id, org_id):
+        raise NotFoundError("Draft not found")
+    await audit.log(
+        action=Action.AGENT_UPDATED,
+        resource_type="agent",
+        resource_id=agent_id,
+        payload={"draft": "discarded"},
+        principal=user_data,
+        request=request,
+    )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/{agent_id}/draft/ship", response_model=AgentResponse)
+async def ship_agent_draft(
+    request: Request,
+    agent_id: UUID,
+    org_id: OrgId,
+    user_id: UserId,
+    user_data: AgentEditor,
+    agent_service: AgentServiceDep,
+    webhook_svc: WebhookServiceDep,
+    audit: Audit,
+    body: DraftShipRequest | None = None,
+):
+    try:
+        agent = await agent_service.ship_draft(
+            agent_id, org_id, user_id, note=body.note if body else None
+        )
+    except ValueError as e:
+        raise ValidationError(str(e))
+    if agent is None:
+        raise NotFoundError("Agent or draft not found")
+    await fire_agent_updated(webhook_svc, org_id, agent_id, agent.name, ["draft_shipped"])
+    await audit.log(
+        action=Action.AGENT_UPDATED,
+        resource_type="agent",
+        resource_id=agent_id,
+        payload={"draft": "shipped"},
+        principal=user_data,
+        request=request,
+    )
+    return agent_response(agent)

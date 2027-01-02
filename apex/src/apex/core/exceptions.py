@@ -25,6 +25,14 @@ class ValidationError(DomainError):
     """Input is well-formed but not acceptable."""
 
 
+class InputBlockedError(ValidationError):
+    """The user message was blocked by a guardrail or PII rule (not a runtime failure)."""
+
+
+class UnprocessableError(ValidationError):
+    """Well-formed input that names things which do not exist (HTTP 422)."""
+
+
 class UnsupportedMediaError(DomainError):
     """Uploaded content type is not allowed."""
 

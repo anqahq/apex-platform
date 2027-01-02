@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from apex.models.knowledge import KnowledgeBase
 from apex.models.tool import AgentTool, Tool
 from apex.repositories.base import BaseRepository
 
@@ -34,6 +35,46 @@ class ToolRepository(BaseRepository[Tool]):
             select(Tool).where(
                 Tool.name == name,
                 Tool.organization_id == organization_id,
+            ).options(selectinload(Tool.knowledge_base))
+        )
+        return result.scalar_one_or_none()
+
+    async def get_many_for_org(self, ids: list[UUID], organization_id: UUID) -> list[Tool]:
+        """The org's tools with these ids, knowledge base loaded (ids of other orgs are dropped)."""
+        if not ids:
+            return []
+        result = await self.session.execute(
+            select(Tool)
+            .where(Tool.id.in_(ids), Tool.organization_id == organization_id)
+            .options(selectinload(Tool.knowledge_base))
+        )
+        by_id = {t.id: t for t in result.scalars().all()}
+        return [by_id[i] for i in ids if i in by_id]
+
+    async def list_for_org(self, organization_id: UUID) -> list[Tool]:
+        """Every tool of the org (oldest first); callers map name to id."""
+        result = await self.session.execute(
+            select(Tool).where(Tool.organization_id == organization_id).order_by(Tool.created_at)
+        )
+        return list(result.scalars().all())
+
+    async def list_knowledge_bases(self, organization_id: UUID) -> list[KnowledgeBase]:
+        """Every knowledge base of the org, oldest first."""
+        result = await self.session.execute(
+            select(KnowledgeBase)
+            .where(KnowledgeBase.organization_id == organization_id)
+            .order_by(KnowledgeBase.created_at)
+        )
+        return list(result.scalars().all())
+
+    async def get_org_knowledge_base(
+        self, knowledge_base_id: UUID, organization_id: UUID
+    ) -> Optional[KnowledgeBase]:
+        """Get a knowledge base only if it belongs to the organization."""
+        result = await self.session.execute(
+            select(KnowledgeBase).where(
+                KnowledgeBase.id == knowledge_base_id,
+                KnowledgeBase.organization_id == organization_id,
             )
         )
         return result.scalar_one_or_none()
@@ -51,6 +92,16 @@ class ToolRepository(BaseRepository[Tool]):
         """
         result = await self.session.execute(
             select(Tool).where(Tool.knowledge_base_id == knowledge_base_id)
+        )
+        return list(result.scalars().all())
+
+    async def agent_ids_using_knowledge_base(self, knowledge_base_id: UUID) -> list[UUID]:
+        """Agents that have a tool over this knowledge base."""
+        result = await self.session.execute(
+            select(AgentTool.agent_id)
+            .join(Tool, Tool.id == AgentTool.tool_id)
+            .where(Tool.knowledge_base_id == knowledge_base_id)
+            .distinct()
         )
         return list(result.scalars().all())
 

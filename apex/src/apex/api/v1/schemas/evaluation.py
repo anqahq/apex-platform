@@ -3,7 +3,9 @@
 from typing import Any, Optional
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator, model_validator
+
+from apex.services.agent_overlay import TARGET_SAVED, parse_target
 
 
 # --- Judge config (stored configs for evaluation judge) ---
@@ -174,6 +176,8 @@ class RunDetailResponse(BaseModel):
     organization_id: UUID
     agent_id: Optional[UUID] = None
     judge_config_id: Optional[UUID] = None
+    target: Optional[str] = None
+    agent_version_number: Optional[int] = None
     created_at: str
     updated_at: str
 
@@ -217,6 +221,9 @@ class ScoreResponse(BaseModel):
     human_comment: Optional[str] = None
     human_reviewed_at: Optional[str] = None
     saved_conversation_id: Optional[UUID] = None
+    replayed_messages: Optional[list[dict[str, Any]]] = Field(
+        None, description="Transcript the target produced when the run replayed the conversation"
+    )
     created_at: str
 
     class Config:
@@ -268,12 +275,28 @@ class TestSuiteCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=255)
     agent_id: Optional[UUID] = None
     saved_conversation_ids: list[UUID] = Field(default_factory=list)
+    run_on_change: bool = Field(
+        False, description="Queue a run when the agent's draft or knowledge changes"
+    )
 
 
 class TestSuiteUpdate(BaseModel):
     name: Optional[str] = Field(None, min_length=1, max_length=255)
     agent_id: Optional[UUID] = None
     saved_conversation_ids: Optional[list[UUID]] = None
+    run_on_change: Optional[bool] = None
+
+    @model_validator(mode="after")
+    def _no_null_for_required_fields(self) -> "TestSuiteUpdate":
+        """Omit a field to keep it; an explicit null is not a value for these (agent_id may be null)."""
+        nulled = [
+            f
+            for f in ("name", "saved_conversation_ids", "run_on_change")
+            if f in self.model_fields_set and getattr(self, f) is None
+        ]
+        if nulled:
+            raise ValueError(f"{', '.join(nulled)} cannot be null; omit the field to keep it")
+        return self
 
 
 class TestSuiteResponse(BaseModel):
@@ -282,6 +305,7 @@ class TestSuiteResponse(BaseModel):
     organization_id: UUID
     agent_id: Optional[UUID] = None
     saved_conversation_ids: list[UUID]
+    run_on_change: bool = False
     created_at: str
     updated_at: str
 
@@ -300,6 +324,17 @@ class RunSuiteRequest(BaseModel):
     judge_config_id: Optional[UUID] = None
     inline_judge_config: Optional[InlineJudgeConfig] = None
     name: Optional[str] = Field(None, max_length=255)
+    target: str = Field(
+        "live",
+        description="live | draft | version:N ask the agent again; saved re-judges the saved answers",
+    )
+
+    @field_validator("target")
+    @classmethod
+    def _valid_target(cls, v: str) -> str:
+        if v != TARGET_SAVED:
+            parse_target(v)
+        return v
 
 
 class SuiteRunListItem(BaseModel):
@@ -307,6 +342,8 @@ class SuiteRunListItem(BaseModel):
     name: Optional[str] = None
     status: str
     score_count: int
+    target: Optional[str] = None
+    agent_version_number: Optional[int] = None
     error_message: Optional[str] = None
     created_at: str
 
@@ -353,3 +390,73 @@ class WeakSpotResponse(BaseModel):
     total_weak_scores: int
     threshold: float
     note: Optional[str] = None
+
+
+# --- Checks (pass/fail gate) ---
+
+
+class CheckRequest(BaseModel):
+    """Body of POST /evaluation/test-suites/{id}/check."""
+
+    target: str = Field(..., description="draft | version:N | live; the config under test")
+    baseline_run_id: Optional[UUID] = Field(
+        None, description="Compare with this run of the suite; default is a fresh live run"
+    )
+    max_drop: float = Field(0.3, ge=0.0, description="Largest allowed fall of the overall score")
+    min_score: Optional[float] = Field(None, ge=0.0, description="Lowest allowed overall score")
+    max_regressed_items: Optional[int] = Field(
+        None, ge=0, description="Most items allowed to fall by more than max_drop"
+    )
+    judge_config_id: Optional[UUID] = Field(
+        None, description="Default: the judge of the baseline or latest run of the suite"
+    )
+    inline_judge_config: Optional[InlineJudgeConfig] = None
+
+    @field_validator("target")
+    @classmethod
+    def _replay_target(cls, v: str) -> str:
+        if v == TARGET_SAVED:
+            raise ValueError("a check replays the agent; target cannot be 'saved'")
+        parse_target(v)
+        return v
+
+
+class CheckCreated(BaseModel):
+    check_id: UUID
+    target_run_id: UUID
+    baseline_run_id: UUID
+
+
+class CheckItem(BaseModel):
+    saved_conversation_id: UUID
+    label: str
+    baseline_avg_score: Optional[float] = None
+    new_avg_score: Optional[float] = None
+    delta: Optional[float] = None
+    baseline_answer: Optional[str] = None
+    new_answer: Optional[str] = None
+    regressed: bool
+    errored: bool = False
+    error: Optional[str] = Field(
+        None, description="error of the run that lacks this item's score (errored items only)"
+    )
+
+
+class CheckResponse(BaseModel):
+    id: UUID
+    suite_id: UUID
+    target: str
+    target_run_id: UUID
+    baseline_run_id: UUID
+    status: str = Field(description="running | completed | failed")
+    passed: Optional[bool] = Field(None, description="null while running")
+    baseline_overall: Optional[float] = None
+    new_overall: Optional[float] = None
+    delta: Optional[float] = None
+    reasons: list[str] = Field(default_factory=list)
+    error: Optional[str] = None
+    items: list[CheckItem] = Field(default_factory=list)
+    regressed_items: list[CheckItem] = Field(default_factory=list)
+    errored_items: list[CheckItem] = Field(
+        default_factory=list, description="items with no score on one side; they fail the gate"
+    )

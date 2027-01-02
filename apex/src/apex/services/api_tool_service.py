@@ -17,6 +17,7 @@ from apex.runtime.tools import make_tool_spec
 
 logger = logging.getLogger(__name__)
 
+REPLAY_STUB_MESSAGE = "not called during replay"
 ALLOWED_HTTP_METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE"})
 
 
@@ -128,7 +129,7 @@ def _truncate_body(text: str, max_chars: int) -> str:
 class ApiToolService:
     """Factory for HTTP tools stored in the database (tool_type='api')."""
 
-    def create_tool_spec(self, tool_model: ToolModel) -> ToolSpec:
+    def create_tool_spec(self, tool_model: ToolModel, replay: bool = False) -> ToolSpec:
         cfg = tool_model.config or {}
         validate_api_tool_config(cfg)
 
@@ -143,6 +144,8 @@ class ApiToolService:
         )
 
         async def execute(params: BaseModel) -> dict[str, Any]:
+            if replay and method != "GET":
+                return {"status_code": None, "body": REPLAY_STUB_MESSAGE}
             payload = params.model_dump(exclude_none=True)
             try:
                 async with httpx.AsyncClient(timeout=timeout) as client:

@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING, Optional
 from uuid import UUID
 
 from sqlalchemy import Boolean, ForeignKey, JSON, String, Text
-from sqlalchemy.dialects.postgresql import ARRAY, UUID as PostgresUUID
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID as PostgresUUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from apex.models.base import BaseModel
@@ -45,6 +45,9 @@ class Agent(BaseModel):
     self_querying_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     guardrail_config: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True, default=None)
     pii_config: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True, default=None)
+    draft_config: Mapped[Optional[dict]] = mapped_column(
+        JSONB(none_as_null=True), nullable=True, default=None
+    )
     accepted_mime_types: Mapped[Optional[list[str]]] = mapped_column(
         ARRAY(String),
         nullable=True,

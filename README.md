@@ -56,7 +56,6 @@ Switched by the comma-separated `APEX_FEATURES` variable (commented out in `.env
 - `webhooks` — outbound event webhooks
 - `sso` — SAML login endpoints (`/api/v1/auth/saml/...`)
 - `custom_roles` — custom roles API (`/api/v1/roles`)
-- `agent_versioning` — version history and rollback
 - `retention` — data retention policies (on by default)
 
 All of these are free under AGPL-3.0 and controlled only by the `APEX_FEATURES` switches above; there is no licence key.

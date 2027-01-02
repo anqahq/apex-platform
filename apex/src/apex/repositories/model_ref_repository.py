@@ -40,3 +40,11 @@ class ModelRefRepository(BaseRepository[ModelRef]):
         )
         return result.scalar_one_or_none()
 
+    async def list_all_for_org(self, organization_id: UUID) -> list[ModelRef]:
+        """Every model ref of the org, oldest first."""
+        result = await self.session.execute(
+            select(ModelRef)
+            .where(ModelRef.organization_id == organization_id)
+            .order_by(ModelRef.created_at)
+        )
+        return list(result.scalars().all())

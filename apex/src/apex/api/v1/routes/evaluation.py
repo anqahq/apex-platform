@@ -9,9 +9,12 @@ from fastapi import APIRouter, Depends, Query, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from apex.api.dependencies import get_current_principal
+from apex.api.v1.agent_providers import AgentEditor
 from apex.api.v1.evaluation_providers import (
     CatalogDep,
+    CheckServiceDep,
     EvaluationServiceDep,
+    ResolverDep,
     OrgId,
     OwnedRun,
     RequiredStore,
@@ -29,6 +32,10 @@ from apex.api.v1.mappers import (
     suite_to_response,
 )
 from apex.api.v1.schemas.evaluation import (
+    CheckCreated,
+    CheckItem,
+    CheckRequest,
+    CheckResponse,
     CreateRunRequest,
     CreateRunResponse,
     HumanScoreRequest,
@@ -58,8 +65,12 @@ from apex.api.v1.schemas.evaluation import (
     WeakSpotResponse,
 )
 from apex.core.audit_actions import Action
+from apex.core.exceptions import ValidationError
+from apex.services.agent_overlay import TARGET_SAVED
 from apex.core.database import get_db
 from apex.jobs.enqueue import enqueue_evaluation_run
+from apex.services.check_gate import GateThresholds
+from apex.services.check_service import CheckReport, ItemReport
 from apex.services.audit_logger import AuditLogger, get_audit_logger
 from apex.services.evaluation_catalog_service import (
     CompareRow,
@@ -81,6 +92,43 @@ def _compare_item(row: CompareRow) -> SuiteCompareItem:
         baseline_avg_score=_rounded(row.baseline),
         new_avg_score=_rounded(row.new),
         delta=row_delta(row),
+    )
+
+
+def _check_item(item: ItemReport) -> CheckItem:
+    return CheckItem(
+        saved_conversation_id=item.saved_conversation_id,
+        label=item.label,
+        baseline_avg_score=_rounded(item.baseline),
+        new_avg_score=_rounded(item.new),
+        delta=item.delta,
+        baseline_answer=item.baseline_answer,
+        new_answer=item.new_answer,
+        regressed=item.regressed,
+        errored=item.errored,
+        error=item.error,
+    )
+
+
+def _check_response(report: CheckReport) -> CheckResponse:
+    check, gate = report.check, report.gate
+    items = [_check_item(i) for i in report.items]
+    return CheckResponse(
+        id=check.id,
+        suite_id=check.test_suite_id,
+        target=check.target,
+        target_run_id=check.target_run_id,
+        baseline_run_id=check.baseline_run_id,
+        status=report.status,
+        passed=report.passed,
+        baseline_overall=gate.baseline_overall if gate else None,
+        new_overall=gate.new_overall if gate else None,
+        delta=gate.delta if gate else None,
+        reasons=list(gate.reasons) if gate else [],
+        error=report.error,
+        items=items,
+        regressed_items=[i for i in items if i.regressed],
+        errored_items=[i for i in items if i.errored],
     )
 
 
@@ -215,8 +263,8 @@ async def create_evaluation_run(
     org_id: OrgId,
     catalog: CatalogDep,
     svc: EvaluationServiceDep,
+    user_data: AgentEditor,
     db: AsyncSession = Depends(get_db),
-    user_data: dict = Depends(get_current_principal),
     audit: AuditLogger = Depends(get_audit_logger),
 ):
     """
@@ -346,7 +394,7 @@ async def list_test_suites(
 @router.post("/test-suites", response_model=TestSuiteResponse, status_code=status.HTTP_201_CREATED)
 async def create_test_suite(body: TestSuiteCreate, org_id: OrgId, catalog: CatalogDep):
     suite = await catalog.create_suite(
-        org_id, body.name, body.agent_id, body.saved_conversation_ids
+        org_id, body.name, body.agent_id, body.saved_conversation_ids, body.run_on_change
     )
     return suite_to_response(suite)
 
@@ -380,10 +428,21 @@ async def run_test_suite(
     org_id: OrgId,
     catalog: CatalogDep,
     svc: EvaluationServiceDep,
+    resolver: ResolverDep,
+    _: AgentEditor,
     db: AsyncSession = Depends(get_db),
 ):
-    """Trigger a batch evaluation run for a test suite."""
+    """Trigger a batch evaluation run for a test suite.
+
+    ``target`` live, draft or version:N asks the agent again with that config and judges the new
+    answers; ``saved`` re-judges the saved answers.
+    """
     suite = await catalog.get_runnable_suite(suite_id, org_id)
+    version_number: int | None = None
+    if body.target != TARGET_SAVED:
+        if suite.agent_id is None:
+            raise ValidationError("Test suite has no agent to run; set one first")
+        version_number = (await resolver.resolve(suite.agent_id, org_id, body.target)).version_number
     inline = body.inline_judge_config
     judge_snapshot = await catalog.resolve_judge_snapshot(
         org_id,
@@ -404,6 +463,8 @@ async def run_test_suite(
         organization_id=org_id,
         agent_id=suite.agent_id,
         judge_config_id=body.judge_config_id,
+        target=body.target,
+        agent_version_number=version_number,
     )
     await catalog.link_run_to_suite(run.id, suite_id)
     await enqueue_evaluation_run(db, run.id, org_id)
@@ -437,6 +498,56 @@ async def compare_suite_runs(
         new_overall=new_overall,
         overall_delta=overall_delta,
     )
+
+
+# --- Checks (pass/fail gate) ---
+
+
+@router.post(
+    "/test-suites/{suite_id}/check",
+    response_model=CheckCreated,
+    status_code=status.HTTP_201_CREATED,
+)
+async def start_check(
+    suite_id: UUID,
+    body: CheckRequest,
+    org_id: OrgId,
+    catalog: CatalogDep,
+    checks: CheckServiceDep,
+    _: AgentEditor,
+):
+    """Replay the suite against ``target`` and against a baseline (a fresh live run unless
+    ``baseline_run_id`` is given) with the same judge; read the verdict at GET /checks/{id}."""
+    inline = body.inline_judge_config
+    snapshot = None
+    if body.judge_config_id is not None or inline is not None:
+        snapshot = await catalog.resolve_judge_snapshot(
+            org_id,
+            body.judge_config_id,
+            inline.model_ref_id if inline else None,
+            inline.prompt_template if inline else None,
+            inline.rubric if inline else None,
+            inline is not None,
+        )
+    check = await checks.start_check(
+        suite_id,
+        org_id,
+        body.target,
+        GateThresholds(body.max_drop, body.min_score, body.max_regressed_items),
+        baseline_run_id=body.baseline_run_id,
+        judge_snapshot=snapshot,
+        judge_config_id=body.judge_config_id,
+    )
+    return CheckCreated(
+        check_id=check.id,
+        target_run_id=check.target_run_id,
+        baseline_run_id=check.baseline_run_id,
+    )
+
+
+@router.get("/checks/{check_id}", response_model=CheckResponse)
+async def get_check(check_id: UUID, org_id: OrgId, checks: CheckServiceDep):
+    return _check_response(await checks.report(await checks.get_check(check_id, org_id)))
 
 
 # --- Weak spot clustering ---

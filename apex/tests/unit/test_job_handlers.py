@@ -30,11 +30,70 @@ async def test_evaluation_handler_processes_run():
     run_id = uuid4()
     ctx = _ctx(MagicMock(), attempt=2)
     process = AsyncMock()
-    with patch("apex.worker.process_evaluation_job", process):
+    finalize = AsyncMock()
+    with patch("apex.worker.process_evaluation_job", process), patch.object(
+        handlers, "_finalize_checks", finalize
+    ):
         await handlers.make_evaluation_handler()({"run_id": str(run_id)}, ctx)
     process.assert_awaited_once_with(
-        run_id, ctx.session_factory, runtime_factory=ctx.runtime_factory
+        run_id, ctx.session_factory, runtime_factory=ctx.runtime_factory, replay_builder=None
     )
+    finalize.assert_awaited_once_with(run_id, ctx)
+
+
+@pytest.mark.asyncio
+async def test_finalize_checks_commits_and_never_raises():
+    run_id = uuid4()
+    session = _session()
+    session.rollback = AsyncMock()
+    svc = MagicMock(finalize_for_run=AsyncMock())
+    with patch.object(handlers, "build_check_service", return_value=svc) as build:
+        await handlers._finalize_checks(run_id, _ctx(_factory(session)))
+    svc.finalize_for_run.assert_awaited_once_with(run_id)
+    session.commit.assert_awaited_once()
+    build.assert_called_once()
+
+    svc.finalize_for_run = AsyncMock(side_effect=RuntimeError("boom"))
+    with patch.object(handlers, "build_check_service", return_value=svc):
+        await handlers._finalize_checks(run_id, _ctx(_factory(session)))
+    session.rollback.assert_awaited_once()
+
+
+SUITE_PAYLOAD = {
+    "suite_id": str(uuid4()),
+    "organization_id": str(uuid4()),
+    "target": "draft",
+    "check": True,
+}
+
+
+@pytest.mark.asyncio
+async def test_suite_run_handler_starts_the_run_on_change_and_commits():
+    session = _session()
+    svc = MagicMock(run_on_change=AsyncMock())
+    with patch.object(handlers, "build_check_service", return_value=svc):
+        await handlers.make_suite_run_handler()(SUITE_PAYLOAD, _ctx(_factory(session)))
+    svc.run_on_change.assert_awaited_once_with(
+        UUID(SUITE_PAYLOAD["suite_id"]), UUID(SUITE_PAYLOAD["organization_id"]), "draft", True
+    )
+    session.commit.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_suite_run_handler_skips_a_vanished_suite_or_draft_but_retries_real_errors():
+    from apex.core.exceptions import NotFoundError
+
+    session = _session()
+    session.rollback = AsyncMock()
+    svc = MagicMock(run_on_change=AsyncMock(side_effect=NotFoundError("Draft not found")))
+    with patch.object(handlers, "build_check_service", return_value=svc):
+        await handlers.make_suite_run_handler()(SUITE_PAYLOAD, _ctx(_factory(session)))
+    session.commit.assert_not_awaited()
+
+    svc.run_on_change = AsyncMock(side_effect=RuntimeError("db down"))
+    with patch.object(handlers, "build_check_service", return_value=svc):
+        with pytest.raises(RuntimeError):
+            await handlers.make_suite_run_handler()(SUITE_PAYLOAD, _ctx(_factory(session)))
 
 
 @pytest.mark.asyncio
@@ -72,7 +131,7 @@ def test_default_registry_and_periodic_sweep_interval():
     registry = handlers.build_default_handlers(object())
     assert set(registry) == {
         "evaluation_run", "webhook_delivery", "webhook_retry_sweep", "schedule_tick", "retention_purge",
-        "conversation_state_cleanup", "jobs_purge", "embed_documents",
+        "conversation_state_cleanup", "jobs_purge", "embed_documents", "suite_run",
     }
     validate_periodic(PERIODIC_JOBS, registry)
     sweep = next(p for p in PERIODIC_JOBS if p.job_type == "webhook_retry_sweep")

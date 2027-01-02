@@ -38,7 +38,7 @@ def test_parse_unknown_is_warned_and_ignored(caplog):
 
 def test_known_features():
     assert KNOWN_FEATURES == {
-        "schedules", "webhooks", "sso", "custom_roles", "agent_versioning", "retention"
+        "schedules", "webhooks", "sso", "custom_roles", "retention"
     }
 
 
@@ -113,7 +113,6 @@ def test_settings_default_and_explicit_empty(monkeypatch):
         ("GET", "/api/v1/webhooks"),
         ("GET", "/api/v1/roles"),
         ("GET", "/api/v1/agents/00000000-0000-0000-0000-000000000001/schedules"),
-        ("GET", "/api/v1/agents/00000000-0000-0000-0000-000000000001/versions"),
         ("GET", "/api/v1/auth/sso"),
         ("GET", "/api/v1/auth/saml/acme/login"),
     ],
@@ -125,3 +124,17 @@ def test_default_features_gate_real_routes(monkeypatch, method, path):
     resp = TestClient(app).request(method, path)
     assert resp.status_code == 404
     assert resp.json()["detail"] == "Not Found"
+
+
+def test_agent_versioning_is_not_a_feature_and_routes_exist(monkeypatch):
+    from apex.api.main import app
+
+    assert "agent_versioning" not in KNOWN_FEATURES
+    monkeypatch.setattr(settings, "apex_features", DEFAULT_FEATURES)
+    agent = "00000000-0000-0000-0000-000000000001"
+    for method, path in [
+        ("GET", f"/api/v1/agents/{agent}/versions"),
+        ("GET", f"/api/v1/agents/{agent}/draft"),
+        ("POST", f"/api/v1/agents/{agent}/draft/ship"),
+    ]:
+        assert TestClient(app).request(method, path).status_code == 401

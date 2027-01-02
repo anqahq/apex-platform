@@ -21,6 +21,7 @@ from apex.jobs.enqueue import (
     JOBS_PURGE,
     RETENTION_PURGE,
     SCHEDULE_TICK,
+    SUITE_RUN,
     WEBHOOK_RETRY_SWEEP,
 )
 from apex import retention_worker
@@ -30,7 +31,18 @@ from apex.services.schedule_service import ScheduledRun, ScheduleService
 from apex.repositories.embedding_meta_repository import EmbeddingMetaRepository
 from apex.repositories.job_repository import JobRepository
 from apex.repositories.knowledge_repository import DocumentRepository, KnowledgeBaseRepository
+from apex.repositories.agent_repository import AgentRepository
+from apex.repositories.agent_version_repository import AgentVersionRepository
+from apex.repositories.model_ref_repository import ModelRefRepository
 from apex.repositories.tool_repository import ToolRepository
+from apex.guardrails.bootstrap import build_guardrail_registry
+from apex.repositories.connection_repository import ConnectionRepository
+from apex.core.exceptions import NotFoundError, ValidationError
+from apex.services.agent_overlay import AgentConfigResolver
+from apex.services.check_wiring import build_check_service
+from apex.services.guardrail_service import GuardrailService
+from apex.services.replay_service import ReplayService
+from apex.storage.conversation_state_store import ConversationStateStore
 from apex.services.embedding_errors import embedding_failure_message
 from apex.services.knowledge_service import (
     DOCUMENT_STATUS_FAILED,
@@ -48,15 +60,74 @@ logger = logging.getLogger(__name__)
 WEBHOOK_SWEEP_BATCH = 50
 
 
-def make_evaluation_handler() -> Handler:
-    """``evaluation_run`` handler."""
+def _replay_guardrails(session: AsyncSession) -> GuardrailService:
+    """The same providers as live chat (``build_guardrail_registry``), so replays compare like with like."""
+    return GuardrailService(
+        registry=build_guardrail_registry(), connection_repo=ConnectionRepository(session)
+    )
+
+
+def make_evaluation_handler(build_chat: ChatServiceBuilder | None = None) -> Handler:
+    """``evaluation_run`` handler; ``build_chat`` lets runs replay conversations through the agent."""
 
     async def handle(payload: dict, ctx: JobContext) -> None:
         from apex.worker import process_evaluation_job
 
+        def replay_builder(session: AsyncSession, store: ConversationStateStore) -> ReplayService:
+            assert build_chat is not None
+            return ReplayService(
+                chat=build_chat(session, ctx, store, _replay_guardrails(session)),
+                store=store,
+                resolver=AgentConfigResolver(
+                    agent_repo=AgentRepository(session),
+                    model_ref_repo=ModelRefRepository(session),
+                    tool_repo=ToolRepository(session),
+                    version_repo=AgentVersionRepository(session),
+                ),
+            )
+
+        run_id = UUID(payload["run_id"])
         await process_evaluation_job(
-            UUID(payload["run_id"]), ctx.session_factory, runtime_factory=ctx.runtime_factory
+            run_id,
+            ctx.session_factory,
+            runtime_factory=ctx.runtime_factory,
+            replay_builder=replay_builder if build_chat else None,
         )
+        await _finalize_checks(run_id, ctx)
+
+    return handle
+
+
+async def _finalize_checks(run_id: UUID, ctx: JobContext) -> None:
+    """Complete and announce the checks this run was the last open run of; never fails the job."""
+    async with ctx.session_factory() as session:
+        try:
+            await build_check_service(session, ctx.runtime_factory()).finalize_for_run(run_id)
+            await session.commit()
+        except Exception:
+            await session.rollback()
+            logger.exception("Could not finalize checks of run %s", run_id)
+
+
+def make_suite_run_handler() -> Handler:
+    """``suite_run`` handler: the run-on-change job starts a check or a plain run of a suite."""
+
+    async def handle(payload: dict, ctx: JobContext) -> None:
+        async with ctx.session_factory() as session:
+            try:
+                await build_check_service(session, ctx.runtime_factory()).run_on_change(
+                    UUID(payload["suite_id"]),
+                    UUID(payload["organization_id"]),
+                    payload["target"],
+                    bool(payload["check"]),
+                )
+                await session.commit()
+            except (NotFoundError, ValidationError) as exc:
+                await session.rollback()
+                logger.info("Skipped run on change for suite %s: %s", payload["suite_id"], exc)
+            except Exception:
+                await session.rollback()
+                raise
 
     return handle
 
@@ -176,7 +247,7 @@ async def webhook_retry_sweep_handler(payload: dict, ctx: JobContext) -> None:
             await session.commit()
 
 
-ChatServiceBuilder = Callable[[AsyncSession, JobContext], Any]
+ChatServiceBuilder = Callable[..., Any]
 
 
 async def _claim_and_stamp(
@@ -266,10 +337,17 @@ def default_chat_service_builder(
     """Same wiring as the API; the embedding model loads once, on first use."""
     get_deps = get_deps or lazy_worker_deps()
 
-    def build(session: AsyncSession, ctx: JobContext) -> Any:
+    def build(
+        session: AsyncSession,
+        ctx: JobContext,
+        store: Any = None,
+        guardrail_service: GuardrailService | None = None,
+    ) -> Any:
         deps = get_deps()
         return build_chat_service(
             session,
+            conversation_state_store=store,
+            guardrail_service=guardrail_service,
             vector_store=deps["vector_store"],
             embedding_service=deps["embedding"],
             runtime=ctx.runtime_factory(),
@@ -282,19 +360,19 @@ def default_chat_service_builder(
 
 def build_default_handlers(redis: Redis, tracer: Tracer | None = None) -> dict[str, Handler]:
     get_deps = lazy_worker_deps()
+    build_chat = default_chat_service_builder(redis, get_deps, tracer)
     return build_handlers(
-        evaluation_run=make_evaluation_handler(),
+        evaluation_run=make_evaluation_handler(build_chat),
         webhook_delivery=webhook_delivery_handler,
         **{
             EMBED_DOCUMENTS: make_embed_documents_handler(
                 default_knowledge_service_builder(get_deps)
             ),
             WEBHOOK_RETRY_SWEEP: webhook_retry_sweep_handler,
-            SCHEDULE_TICK: make_schedule_tick_handler(
-                default_chat_service_builder(redis, get_deps, tracer)
-            ),
+            SCHEDULE_TICK: make_schedule_tick_handler(build_chat),
             RETENTION_PURGE: make_retention_handler(),
             CONVERSATION_STATE_CLEANUP: conversation_state_cleanup_handler,
             JOBS_PURGE: make_jobs_purge_handler(),
+            SUITE_RUN: make_suite_run_handler(),
         },
     )

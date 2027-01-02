@@ -9,6 +9,7 @@ from apex.models.base import Base, BaseModel
 from apex.models.chat_event import ChatEvent
 from apex.models.connection import Connection
 from apex.models.evaluation import (
+    EvaluationCheck,
     EvaluationJudgeConfig,
     EvaluationRun,
     EvaluationScore,
@@ -50,6 +51,7 @@ __all__ = [
     "Connection",
     "ModelRef",
     "EvaluationJudgeConfig",
+    "EvaluationCheck",
     "EvaluationRun",
     "EvaluationScore",
     "SavedConversation",

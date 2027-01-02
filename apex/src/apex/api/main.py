@@ -26,6 +26,7 @@ from apex.api.dependencies import require_feature
 from apex.api.error_handlers import register_error_handlers
 from apex.api.v1.routes import agents, auth, chat, connections, evaluation, knowledge, model_refs, monitoring, schedules, tools, webhooks
 from apex.api.v1.routes.meta import router as meta_router
+from apex.api.v1.routes.manifest import router as manifest_router
 from apex.api.v1.routes.api_keys import router as api_keys_router
 from apex.api.v1.routes.audit_logs import router as audit_logs_router
 from apex.api.v1.routes.roles import router as roles_router
@@ -140,28 +141,15 @@ async def lifespan(app: FastAPI):
     )
     print(f"✓ Conversation state backend: {settings.conversation_state_backend}", flush=True)
 
-    # Guardrail provider registry
-    from apex.guardrails.registry import ProviderRegistry
-    from apex.guardrails.providers.noop import NoopProvider
-    from apex.guardrails.providers.pattern import PatternProvider
+    # Guardrail provider registry (same registration as the job worker)
+    from apex.guardrails.bootstrap import build_guardrail_registry
 
-    guardrail_registry = ProviderRegistry()
-    guardrail_registry.register(PatternProvider())
-    guardrail_registry.register(NoopProvider())
-
-    # Optional enterprise providers — registered only when env vars are configured
-    if os.getenv("LAKERA_ENABLED", "").lower() in ("1", "true", "yes"):
-        from apex.guardrails.providers.lakera import LakeraProvider
-        guardrail_registry.register(LakeraProvider())
-        print("✓ LakeraProvider registered", flush=True)
-
-    if os.getenv("PERSPECTIVE_ENABLED", "").lower() in ("1", "true", "yes"):
-        from apex.guardrails.providers.perspective import PerspectiveProvider
-        guardrail_registry.register(PerspectiveProvider())
-        print("✓ PerspectiveProvider registered", flush=True)
-
+    guardrail_registry = build_guardrail_registry()
     app.state.guardrail_registry = guardrail_registry
-    print("✓ Guardrail registry initialised (pattern + noop)", flush=True)
+    print(
+        f"✓ Guardrail registry initialised ({', '.join(p['name'] for p in guardrail_registry.list_all())})",
+        flush=True,
+    )
     logger.info("Guardrail registry initialised")
 
     try:
@@ -411,6 +399,7 @@ app.include_router(audit_logs_router, prefix="/api/v1")
 app.include_router(roles_router, prefix="/api/v1")
 app.include_router(orgs_router, prefix="/api/v1")
 app.include_router(meta_router, prefix="/api/v1")
+app.include_router(manifest_router, prefix="/api/v1")
 
 # Public runtime plane — safe to expose to the internet. No control-plane routes.
 app.include_router(health_router)

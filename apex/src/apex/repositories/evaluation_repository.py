@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from apex.models.evaluation import (
+    EvaluationCheck,
     EvaluationJudgeConfig,
     EvaluationRun,
     EvaluationScore,
@@ -39,6 +40,21 @@ class SavedConversationRepository(BaseRepository[SavedConversation]):
             )
         )
         return result.scalar_one_or_none()
+
+    async def get_many_for_org(
+        self, ids: list[UUID], organization_id: UUID
+    ) -> list[SavedConversation]:
+        """The org's saved conversations with these ids, in the order of ``ids``."""
+        if not ids:
+            return []
+        result = await self.session.execute(
+            select(SavedConversation).where(
+                SavedConversation.id.in_(ids),
+                SavedConversation.organization_id == organization_id,
+            )
+        )
+        by_id = {s.id: s for s in result.scalars().all()}
+        return [by_id[i] for i in ids if i in by_id]
 
     async def list_by_organization(
         self,
@@ -121,6 +137,20 @@ class EvaluationJudgeConfigRepository(BaseRepository[EvaluationJudgeConfig]):
                 EvaluationJudgeConfig.id == id,
                 EvaluationJudgeConfig.organization_id == organization_id,
             )
+        )
+        return result.scalar_one_or_none()
+
+    async def get_by_name(
+        self, organization_id: UUID, name: str
+    ) -> Optional[EvaluationJudgeConfig]:
+        result = await self.session.execute(
+            select(EvaluationJudgeConfig)
+            .where(
+                EvaluationJudgeConfig.organization_id == organization_id,
+                EvaluationJudgeConfig.name == name,
+            )
+            .order_by(EvaluationJudgeConfig.created_at)
+            .limit(1)
         )
         return result.scalar_one_or_none()
 
@@ -470,6 +500,29 @@ class TestSuiteRepository(BaseRepository[TestSuite]):
         )
         return result.scalar_one_or_none()
 
+    async def list_run_on_change(
+        self, agent_ids: list[UUID], organization_id: UUID
+    ) -> list[TestSuite]:
+        """Suites of these agents that want a run when the agent or its knowledge changes."""
+        if not agent_ids:
+            return []
+        result = await self.session.execute(
+            select(TestSuite).where(
+                TestSuite.organization_id == organization_id,
+                TestSuite.agent_id.in_(agent_ids),
+                TestSuite.run_on_change.is_(True),
+            )
+        )
+        return list(result.scalars().all())
+
+    async def list_for_agent(self, organization_id: UUID, agent_id: UUID) -> list[TestSuite]:
+        result = await self.session.execute(
+            select(TestSuite)
+            .where(TestSuite.organization_id == organization_id, TestSuite.agent_id == agent_id)
+            .order_by(TestSuite.created_at)
+        )
+        return list(result.scalars().all())
+
     async def list_by_organization(
         self,
         organization_id: UUID,
@@ -494,3 +547,42 @@ class TestSuiteRepository(BaseRepository[TestSuite]):
             )
         )
         return result.scalar() or 0
+
+
+class EvaluationCheckRepository(BaseRepository[EvaluationCheck]):
+    """Repository for pass/fail checks."""
+
+    def __init__(self, session: AsyncSession):
+        super().__init__(EvaluationCheck, session)
+
+    async def get_by_id_and_organization(
+        self, id: UUID, organization_id: UUID
+    ) -> Optional[EvaluationCheck]:
+        result = await self.session.execute(
+            select(EvaluationCheck).where(
+                EvaluationCheck.id == id,
+                EvaluationCheck.organization_id == organization_id,
+            )
+        )
+        return result.scalar_one_or_none()
+
+    async def list_open_for_run(self, run_id: UUID) -> list[EvaluationCheck]:
+        """Checks not yet completed that compare this run."""
+        result = await self.session.execute(
+            select(EvaluationCheck).where(
+                EvaluationCheck.completed_at.is_(None),
+                (EvaluationCheck.target_run_id == run_id)
+                | (EvaluationCheck.baseline_run_id == run_id),
+            )
+        )
+        return list(result.scalars().all())
+
+    async def claim_completion(self, id: UUID, passed: bool) -> bool:
+        """Stamp the check completed once; False when another worker already did."""
+        result = await self.session.execute(
+            update(EvaluationCheck)
+            .where(EvaluationCheck.id == id, EvaluationCheck.completed_at.is_(None))
+            .values(passed=passed, completed_at=datetime.now(timezone.utc))
+            .execution_options(synchronize_session="fetch")
+        )
+        return bool(result.rowcount)  # type: ignore[attr-defined]

@@ -86,6 +86,7 @@ class DocumentRepository(BaseRepository[Document]):
         result = await self.session.execute(
             select(Document)
             .where(Document.knowledge_base_id == knowledge_base_id)
+            .order_by(Document.created_at, Document.id)
             .offset(skip)
             .limit(limit)
         )

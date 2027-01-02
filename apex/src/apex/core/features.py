@@ -8,7 +8,7 @@ from functools import lru_cache
 logger = logging.getLogger(__name__)
 
 KNOWN_FEATURES: frozenset[str] = frozenset(
-    {"schedules", "webhooks", "sso", "custom_roles", "agent_versioning", "retention"}
+    {"schedules", "webhooks", "sso", "custom_roles", "retention"}
 )
 DEFAULT_FEATURES = "retention"
 

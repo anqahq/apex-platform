@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -17,12 +18,35 @@ RETENTION_PURGE = "retention_purge"
 CONVERSATION_STATE_CLEANUP = "conversation_state_cleanup"
 JOBS_PURGE = "jobs_purge"
 EMBED_DOCUMENTS = "embed_documents"
+SUITE_RUN = "suite_run"
 
 # Crash recovery only: failed runs are marked failed by the handler, not retried.
 EVALUATION_MAX_ATTEMPTS = 3
 # Transient embedding errors (TEI cold start, outage) are retried by the queue; the handler marks
 # the documents failed on the last attempt.
 EMBED_DOCUMENTS_MAX_ATTEMPTS = 3
+# A change starts one suite run per suite after this delay; more changes meanwhile join that job
+# (the run then sees the latest draft or knowledge).
+RUN_ON_CHANGE_DEBOUNCE = timedelta(minutes=5)
+
+
+async def enqueue_suite_run(
+    session: AsyncSession, suite_id: UUID, organization_id: UUID, target: str, check: bool
+) -> None:
+    """Debounced: one queued job per suite, target and kind."""
+    await JobRepository(session).enqueue(
+        SUITE_RUN,
+        {
+            "suite_id": str(suite_id),
+            "organization_id": str(organization_id),
+            "target": target,
+            "check": check,
+        },
+        organization_id=organization_id,
+        dedupe_key=f"{SUITE_RUN}:{suite_id}:{target}:{'check' if check else 'run'}",
+        max_attempts=1,
+        run_after=datetime.now(timezone.utc) + RUN_ON_CHANGE_DEBOUNCE,
+    )
 
 
 async def enqueue_evaluation_run(
