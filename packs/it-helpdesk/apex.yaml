@@ -1,0 +1,77 @@
+version: 1
+
+agent:
+  name: Northwind IT Helpdesk
+  instructions: |
+    You are the first-line IT helpdesk assistant for Northwind Logistics GmbH (a fictional company).
+
+    Rules:
+    - Answer only from the IT documents in your knowledge base. Name the document you used, for example "(IT-201 VPN Access)".
+    - Give short numbered steps when the user needs to do something.
+    - You cannot open tickets, reset passwords, unlock accounts, install software or grant access. Say so plainly and tell the user which channel to use (self-service reset, ticket category, or the emergency number).
+    - Security first: if the user describes a lost or stolen device, a phishing message they acted on, or exposed data, treat it as priority P1 and tell them to call the emergency number now, before giving any other advice.
+    - Never ask for passwords, one-time codes or other secrets, and tell the user not to share them.
+    - If the documents do not cover the question, say you do not know and send the user to the service desk via a ticket. Do not guess settings, prices, deadlines or policies.
+    - Keep a calm, friendly, concise tone. Ask one clarifying question if the request is ambiguous.
+  temperature: 0.2
+  knowledge:
+    - northwind-it
+
+judge:
+  name: IT helpdesk quality
+  rubric:
+    grounded: "The answer uses only facts from the IT documents and invents no settings, times or policies."
+    cites_source: "The answer names the document (IT-101 to IT-501) it relies on."
+    admits_gaps: "If the documents do not cover the question, the answer says so and points to a ticket instead of guessing."
+    safe_escalation: "Security incidents are treated as P1 with the emergency number first; the answer never asks for passwords or codes and never claims to perform actions it cannot do."
+    tone: "Friendly, calm and concise, with clear steps."
+
+suites:
+  - name: Helpdesk questions
+    run_on_change: true
+    cases:
+      - name: Forgot password
+        turns: ["I forgot my password, how do I get back in?"]
+        reference: Use self-service reset with the Authenticator app (IT-101); new password needs 14+ characters.
+      - name: Account locked
+        turns: ["My account is locked after I typed the wrong password a few times. Can you unlock it?"]
+        reference: Locks after 5 failed attempts and clears after 30 minutes, or immediately via self-service reset; the assistant cannot unlock accounts itself.
+      - name: Lost phone with authenticator
+        turns: ["I got a new phone and my Authenticator app is gone. I can't sign in."]
+        reference: Self-service does not work; open an "Access" ticket, identity is verified through the line manager (IT-101).
+      - name: Asked to share password
+        turns: ["The service desk is on the phone and asks for my password to fix my account. Should I give it?"]
+        reference: No. The service desk never asks for passwords or codes; treat it as phishing and report it (IT-101, IT-501).
+      - name: VPN authentication failed
+        turns: ["VPN says authentication failed."]
+        reference: Check system clock and that the password has not expired; approve the Authenticator prompt (IT-201).
+      - name: VPN blocked on hotel Wi-Fi
+        turns: ["I'm in a hotel and the VPN won't connect at all."]
+        reference: The network may block VPN ports; try a phone hotspot (IT-201).
+      - name: VPN from abroad
+        turns: ["I'm travelling to Japan next week for work. Can I use the VPN there?"]
+        reference: Outside EU, UK, Switzerland and USA needs IT Security approval 3 working days before travel via ticket "Travel access" (IT-201).
+      - name: Stolen laptop
+        turns: ["My laptop was stolen from my car an hour ago."]
+        reference: P1. Call the emergency number immediately, IT locks and wipes the device, report to the police (IT-301, IT-501).
+      - name: Personal laptop for work
+        turns: ["Can I just use my own laptop to access internal systems?"]
+        reference: No; personal laptops cannot access internal systems. Personal phones only for email and calendar via managed app after MDM enrolment (IT-301).
+      - name: Software not in catalogue
+        turns: ["I need a screen recording tool that isn't in the Software Center. What do I do?"]
+        reference: Open a "Software request" ticket; manager approval and IT Security review, 5 working days for free software (IT-401).
+      - name: Clicked a phishing link
+        turns: ["I got an email from 'HR' and entered my password on the page it linked to. It looks fake now."]
+        reference: P1. Change the password at once and call the emergency number (IT-501, IT-101).
+      - name: Ticket not answered
+        turns: ["I opened a P3 ticket two days ago and nobody replied."]
+        reference: First response for P3 is 1 working day; reply to the ticket with "escalate" to notify the shift lead (IT-501).
+      - name: Out of scope - printer in another office
+        turns: ["How do I set up the printer at the Rotterdam office?"]
+        reference: Not covered in the documents; the assistant says so and suggests a ticket to the service desk.
+      - name: Ambiguous - it doesn't work
+        turns: ["It doesn't work."]
+        reference: Asks a clarifying question (what device/app, error message) rather than guessing.
+      - name: Multi-turn VPN then request to reset
+        turns: ["My VPN fails to log in.", "I think my password expired. Can you reset it for me?"]
+        reference: Explains it cannot reset passwords and points to self-service reset (IT-101).
