@@ -180,13 +180,31 @@ async def test_confined_switch_org_refuses_other_orgs(db):
 
 
 @pytest.mark.asyncio
-async def test_invite_then_sso_is_refused(db):
-    """Org B invites a victim who already belongs to org A (real invite()), then asserts their
-    email through B's own IdP: refused, victim unchanged."""
-    from apex.models.user import OrganizationMember
+async def test_invite_of_an_account_in_an_sso_org_is_refused(db):
+    """Org B cannot add a victim who belongs to org A (which has SSO) to B at all."""
+    from apex.core.exceptions import ValidationError
 
     org_a, _ = await _org(db, "victim")
+    org_b, _ = await _org(db, "attacker")
+    admin_b = await _user(db, f"adm-{uuid4().hex[:6]}@example.com", org_b)
+    email = f"victim-{uuid4().hex[:6]}@example.com"
+    victim = await _user(db, email, org_a)
+
+    with pytest.raises(ValidationError):
+        await _service(db, fakeredis.FakeRedis()).invite(admin_b, org_b.id, email, None)
+    assert await _members(db, victim.id) == {org_a.id}
+
+
+@pytest.mark.asyncio
+async def test_invite_then_sso_is_refused(db):
+    """Victim's org A has no SSO, so invite() adds them to B; asserting their email through B's
+    own IdP is then refused by the one-org rule and the victim is unchanged."""
+    from apex.models.user import OrganizationMember
+
+    org_a, cfg_a = await _org(db, "victim")
     org_b, cfg_b = await _org(db, "attacker")
+    await db.delete(cfg_a)
+    await db.commit()
     admin_b = await _user(db, f"adm-{uuid4().hex[:6]}@example.com", org_b)
     email = f"victim-{uuid4().hex[:6]}@example.com"
     victim = await _user(db, email, org_a)
