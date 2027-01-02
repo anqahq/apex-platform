@@ -23,6 +23,7 @@ import type { FeatureName } from "@/lib/api/meta"
 import { useFeatures } from "@/lib/hooks/useFeatures"
 import { usePermissions } from "@/lib/hooks/usePermissions"
 import { cn } from "@/lib/utils/cn"
+import { EVALUATION_READ } from "@/lib/permissions"
 
 const navigationBase: {
   name: string
@@ -30,6 +31,7 @@ const navigationBase: {
   icon: typeof LayoutDashboard
   feature?: FeatureName
   permission?: string
+  anyPermission?: string[]
 }[] = [
   {
     name: "Home",
@@ -81,6 +83,7 @@ const navigationBase: {
     name: "Evaluation",
     href: "/evaluation",
     icon: FlaskConical,
+    anyPermission: EVALUATION_READ,
   },
   {
     name: "Monitoring",
@@ -110,12 +113,13 @@ const navigationBase: {
 
 export function Sidebar() {
   const pathname = usePathname()
-  const { hasPermission } = usePermissions()
+  const { hasPermission, hasAnyPermission } = usePermissions()
   const { isEnabled } = useFeatures()
 
   const navigation = navigationBase
     .filter((item) => !("feature" in item && item.feature) || isEnabled(item.feature))
     .filter((item) => !item.permission || hasPermission(item.permission))
+    .filter((item) => !item.anyPermission || hasAnyPermission(item.anyPermission))
 
   return (
     <div className="flex h-full w-64 flex-col border-r bg-background">

@@ -59,6 +59,7 @@ export default function RetentionPage() {
   const { data, isLoading, error } = useQuery({
     queryKey: ["org-retention"],
     queryFn: () => retentionApi.getPolicy().then((r) => r.data),
+    enabled: canManage,
   })
 
   const [convDays, setConvDays] = useState("")
@@ -99,6 +100,10 @@ export default function RetentionPage() {
     mutation.mutate(buildUpdate(true))
   }
 
+  if (!canManage) {
+    return <NeedsPermission permission="org:manage" what="view or change the retention policy" />
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex items-center gap-3">
@@ -134,12 +139,8 @@ export default function RetentionPage() {
         </div>
       )}
 
-      {!canManage && (
-        <NeedsPermission permission="org:manage" what="change the retention policy (read-only view)" />
-      )}
-
       {(data || !isLoading) && !error && (
-        <fieldset disabled={!canManage} className="min-w-0 space-y-6">
+        <div className="min-w-0 space-y-6">
           <div className="rounded-lg border p-6 space-y-6">
             <DayInput
               label="Conversation history (days)"
@@ -205,7 +206,7 @@ export default function RetentionPage() {
             )}
           </div>
 
-          {canManage && <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3">
             <Button onClick={handleSave} disabled={mutation.isPending}>
               {mutation.isPending ? "Saving…" : "Save policy"}
             </Button>
@@ -219,8 +220,8 @@ export default function RetentionPage() {
                   ?.detail ?? "Check your values and try again."}
               </span>
             )}
-          </div>}
-        </fieldset>
+          </div>
+        </div>
       )}
     </div>
   )

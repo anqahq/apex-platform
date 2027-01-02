@@ -68,6 +68,7 @@ ROLE_PERMISSIONS: Dict[str, List[str]] = {
         "connections:view",
     ],
     "analyst": [
+        "evaluation:read",
         "monitoring:view",
         "agents:view",
         "connections:view",
@@ -163,11 +164,6 @@ def has_permission(
 
     # Check wildcard match
     if "*" in expanded_permissions:
-        return True
-
-    # Check resource wildcard (e.g., "agents:create" matches "agents:*")
-    resource, action = required_permission.split(":", 1)
-    if f"{resource}:*" in expanded_permissions:
         return True
 
     return False

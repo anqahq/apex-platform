@@ -108,7 +108,7 @@ async def create_webhook(
 
 @router.get("", response_model=list[WebhookResponse])
 async def list_webhooks(
-    user_data: dict = Depends(get_current_principal),
+    user_data: dict = Depends(require_permission("org:manage")),
     svc: WebhookService = Depends(_get_webhook_service),
 ):
     org_id = UUID(user_data["org_id"])
@@ -119,7 +119,7 @@ async def list_webhooks(
 @router.get("/{webhook_id}", response_model=WebhookResponse)
 async def get_webhook(
     webhook_id: UUID,
-    user_data: dict = Depends(get_current_principal),
+    user_data: dict = Depends(require_permission("org:manage")),
     svc: WebhookService = Depends(_get_webhook_service),
 ):
     org_id = UUID(user_data["org_id"])
@@ -188,7 +188,7 @@ async def delete_webhook(
 @router.get("/{webhook_id}/deliveries", response_model=list[WebhookDeliveryResponse])
 async def list_deliveries(
     webhook_id: UUID,
-    user_data: dict = Depends(get_current_principal),
+    user_data: dict = Depends(require_permission("org:manage")),
     svc: WebhookService = Depends(_get_webhook_service),
 ):
     org_id = UUID(user_data["org_id"])
