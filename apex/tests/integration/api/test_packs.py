@@ -33,7 +33,7 @@ judge:
 suites:
   - name: faq-{suffix}
     cases:
-      - {{name: leave, turns: [How many days of leave?]}}
+      - {{name: leave, turns: ["How many days of leave?"]}}
 """
     return {
         "apex.yaml": manifest.encode(),
