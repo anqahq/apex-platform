@@ -38,7 +38,7 @@ runs:
   steps:
     - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
       with:
-        python-version: "3.12"
+        python-version: "3.11"
     - name: Install the apex CLI
       shell: bash
       env:
@@ -50,7 +50,6 @@ runs:
           -r "$ACTION_PATH/../../cli/requirements.lock"
         "$RUNNER_TEMP/apex-venv/bin/python" -I -m pip install --quiet --no-deps --no-build-isolation \
           "$ACTION_PATH/../../cli"
-        echo "$RUNNER_TEMP/apex-venv/bin" >> "$GITHUB_PATH"
     - name: Push apex.yaml as a draft
       id: push
       shell: bash
@@ -58,7 +57,8 @@ runs:
         APEX_URL: ${{ inputs.apex-url }}
         APEX_API_KEY: ${{ inputs.api-key }}
         DIRECTORY: ${{ inputs.directory }}
-      run: apex push "$DIRECTORY"
+      run: |
+        "$RUNNER_TEMP/apex-venv/bin/apex" push "$DIRECTORY"
     - name: Test the draft against live
       id: test
       shell: bash
@@ -81,7 +81,8 @@ runs:
           if [ -n "$name" ]; then args+=(--suite "$name"); fi
         done
         code=0
-        apex test "$DIRECTORY" "${args[@]}" || code=$?
+        rm -f "$RUNNER_TEMP/apex-check.md"
+        "$RUNNER_TEMP/apex-venv/bin/apex" test "$DIRECTORY" "${args[@]}" || code=$?
         echo "exit-code=$code" >> "$GITHUB_OUTPUT"
     - name: Show and post the result
       if: always()
@@ -107,7 +108,7 @@ runs:
         if [ "$COMMENT" != "true" ] || [ -z "$PR_NUMBER" ]; then exit 0; fi
         comments="repos/$REPO/issues/$PR_NUMBER/comments"
         # Only a comment of the token's own user is ever edited.
-        author=$(gh api user --jq .login 2>/dev/null || echo "github-actions[bot]")
+        author=$(gh api user --jq .login 2>/dev/null) || author="github-actions[bot]"
         id=$(gh api --paginate "$comments" \
           --jq "[.[] | select(.user.login == \"$author\" and (.body | startswith(\"$marker\")))] | first | .id // empty" \
           | head -n1) || id=""

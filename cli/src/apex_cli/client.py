@@ -27,10 +27,15 @@ def clean_api_key(raw: str) -> str:
 
 
 def check_url(url: str) -> str:
-    parts = urlsplit(url.strip())
-    if parts.scheme not in ("http", "https") or not parts.hostname:
+    try:
+        parts = urlsplit(url.strip())
+        host = parts.hostname
+        _ = parts.port  # raises ValueError on a bad port
+    except ValueError:
+        raise ApexError("APEX_URL is not a valid URL") from None
+    if parts.scheme not in ("http", "https") or not host:
         raise ApexError("APEX_URL must be an http(s) URL such as https://apex.example.com")
-    if parts.scheme == "http" and parts.hostname not in LOCAL_HOSTS:
+    if parts.scheme == "http" and host not in LOCAL_HOSTS:
         raise ApexError("APEX_URL must use https (http is only allowed for localhost)")
     return url.strip().rstrip("/")
 
@@ -63,7 +68,7 @@ class ApexClient:
             # the exception text can hold request headers; name the error type only
             raise ApexError(f"{where}: request failed ({type(exc).__name__})") from exc
         if not response.is_success:
-            raise ApexError(self._redact(f"{where}: {response.status_code} {_detail(response)}"))
+            raise ApexError(f"{where}: {response.status_code} {_truncate(self._redact(_detail(response)))}")
         if not response.content:
             return None
         try:
@@ -84,7 +89,7 @@ def _detail(response: httpx.Response) -> str:
         detail = payload.get("detail", response.text) if isinstance(payload, dict) else response.text
     except ValueError:
         detail = response.text
-    return _truncate(detail if isinstance(detail, str) else str(detail))
+    return detail if isinstance(detail, str) else str(detail)
 
 
 def client_from_env(

@@ -61,7 +61,7 @@ def test_non_json_success_is_an_error():
         make(lambda r: httpx.Response(200, text="<html>")).get("/x")
 
 
-@pytest.mark.parametrize("url", ["http://apex.example.com", "ftp://x", "apex.example.com", "https://"])
+@pytest.mark.parametrize("url", ["http://apex.example.com", "ftp://x", "apex.example.com", "https://", "https://[bad", "https://a.b:notaport"])
 def test_insecure_or_invalid_url_is_rejected(url):
     with pytest.raises(ApexError):
         check_url(url)
@@ -75,3 +75,10 @@ def test_https_or_local_url_is_accepted(url):
 def test_client_from_env_names_missing_variables():
     with pytest.raises(ApexError, match="APEX_URL and APEX_API_KEY"):
         client_from_env({})
+
+
+def test_key_straddling_the_truncation_point_is_still_redacted():
+    body = {"detail": "x" * 497 + KEY}
+    with pytest.raises(ApexError) as err:
+        make(lambda r: httpx.Response(400, json=body)).get("/x")
+    assert KEY not in str(err.value) and "apex_" not in str(err.value)
