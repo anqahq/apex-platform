@@ -29,7 +29,7 @@ export default function RegisterPage() {
     try {
       await register(email, password, name || undefined, organizationName || undefined)
       const { user } = useAuthStore.getState()
-      router.push(postAuthPathForRole(user?.currentRole))
+      router.push(user?.currentRole === "org_admin" ? "/setup" : postAuthPathForRole(user?.currentRole))
     } catch (err: any) {
       setError(err.response?.data?.detail || "Failed to register. Please try again.")
     } finally {
