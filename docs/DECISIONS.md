@@ -1477,3 +1477,8 @@ pattern) is simpler and correct. `min_judge_score` is therefore a post-fetch fil
 **Why:** packs are the "place to add your own" of the quality-loop plan; an upload endpoint is the riskiest surface of it.
 **Alternatives rejected:** server-side git clone or URL fetch (SSRF, arbitrary code in git hooks/config); `zipfile.extractall` (no streamed size check, trusts names); per-org rate limit (`org_rate_limit` accepts JWT only, the CLI uses API keys); a partial install that keeps the knowledge bases on failure (leaves debris that blocks a retry).
 
+
+## 2027-01-02 · markdown documents parse (pack install fix)
+**What:** `parse_file` treats `.md`/`.markdown` and `text/markdown`, `text/x-markdown` like plain text. It accepted markdown through the upload MIME allowlist but had no branch for it, so any `.md` upload was rejected as unparseable (pack installs of `.md` knowledge failed with "Could not parse file"). Unit tests run `.md` through the parser and through `extract_documents` via the pack loader's MIME.
+**Why:** the allowlist and the parser disagreed; packs are mostly markdown.
+**Alternatives rejected:** mapping `.md` to `text/plain` in the pack loader only (leaves the upload route broken).

@@ -34,14 +34,14 @@ async def parse_file(
     # Determine file type from extension or content type
     file_ext = filename.lower().split('.')[-1] if '.' in filename else ''
     
-    if file_ext == 'txt' or content_type == 'text/plain':
+    if file_ext in ['txt', 'md', 'markdown'] or content_type in ['text/plain', 'text/markdown', 'text/x-markdown']:
         return parse_text_file(file_content)
     elif file_ext == 'pdf' or content_type == 'application/pdf':
         return await parse_pdf_file(file_content, max_pdf_pages)
     elif file_ext in ['docx', 'doc'] or content_type in ['application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/msword']:
         return await parse_docx_file(file_content)
     else:
-        raise ValueError(f"Unsupported file type: {filename}. Supported types: .txt, .pdf, .docx")
+        raise ValueError(f"Unsupported file type: {filename}. Supported types: .txt, .md, .pdf, .docx")
 
 
 def parse_text_file(file_content: bytes) -> str:
