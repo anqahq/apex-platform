@@ -119,11 +119,11 @@ async def test_pack_install_losing_the_race_is_409_and_removes_its_knowledge_bas
     async def no_preflight(self, org_id, manifest, new_knowledge):
         return None
 
-    monkeypatch.setattr(KnowledgeService, "list_knowledge_bases", no_knowledge)
-    monkeypatch.setattr(ManifestService, "preflight_create", no_preflight)
-    resp = await install_zip(client, org.headers, data)
+    with monkeypatch.context() as m:
+        m.setattr(KnowledgeService, "list_knowledge_bases", no_knowledge)
+        m.setattr(ManifestService, "preflight_create", no_preflight)
+        resp = await install_zip(client, org.headers, data)
     assert resp.status_code == 409, resp.text
-    monkeypatch.undo()
     assert len((await client.get(KBS, headers=org.headers)).json()) == before
 
     # Agent clash alone (new knowledge base names): the knowledge bases created first are removed.
@@ -131,10 +131,10 @@ async def test_pack_install_losing_the_race_is_409_and_removes_its_knowledge_bas
     files2 = {k: v for k, v in files.items() if not k.startswith("knowledge/")}
     files2["apex.yaml"] = renamed
     files2[f"knowledge/handbook2-{suffix}/leave.md"] = b"Employees get 25 days of paid leave per year."
-    monkeypatch.setattr(ManifestService, "preflight_create", no_preflight)
-    resp = await install_zip(client, org.headers, zipped(files2))
+    with monkeypatch.context() as m:
+        m.setattr(ManifestService, "preflight_create", no_preflight)
+        resp = await install_zip(client, org.headers, zipped(files2))
     assert resp.status_code == 409, resp.text
-    monkeypatch.undo()
     assert len((await client.get(KBS, headers=org.headers)).json()) == before
 
 
@@ -186,3 +186,40 @@ async def test_migration_dedupe_renames_seeded_duplicates(client: AsyncClient):
                 await session.execute(text(f"ALTER TABLE {table} ADD CONSTRAINT {constraint} UNIQUE (organization_id, name)"))
         finally:
             await session.rollback()
+
+
+@pytest.mark.asyncio
+async def test_after_dedupe_restore_and_ship_of_a_renamed_agent_succeed(client: AsyncClient):
+    """Migration path: two agents share a name; after the dedupe the later one's old version
+    snapshots and its saved draft (which still carry the old name) must restore and ship."""
+    from apex.core.database import engine
+
+    migration = _migration()
+    constraint = migration.CONSTRAINTS["agents"]
+    org = await create_org_with_agent(client)
+    name = (await client.get(f"{AGENTS}/{org.agent_id}", headers=org.headers)).json()["name"]
+    async with engine.begin() as conn:
+        await conn.execute(text(f"ALTER TABLE agents DROP CONSTRAINT {constraint}"))
+    try:
+        twin = (await new_agent(client, org, name)).json()["id"]
+        url = f"{AGENTS}/{twin}"
+        assert (await client.put(url, headers=org.headers, json={"system_message": "edited"})).status_code == 200
+        draft = {"model_ref_id": org.model_ref_id, "name": name, "system_message": "drafted"}
+        assert (await client.put(f"{url}/draft", headers=org.headers, json=draft)).status_code == 200
+        async with engine.begin() as conn:
+            await conn.run_sync(lambda c: migration.dedupe_names(c, "agents"))
+    finally:
+        async with engine.begin() as conn:
+            await conn.run_sync(lambda c: migration.dedupe_names(c, "agents"))
+            await conn.execute(text(f"ALTER TABLE agents ADD CONSTRAINT {constraint} UNIQUE (organization_id, name)"))
+
+    assert (await client.get(url, headers=org.headers)).json()["name"] == f"{name} (2)"
+    assert (await client.get(f"{url}/draft", headers=org.headers)).json()["name"] == f"{name} (2)"
+    shipped = await client.post(f"{url}/draft/ship", headers=org.headers, json={})
+    assert shipped.status_code == 200, shipped.text
+    versions = (await client.get(f"{url}/versions", headers=org.headers)).json()
+    oldest = min(versions, key=lambda v: v["version_number"])
+    assert oldest["config"]["name"] == f"{name} (2)"
+    restored = await client.post(f"{url}/versions/{oldest['version_number']}/restore", headers=org.headers)
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["name"] == f"{name} (2)"
