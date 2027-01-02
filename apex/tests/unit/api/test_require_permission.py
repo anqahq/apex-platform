@@ -75,3 +75,33 @@ def test_api_key_caller_denied():
     }
     client = TestClient(_make_app("agents:create", principal))
     assert client.get("/test").status_code == 403
+
+
+# ── require_any_permission ────────────────────────────────────────────────────
+
+def _any_app(principal: dict):
+    from apex.api.dependencies import get_current_principal, require_any_permission
+
+    app = FastAPI()
+
+    @app.get("/test")
+    async def test_route(p: dict = FastAPIDepends(require_any_permission("evaluation:view", "agents:edit"))):
+        return {"ok": True}
+
+    async def _fake_principal():
+        return principal
+
+    app.dependency_overrides[get_current_principal] = _fake_principal
+    return app
+
+
+def test_any_permission_accepts_either_one():
+    for held in (["evaluation:view"], ["agents:edit"], ["agents:*"], ["*"]):
+        principal = {"_auth": "jwt", "permissions": held, "org_id": str(uuid4())}
+        assert TestClient(_any_app(principal)).get("/test").status_code == 200, held
+
+
+def test_any_permission_rejects_when_none_match():
+    for held in ([], ["chat:send", "chat:view_own"], ["agents:view"]):
+        principal = {"_auth": "api_key", "permissions": held, "org_id": str(uuid4())}
+        assert TestClient(_any_app(principal)).get("/test").status_code == 403, held

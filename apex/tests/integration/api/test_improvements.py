@@ -75,6 +75,8 @@ async def test_weak_spots_needs_evaluation_read(client: AsyncClient):
 
     allowed = await client.get(WEAK, headers=await key(["evaluation:read"]))
     denied = await client.get(WEAK, headers=await key(["chat:send"]))
+    builder = await client.get(WEAK, headers=await key(["agents:write"]))
     assert allowed.status_code == 200, allowed.text
+    assert builder.status_code == 200, builder.text
     assert denied.status_code == 403, denied.text
 
