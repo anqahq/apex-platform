@@ -1360,3 +1360,10 @@ pattern) is simpler and correct. `min_judge_score` is therefore a post-fetch fil
 **What:** `docker-compose.release.yml` (published `ghcr.io/anqahq/apex-*` images, no source mounts, only the portal port published, `ollama` + one-shot `ollama-pull` under profile `local`) and `scripts/install.sh` (POSIX sh; generates `SECRET_KEY`, `POSTGRES_PASSWORD`, Fernet `APEX_ENCRYPTION_KEY` with `openssl` only; writes `.env` mode 600 and never overwrites it; one question local/cloud; writes `APEX_BOOTSTRAP_*`; waits for `/health` via `compose exec` since the API port is not published). Required secrets use `${VAR:?}` in the release compose so a missing `.env` fails loudly instead of running with placeholder defaults. README Quick start is the one command; the manual path moved to `docs/deployment.md`.
 **Why:** Plan `planning/quality-loop/` A2: no hand-made secrets, one command to first chat.
 **Alternatives rejected:** generating the Fernet key with Python (not required on the host); publishing the API port (the portal proxies `/api/v1`); insecure defaults like the dev compose.
+
+---
+
+## 2027-01-02 · A1: published images and a host-independent portal
+**What:** The portal calls a same-origin `/api/v1/*`; a Next route handler (`portal/src/app/api/v1/[...path]/route.ts`) forwards to `APEX_API_INTERNAL_URL` (read at runtime, default `http://apex:8000`) and streams bodies. `NEXT_PUBLIC_API_URL` still wins when set. New `release.yml` pushes `ghcr.io/anqahq/apex-api` and `apex-portal` (tags `main`, `sha-<short>`, `X.Y.Z` + `latest` on tags) with job-scoped `packages: write`, `GITHUB_TOKEN`, SHA-pinned actions.
+**Why:** The API base was baked at build time, so one published portal image could not serve every host. Operator approved the permission (Q6).
+**Alternatives rejected:** build-time API URL per install (needs a build per host); a runtime-rewritten `next.config` rewrite (evaluated at build time in standalone output).
