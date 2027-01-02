@@ -257,7 +257,7 @@ class CheckService:
         )
         gate = evaluate_gate(rows, thresholds_of(check))
         answers = await self._answers(check, [r.saved_conversation_id for r in rows])
-        run_errors = (target_run.error_message, baseline_run.error_message)
+        run_errors = (runs[0].error_message, runs[1].error_message)
         items = self._items(check, rows, gate, answers, run_errors)
         return CheckReport(check, status, None, gate, items)
 
