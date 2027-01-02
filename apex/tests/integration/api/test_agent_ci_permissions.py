@@ -1,4 +1,6 @@
-"""A read-only or chat-only API key cannot change live config or start token-spending runs.
+"""API keys scoped to chat:send or to read scopes get 403 on every agent write and run-start route.
+
+Covers API keys only (no user-role cases here).
 
 Requires DATABASE_URL env var (real Postgres). Skipped otherwise.
 """
@@ -39,6 +41,14 @@ async def test_keys_without_agent_write_scope_get_403(client: AsyncClient, scope
     agent = f"/api/v1/agents/{org.agent_id}"
     suite = str(uuid.uuid4())
     calls = [
+        ("POST", "/api/v1/agents", {"name": "x", "model_ref_id": org.model_ref_id}),
+        ("PUT", agent, {"name": "x"}),
+        ("DELETE", agent, None),
+        (
+            "POST",
+            "/api/v1/evaluation/runs",
+            {"scope_type": "single", "scope_payload": {}, "judge_config_id": suite},
+        ),
         ("PUT", f"{agent}/draft", {"system_message": "x"}),
         ("DELETE", f"{agent}/draft", None),
         ("POST", f"{agent}/draft/ship", None),

@@ -56,7 +56,7 @@ async def create_agent(
     request: Request,
     agent_data: AgentCreate,
     org_id: OrgId,
-    user_data: Principal,
+    user_data: AgentEditor,
     agent_service: AgentServiceDep,
     audit: Audit,
 ):
@@ -160,7 +160,7 @@ async def update_agent(
     agent_data: AgentUpdate,
     org_id: OrgId,
     user_id: UserId,
-    user_data: Principal,
+    user_data: AgentEditor,
     agent_service: AgentServiceDep,
     webhook_svc: WebhookServiceDep,
     audit: Audit,
@@ -277,7 +277,7 @@ async def delete_agent(
     request: Request,
     agent_id: UUID,
     org_id: OrgId,
-    user_data: Principal,
+    user_data: AgentEditor,
     agent_service: AgentServiceDep,
     audit: Audit,
 ):

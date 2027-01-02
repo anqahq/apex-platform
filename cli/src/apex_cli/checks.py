@@ -37,10 +37,16 @@ def find_agent_id(client: ApexClient, name: str) -> str:
 
 
 def find_judge_id(client: ApexClient, name: str) -> str:
-    for judge in client.get("/evaluation/judge-configs", limit=500)["items"]:
-        if judge["name"] == name:
-            return str(judge["id"])
-    raise ApexError(f"judge {name!r} not found; add `judge` to apex.yaml and run `apex push`")
+    ids = [
+        str(judge["id"])
+        for judge in client.get("/evaluation/judge-configs", limit=500)["items"]
+        if judge["name"] == name
+    ]
+    if len(ids) > 1:
+        raise ApexError(f"{len(ids)} judges are named {name!r}; give the judge a unique name")
+    if not ids:
+        raise ApexError(f"judge {name!r} not found; add `judge` to apex.yaml and run `apex push`")
+    return ids[0]
 
 
 def select_suites(

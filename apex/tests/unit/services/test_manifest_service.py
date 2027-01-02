@@ -123,6 +123,13 @@ def _saved(messages):
     [
         ([{"role": "user", "content": "old"}], True),
         ([{"role": "user", "content": "q"}, {"role": "assistant", "content": "a"}], False),
+        (
+            [
+                {"role": "user", "content": "q"},
+                {"role": "assistant", "content": "ref", "reference": True},
+            ],
+            True,
+        ),
     ],
 )
 async def test_same_named_case_only_overwrites_manifest_made_conversations(current, overwritten):

@@ -49,9 +49,9 @@ class ApplyResult:
 
 
 def made_by_manifest(saved: Any) -> bool:
-    """A manifest case holds user turns only; a transcript saved from a chat has assistant turns
-    and is never overwritten (there is no other marker on the row)."""
-    return all(m.get("role") == "user" for m in saved.messages or [])
+    """A manifest case holds user turns (plus the assistant turn marked `reference`); a transcript
+    saved from a chat has unmarked assistant turns and is never overwritten."""
+    return all(m.get("role") == "user" or m.get("reference") is True for m in saved.messages or [])
 
 
 def _first_by_name(items: list[Any]) -> dict[str, UUID]:

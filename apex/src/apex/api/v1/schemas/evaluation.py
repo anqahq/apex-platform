@@ -437,6 +437,9 @@ class CheckItem(BaseModel):
     new_answer: Optional[str] = None
     regressed: bool
     errored: bool = False
+    error: Optional[str] = Field(
+        None, description="error of the run that lacks this item's score (errored items only)"
+    )
 
 
 class CheckResponse(BaseModel):

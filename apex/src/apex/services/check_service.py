@@ -41,6 +41,7 @@ class ItemReport:
     new_answer: str | None
     regressed: bool
     errored: bool
+    error: str | None = None
 
 
 @dataclass(frozen=True)
@@ -217,8 +218,12 @@ class CheckService:
         rows: list[CompareRow],
         gate: GateResult,
         answers: dict[tuple[UUID, UUID], str | None],
+        run_errors: tuple[str | None, str | None],
     ) -> tuple[ItemReport, ...]:
+        """``run_errors`` is (target run, baseline run): a run records the first error it met, so an
+        item without a score shows the error of the side that lacks the score."""
         regressed, errored = set(gate.regressed), set(gate.errored_items)
+        target_error, baseline_error = run_errors
         return tuple(
             ItemReport(
                 saved_conversation_id=r.saved_conversation_id,
@@ -230,6 +235,9 @@ class CheckService:
                 new_answer=answers.get((check.target_run_id, r.saved_conversation_id)),
                 regressed=r.saved_conversation_id in regressed,
                 errored=r.saved_conversation_id in errored,
+                error=(target_error if r.new is None else baseline_error)
+                if r.saved_conversation_id in errored
+                else None,
             )
             for r in rows
         )
@@ -249,7 +257,9 @@ class CheckService:
         )
         gate = evaluate_gate(rows, thresholds_of(check))
         answers = await self._answers(check, [r.saved_conversation_id for r in rows])
-        return CheckReport(check, status, None, gate, self._items(check, rows, gate, answers))
+        run_errors = (target_run.error_message, baseline_run.error_message)
+        items = self._items(check, rows, gate, answers, run_errors)
+        return CheckReport(check, status, None, gate, items)
 
     async def finalize_for_run(self, run_id: UUID) -> None:
         """After a run ends: complete the checks it belongs to whose runs have all finished, and

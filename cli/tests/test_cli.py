@@ -97,6 +97,16 @@ def test_test_unknown_judge_exits_2(api, runner, tmp_path):
     assert api.posted("/evaluation/test-suites/s1/check") == []
 
 
+def test_test_duplicate_judge_names_exit_2(api, runner, tmp_path):
+    _wire_check(api, {})
+    api.on(
+        "GET", "/evaluation/judge-configs", {"items": [{"id": "j1", "name": "q"}, {"id": "j2", "name": "q"}]}
+    )
+    result = runner.invoke(app, ["test", str(project(tmp_path)), "--judge", "q"])
+    assert result.exit_code == 2 and "unique name" in result.output
+    assert api.posted("/evaluation/test-suites/s1/check") == []
+
+
 def test_test_exits_1_on_regression(api, runner, tmp_path):
     _wire_check(api, {"status": "completed", "passed": False, "baseline_overall": 4, "new_overall": 2,
                       "delta": -2, "reasons": ["overall fell by 2.00"], "regressed_items": []})

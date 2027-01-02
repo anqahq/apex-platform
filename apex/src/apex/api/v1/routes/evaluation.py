@@ -106,6 +106,7 @@ def _check_item(item: ItemReport) -> CheckItem:
         new_answer=item.new_answer,
         regressed=item.regressed,
         errored=item.errored,
+        error=item.error,
     )
 
 
@@ -262,8 +263,8 @@ async def create_evaluation_run(
     org_id: OrgId,
     catalog: CatalogDep,
     svc: EvaluationServiceDep,
+    user_data: AgentEditor,
     db: AsyncSession = Depends(get_db),
-    user_data: dict = Depends(get_current_principal),
     audit: AuditLogger = Depends(get_audit_logger),
 ):
     """

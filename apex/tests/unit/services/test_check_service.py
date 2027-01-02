@@ -250,3 +250,19 @@ async def test_run_on_change_starts_a_check_for_drafts_and_a_run_for_knowledge()
     svc.start_check.assert_awaited_once_with(suite_id, org_id, "draft", GateThresholds())
     await svc.run_on_change(suite_id, org_id, "live", False)
     svc.start_suite_run.assert_awaited_once_with(suite_id, org_id, "live")
+
+
+def test_errored_items_carry_the_error_of_the_run_that_lacks_the_score():
+    svc, _ = _service()
+    check = _check()
+    lost_new, lost_base, fine = uuid4(), uuid4(), uuid4()
+    rows = [
+        SimpleNamespace(saved_conversation_id=lost_new, label="a", baseline=0.9, new=None),
+        SimpleNamespace(saved_conversation_id=lost_base, label="b", baseline=None, new=0.9),
+        SimpleNamespace(saved_conversation_id=fine, label="c", baseline=0.9, new=0.9),
+    ]
+    gate = SimpleNamespace(regressed=(), errored_items=(lost_new, lost_base))
+
+    items = svc._items(check, rows, gate, {}, ("target boom", "baseline boom"))
+
+    assert [i.error for i in items] == ["target boom", "baseline boom", None]
