@@ -31,7 +31,6 @@ import { EmbedTokensCard } from "@/components/agents/EmbedTokensCard"
 import { VersionHistoryDrawer } from "@/components/agents/VersionHistoryDrawer"
 import { DraftBanner } from "@/components/agents/DraftBanner"
 import { agentDraftsApi, type AgentDraftInput } from "@/lib/api/improvements"
-import { usePermissions } from "@/lib/hooks/usePermissions"
 
 const MIME_OPTIONS = [
   { value: "image/jpeg", label: "JPEG images" },

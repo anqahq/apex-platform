@@ -69,10 +69,11 @@ def test_star_key_is_cut_down_when_the_creator_lost_the_role(monkeypatch):
     assert client.post("/agents", headers=AUTH).status_code == 403
 
 
-def test_star_key_of_a_builder_reaches_builder_routes_only(monkeypatch):
+def test_star_key_of_a_builder_keeps_agent_writes_but_not_tool_writes(monkeypatch):
+    """No named scope maps to tools:*, so only a key of an admin (or a "*" of a "*" creator) writes tools."""
     client = _client(monkeypatch, ["*"], BUILDER)
     assert client.post("/agents", headers=AUTH).status_code == 200
-    assert client.post("/tools", headers=AUTH).status_code == 200
+    assert client.post("/tools", headers=AUTH).status_code == 403
 
 
 def test_key_whose_creator_is_gone_keeps_its_scopes(monkeypatch):
