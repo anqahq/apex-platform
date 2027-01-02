@@ -7,6 +7,7 @@ Enterprise registers a concrete SsoHandler at startup.
 import hmac as _hmac
 import json
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Optional, Protocol, runtime_checkable
 from urllib.parse import urlsplit
@@ -67,7 +68,7 @@ class SsoHandler(Protocol):
     def extract_role(self, assertion: SamlAssertion, cfg) -> str: ...
 
 
-def saml_request_meta(public_base_url: str, path: str, query: dict) -> dict:
+def saml_request_meta(public_base_url: str, path: str, query: Mapping[str, str]) -> dict:
     """SAML request description built from the configured public URL, never from the
     incoming Host/scheme: behind the portal proxy the API sees an internal host."""
     base = urlsplit(public_base_url)
