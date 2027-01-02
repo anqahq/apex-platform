@@ -3,6 +3,7 @@
 import ipaddress
 from functools import lru_cache
 from typing import Literal
+from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -156,6 +157,20 @@ class Settings(BaseSettings):
     def _check_trusted_proxies(cls, value: str) -> str:
         parse_trusted_proxies(value)
         return value
+
+    @field_validator("public_base_url")
+    @classmethod
+    def _check_public_base_url(cls, value: str) -> str:
+        parts = urlsplit(value.strip())
+        try:
+            parts.port
+        except ValueError:
+            raise ValueError("PUBLIC_BASE_URL has an invalid port") from None
+        if parts.scheme not in ("http", "https") or not parts.hostname:
+            raise ValueError(
+                "PUBLIC_BASE_URL must be an absolute http(s) URL with a host, e.g. https://apex.example.com"
+            )
+        return value.strip()
 
     @property
     def features(self) -> frozenset[str]:

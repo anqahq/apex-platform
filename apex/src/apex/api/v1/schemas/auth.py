@@ -31,7 +31,7 @@ class SwitchOrgRequest(BaseModel):
 class InviteRequest(BaseModel):
     """Invite a user to the organization."""
 
-    email: str
+    email: EmailStr
     name: Optional[str] = None
 
 

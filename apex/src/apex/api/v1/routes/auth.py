@@ -2,11 +2,12 @@
 
 import logging
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import APIRouter, Body, Depends, Request, Response, status
 from fastapi.responses import RedirectResponse
 
-from apex.api.dependencies import require_feature, require_permission
+from apex.api.dependencies import get_current_user_from_token, require_feature, require_permission
 from apex.api.middleware import get_request_id
 from apex.api.providers import AuthServiceDep, CurrentUser
 from apex.api.rate_limit import ip_rate_limit
@@ -37,6 +38,14 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 Audit = Annotated[AuditLogger, Depends(get_audit_logger)]
+
+
+async def _current_org_id(claims: dict = Depends(get_current_user_from_token)) -> UUID:
+    """The org of the token the request was made with (never the user's oldest membership)."""
+    return UUID(claims["org_id"])
+
+
+CurrentOrgId = Annotated[UUID, Depends(_current_org_id)]
 
 
 def _principal(organization_id, user) -> dict:
@@ -80,18 +89,29 @@ async def logout(
 
 
 @router.get("/me", response_model=UserResponse)
-async def get_current_user_info(current_user: CurrentUser, service: AuthServiceDep):
-    """Get current user information."""
-    memberships, permissions = await service.profile(current_user)
+async def get_current_user_info(
+    current_user: CurrentUser,
+    service: AuthServiceDep,
+    claims: dict = Depends(get_current_user_from_token),
+):
+    """Current user, the session's org (from the token) and the orgs this session may use."""
+    (member, organization), memberships, permissions = await service.profile(
+        current_user, UUID(claims["org_id"]), bool(claims.get("sso"))
+    )
     orgs = [OrganizationInfo(id=str(o.id), name=o.name, role=m.role) for m, o in memberships]
-    member, organization = memberships[0]
     return user_response(current_user, organization, member, permissions, orgs)
 
 
 @router.post("/switch-org", response_model=TokenResponse)
-async def switch_organization(body: SwitchOrgRequest, current_user: CurrentUser, service: AuthServiceDep):
-    """Switch active organization and return new token pair."""
-    return token_response(await service.switch_org(current_user, body.org_id))
+async def switch_organization(
+    body: SwitchOrgRequest,
+    current_user: CurrentUser,
+    service: AuthServiceDep,
+    claims: dict = Depends(get_current_user_from_token),
+):
+    """Switch active organization and return new token pair (SSO sessions stay in their org)."""
+    confined_to = UUID(claims["org_id"]) if claims.get("sso") else None
+    return token_response(await service.switch_org(current_user, body.org_id, confined_to))
 
 
 @router.post("/invite", status_code=status.HTTP_201_CREATED)
@@ -101,10 +121,11 @@ async def invite_user(
     current_user: CurrentUser,
     service: AuthServiceDep,
     audit: Audit,
+    org_id: CurrentOrgId,
     _p: dict = Depends(require_permission("org:members")),
 ):
-    """Admin invites a user to the current organization as end_user."""
-    result, organization_id = await service.invite(current_user, request.email, request.name)
+    """Admin invites a user to the session's organization as end_user."""
+    result, organization_id = await service.invite(current_user, org_id, request.email, request.name)
     await audit.log(
         action=Action.MEMBER_INVITED,
         resource_type="member",
@@ -175,7 +196,7 @@ async def saml_acs(org_slug: str, request: Request, service: AuthServiceDep):
         f"&sso_refresh_token={session.refresh_token}"
     )
     return RedirectResponse(
-        f"{portal}/auth/sso-callback#{fragment}",
+        f"{portal}/sso-callback#{fragment}",
         status_code=status.HTTP_302_FOUND,
     )
 
@@ -206,10 +227,11 @@ async def saml_metadata(org_slug: str, request: Request, service: AuthServiceDep
 async def get_sso_config(
     current_user: CurrentUser,
     service: AuthServiceDep,
+    org_id: CurrentOrgId,
     __p: dict = Depends(require_permission("org:manage")),
 ):
-    """Return the SSO config for the caller's current org."""
-    return sso_config_response(await service.get_sso_config(current_user))
+    """Return the SSO config for the session's org."""
+    return sso_config_response(await service.get_sso_config(current_user, org_id))
 
 
 @router.put(
@@ -221,11 +243,13 @@ async def upsert_sso_config(
     current_user: CurrentUser,
     service: AuthServiceDep,
     audit: Audit,
+    org_id: CurrentOrgId,
     __p: dict = Depends(require_permission("org:manage")),
 ):
-    """Create or update the SSO config for the caller's current org."""
+    """Create or update the SSO config for the session's org."""
     cfg = await service.upsert_sso_config(
         current_user,
+        org_id,
         attribute_mapping=body.attribute_mapping,
         provider=body.provider,
         metadata_url=body.metadata_url,

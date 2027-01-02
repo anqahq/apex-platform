@@ -48,12 +48,14 @@ def _service(*, allow_signup: bool, users_exist: bool, invited=None) -> AuthServ
     users.any_exists = AsyncMock(return_value=users_exist)
     users.lock_signup = AsyncMock()
     users.get_by_email = AsyncMock(return_value=None)
+    users.find_by_email_ci = AsyncMock(return_value=[])
     users.add = AsyncMock(side_effect=lambda u: setattr(u, "id", uuid4()) or u)
     users.get_by_invite_token = AsyncMock(return_value=invited)
     memberships = MagicMock()
     memberships.add_organization = AsyncMock(return_value=org)
     memberships.add = AsyncMock(return_value=member)
     memberships.first_active = AsyncMock(return_value=(member, org))
+    memberships.get_active = AsyncMock(return_value=(member, org))
     role_repo = MagicMock(seed_builtins=AsyncMock(), get_by_name=AsyncMock(return_value=None))
     role_service = MagicMock(resolve_permissions=AsyncMock(return_value=[]))
     return AuthService(
@@ -114,7 +116,7 @@ async def test_accept_invite_works_when_closed():
 @pytest.mark.asyncio
 async def test_invite_works_when_closed():
     service = _service(allow_signup=False, users_exist=True)
-    result, _ = await service.invite(SimpleNamespace(id=uuid4()), "n@example.com", None)
+    result, _ = await service.invite(SimpleNamespace(id=uuid4()), uuid4(), "n@example.com", None)
     assert result.invite_token
     service.users.lock_signup.assert_not_awaited()
 

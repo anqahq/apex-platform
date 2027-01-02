@@ -140,6 +140,7 @@ def _auth(*, org_exists: bool, bootstrap):
         any_exists=AsyncMock(return_value=False),
         lock_signup=AsyncMock(),
         get_by_email=AsyncMock(return_value=None),
+        find_by_email_ci=AsyncMock(return_value=[]),
         add=AsyncMock(side_effect=lambda u: setattr(u, "id", uuid4()) or u),
     )
     memberships = MagicMock(
