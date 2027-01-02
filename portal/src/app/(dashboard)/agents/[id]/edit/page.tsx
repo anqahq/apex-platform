@@ -7,7 +7,7 @@ import { zodResolver } from "@hookform/resolvers/zod"
 import { z } from "zod"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { agentsApi } from "@/lib/api/agents"
-import { connectionsApi } from "@/lib/api/connections"
+import { apiErrorMessage, connectionsApi } from "@/lib/api/connections"
 import { modelRefsApi } from "@/lib/api/model-refs"
 import { knowledgeApi } from "@/lib/api/knowledge"
 import { useToolsList } from "@/lib/hooks/useTools"
@@ -622,6 +622,11 @@ export default function EditAgentPage() {
               />
               {errors.name && (
                 <p className="text-sm text-destructive">{errors.name.message}</p>
+              )}
+              {updateAgentMutation.isError && (
+                <p className="text-sm text-destructive" role="alert">
+                  {apiErrorMessage(updateAgentMutation.error, "Failed to update agent")}
+                </p>
               )}
             </div>
 
