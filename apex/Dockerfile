@@ -33,6 +33,8 @@ COPY apex/src ./src
 COPY apex/migrations ./migrations
 COPY apex/alembic.ini ./
 COPY apex/scripts ./scripts
+COPY packs ./packs
+ENV APEX_PACKS_DIR=/app/packs
 
 # Add src to PYTHONPATH so the apex package is importable
 ENV PYTHONPATH=/app/src:${PYTHONPATH}

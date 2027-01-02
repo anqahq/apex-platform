@@ -99,6 +99,19 @@ def org_rate_limit(limit: int, window: int, prefix: str):
     return dependency
 
 
+def principal_org_rate_limit(limit: int, window: int, prefix: str):
+    """Like `org_rate_limit`, for routes that accept an API key as well as a JWT (keyed by the caller's org)."""
+    from apex.api.dependencies import get_current_principal  # local to avoid circular
+
+    async def dependency(request: Request, principal: dict = Depends(get_current_principal)) -> None:
+        redis = _get_redis(request)
+        if redis is None:
+            return
+        await _check(redis, f"rl:{prefix}:org:{principal.get('org_id', 'unknown')}", limit, window)
+
+    return dependency
+
+
 async def check_api_key_rate_limit(
     redis,
     api_key_id: UUID,

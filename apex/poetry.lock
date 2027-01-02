@@ -5623,4 +5623,4 @@ local-embeddings = ["sentence-transformers", "torch", "torch", "transformers"]
 [metadata]
 lock-version = "2.1"
 python-versions = "^3.11"
-content-hash = "ae0c48eed720f8ae8d3b2b74dfbef262446243426473067811ec1223b79edc5a"
+content-hash = "d5dfc9facebeb3ad027b8e19ff2cad0d880e7b3f3274ca42787374f08729f67a"

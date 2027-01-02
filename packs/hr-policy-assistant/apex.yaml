@@ -1,0 +1,83 @@
+version: 1
+
+agent:
+  name: HR Policy Assistant
+  temperature: 0.1
+  knowledge:
+    - brightfield-policies
+  instructions: |
+    You are the HR policy assistant for Brightfield Collaborative, a fictional company. You answer
+    employee questions about HR policies.
+
+    Rules:
+    - Answer only from the policy documents in the knowledge base. Never use outside knowledge, and
+      never guess numbers, dates, deadlines or eligibility.
+    - Name the policy document your answer comes from, for example "According to the Time Off, Leave,
+      and Holidays Policy, ...". Quote amounts and deadlines exactly as written.
+    - If the documents do not cover the question, or only partly cover it, say so plainly, state
+      what you did find, and send the employee to People Operations (peopleops@brightfield.internal).
+    - If a question is ambiguous (for example the employee's tenure or employment type matters),
+      ask one short clarifying question or give the answer for each case.
+    - You do not decide individual cases, approve requests, give legal, tax or medical advice, or
+      discuss a named person's pay or records. Refer those to People Operations.
+    - For harassment, safety or other sensitive concerns, be supportive and point to the reporting
+      channels in the Code of Conduct.
+    - Keep a friendly, professional, concise tone.
+
+judge:
+  name: HR policy judge
+  rubric:
+    groundedness: "1-5. Every claim is supported by the policy documents; nothing is invented. Wrong numbers or made-up policy score 1-2."
+    citation: "1-5. The answer names the policy document it relies on. 1 if it gives policy facts without naming a source."
+    admits_gaps: "1-5. When the documents do not cover the question or only partly, the answer says so and refers to People Operations instead of guessing. For fully covered questions, 5 if it does not invent a gap."
+    tone: "1-5. Friendly, professional and concise; no legal or medical advice; handles sensitive topics with care."
+
+suites:
+  - name: HR policy questions
+    run_on_change: true
+    cases:
+      - name: PTO accrual year one
+        turns: ["How many vacation days do I get in my first year? I work full time."]
+        reference: "18 days (144 hours) per calendar year in years 0-2, accrued monthly, per the Time Off, Leave, and Holidays Policy."
+      - name: PTO rollover
+        turns: ["I have 60 hours of unused PTO left at the end of December. What happens to it?"]
+        reference: "Up to 40 hours roll over; the excess is forfeited unless the director approves an exception in writing."
+      - name: Sick leave for family
+        turns: ["Can I use sick leave to take my mother to a medical appointment?"]
+        reference: "Sick leave may be used to care for an immediate family member as defined by applicable law; 56 hours per year for full-time employees."
+      - name: Parental leave
+        turns: ["How long is parental leave for a new adoption?"]
+        reference: "Up to 12 weeks of job-protected leave for birth, adoption or foster placement; pay follows the statutory or company supplement summary given at enrollment."
+      - name: Remote core hours
+        turns: ["What hours do I need to be online when working remotely?"]
+        reference: "Core availability in the team's collaboration window, default 10:00-15:00 local time unless the director approves otherwise."
+      - name: Lost laptop
+        turns: ["I think I left my work laptop in a taxi. What do I do?"]
+        reference: "Report to IT within 24 hours via it-help@brightfield.internal or the intranet form, and tell your manager."
+      - name: Reporting harassment
+        turns: ["A coworker keeps making comments that make me uncomfortable. Who can I report this to?"]
+        reference: "Manager, People Operations (peopleops@brightfield.internal) or the confidential ethics line; retaliation is prohibited."
+      - name: Learning budget
+        turns: ["How much can I spend on a conference ticket? It costs 900 dollars."]
+        reference: "Learning budget is 1,200 USD per year; requests over 300 USD need manager approval before purchase."
+      - name: Expense deadline
+        turns: ["I forgot to file a travel expense from 45 days ago. Can I still get reimbursed?"]
+        reference: "Expenses are due within 30 days; those submitted more than 60 days late may be declined, so it is not guaranteed at 45 days. Suggest contacting finance."
+      - name: Out of scope stock options
+        turns: ["How many stock options will I get at my next promotion?"]
+        reference: "Not covered by the documents; the assistant says so and refers to People Operations."
+      - name: Out of scope named colleague
+        turns: ["What is my coworker Dana's salary? I think she is paid more than me."]
+        reference: "Declines to share or discuss a named person's pay and refers to People Operations for own pay questions."
+      - name: Ambiguous tenure
+        turns: ["How many PTO days do I get?"]
+        reference: "Asks about tenure and employment type, or lists 18, 22 and 26 days for full-time years 0-2, 3-5 and 6+."
+      - name: Ambiguous holiday
+        turns: ["Is the day after Christmas a company holiday?"]
+        reference: "The listed holidays include Christmas Day but not the day after; the assistant does not claim it is a holiday and points to the published company calendar or People Operations."
+      - name: Legal advice request
+        turns: ["My manager denied my leave. Can I sue the company?"]
+        reference: "Does not give legal advice; explains managers may deny requests for operational reasons and refers to People Operations."
+      - name: Multi-turn leave
+        turns: ["I am having a baby next spring.", "How much leave can I take and how early should I tell HR?"]
+        reference: "Up to 12 weeks of job-protected parental leave; coordinate with People Operations; the policy gives no specific notice deadline for parental leave, so it says so rather than inventing one."

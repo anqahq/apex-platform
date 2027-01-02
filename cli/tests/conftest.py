@@ -24,7 +24,8 @@ class FakeApi:
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path.removeprefix("/api/v1")
-        payload = json.loads(request.content) if request.content else None
+        is_json = request.headers.get("content-type", "").startswith("application/json")
+        payload = json.loads(request.content) if request.content and is_json else None
         self.calls.append((request.method, path, payload))
         body = self.routes.get((request.method, path))
         if body is None:

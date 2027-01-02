@@ -53,6 +53,7 @@ opentelemetry-instrumentation-httpx = "^0.67b2"
 pyjwt = "^2.15.1"
 pwdlib = {extras = ["argon2"], version = "^0.4.2"}
 cryptography = "^51.0.1"
+pyyaml = "^6.0"
 
 [tool.poetry.extras]
 local-embeddings = ["sentence-transformers", "torch", "transformers"]
