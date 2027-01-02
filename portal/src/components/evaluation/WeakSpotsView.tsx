@@ -4,6 +4,9 @@ import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { AlertTriangle, ChevronDown, ChevronUp, Loader2 } from "lucide-react"
 import { evaluationApi } from "@/lib/api/evaluation"
+import { agentsApi } from "@/lib/api/agents"
+import { usePermissions } from "@/lib/hooks/usePermissions"
+import { ImprovementPanel } from "@/components/evaluation/ImprovementPanel"
 import type { WeakSpotCluster, WeakSpotItem } from "@/lib/types/evaluation"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -51,7 +54,16 @@ function ConversationItem({ item }: { item: WeakSpotItem }) {
   )
 }
 
-function ClusterCard({ cluster, index }: { cluster: WeakSpotCluster; index: number }) {
+function ClusterCard({
+  cluster,
+  index,
+  agentId,
+}: {
+  cluster: WeakSpotCluster
+  index: number
+  agentId: string
+}) {
+  const { hasPermission } = usePermissions()
   const [open, setOpen] = useState(index === 0)
 
   return (
@@ -90,6 +102,9 @@ function ClusterCard({ cluster, index }: { cluster: WeakSpotCluster; index: numb
               +{cluster.size - cluster.items.length} more in this cluster
             </p>
           )}
+          {agentId && hasPermission("agents:edit") && (
+            <ImprovementPanel agentId={agentId} cluster={cluster} />
+          )}
         </CardContent>
       )}
     </Card>
@@ -99,11 +114,17 @@ function ClusterCard({ cluster, index }: { cluster: WeakSpotCluster; index: numb
 export function WeakSpotsView() {
   const [days, setDays] = useState<number>(30)
   const [threshold, setThreshold] = useState<number>(3.0)
+  const [agentId, setAgentId] = useState<string>("")
+
+  const { data: agents = [] } = useQuery({
+    queryKey: ["agents"],
+    queryFn: () => agentsApi.list().then((r) => r.data),
+  })
 
   const { data, isLoading, error, refetch, isFetching } = useQuery({
-    queryKey: ["weak-spots", days, threshold],
+    queryKey: ["weak-spots", days, threshold, agentId],
     queryFn: () =>
-      evaluationApi.getWeakSpots({ days, threshold }).then((r) => r.data),
+      evaluationApi.getWeakSpots({ days, threshold, agent_id: agentId || undefined }).then((r) => r.data),
     staleTime: 60_000,
   })
 
@@ -139,6 +160,22 @@ export function WeakSpotsView() {
               </Button>
             ))}
           </div>
+        </div>
+        <div className="space-y-1">
+          <p className="text-sm font-medium">Agent</p>
+          <select
+            value={agentId}
+            onChange={(e) => setAgentId(e.target.value)}
+            className="h-9 rounded-md border bg-background px-2 text-sm"
+            aria-label="Agent"
+          >
+            <option value="">All agents</option>
+            {agents.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name}
+              </option>
+            ))}
+          </select>
         </div>
         <Button variant="outline" size="sm" onClick={() => void refetch()} disabled={isFetching}>
           {isFetching ? <Loader2 className="h-4 w-4 animate-spin" /> : "Refresh"}
@@ -187,9 +224,14 @@ export function WeakSpotsView() {
                   <span className="italic">— {data.note}</span>
                 )}
               </div>
+              {!agentId && (
+                <p className="text-xs text-muted-foreground">
+                  Pick an agent to get a suggested fix for a weak spot.
+                </p>
+              )}
               <div className="space-y-3">
                 {data.clusters.map((cluster, i) => (
-                  <ClusterCard key={cluster.cluster_id} cluster={cluster} index={i} />
+                  <ClusterCard key={cluster.cluster_id} cluster={cluster} index={i} agentId={agentId} />
                 ))}
               </div>
             </>
