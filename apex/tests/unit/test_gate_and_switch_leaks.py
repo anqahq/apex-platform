@@ -241,13 +241,13 @@ async def test_custom_role_grants_ignored_when_off_and_kept_when_on():
 
 @pytest.mark.asyncio
 async def test_custom_only_assignment_falls_back_to_membership_role_when_off():
-    svc = _role_service(False, [_role(["evaluation:delete"], False)])
+    svc = _role_service(False, [_role(["custom:marker"], False)])
     member = SimpleNamespace(role="org_admin")
     svc.session.execute = AsyncMock(
         return_value=MagicMock(scalar_one_or_none=MagicMock(return_value=member))
     )
     perms = await svc.resolve_permissions(uuid4(), uuid4())
-    assert "org:manage" in perms and "evaluation:delete" not in perms
+    assert "org:manage" in perms and "custom:marker" not in perms
 
 
 # ── schedules re-enabled ─────────────────────────────────────────────────────
