@@ -26,7 +26,7 @@ export function PendingInvitations() {
   })
 
   const accept = useMutation({
-    mutationFn: authApi.acceptInvitation,
+    mutationFn: (orgId: string) => authApi.acceptInvitation(orgId),
     onSuccess: async () => {
       const refreshed = await authApi.getCurrentUser()
       updateUser({ organizations: refreshed.organizations })
@@ -34,7 +34,7 @@ export function PendingInvitations() {
     },
   })
   const decline = useMutation({
-    mutationFn: authApi.declineInvitation,
+    mutationFn: (orgId: string) => authApi.declineInvitation(orgId),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: QUERY_KEY }),
   })
 

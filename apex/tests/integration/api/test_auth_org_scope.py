@@ -29,6 +29,16 @@ async def _two_org_user(client: AsyncClient):
     await register_and_login(client, u_email, PASSWORD, f"B-{sfx}")
     resp = await client.post("/api/v1/auth/invite", headers=_h(va), json={"email": u_email})
     assert resp.status_code == 201, resp.text
+    # The invite is pending: U must accept it (as the signed-in user) before A is a membership.
+    u_login = await client.post("/api/v1/auth/login", json={"email": u_email, "password": PASSWORD})
+    assert u_login.status_code == 200, u_login.text
+    u_token = u_login.json()["access_token"]
+    pending = (await client.get("/api/v1/auth/invitations", headers=_h(u_token))).json()
+    assert [p["org_name"] for p in pending] == [f"A-{sfx}"]
+    accepted = await client.post(
+        f"/api/v1/auth/invitations/{pending[0]['org_id']}/accept", headers=_h(u_token)
+    )
+    assert accepted.status_code == 200, accepted.text
 
     async with AsyncSessionLocal() as s:
         user = (await s.execute(select(User).where(User.email == u_email))).scalar_one()

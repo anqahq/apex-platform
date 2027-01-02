@@ -1,7 +1,6 @@
 """Consent-based invitations and force_sso, through the real AuthService and repositories."""
 
 import os
-import secrets
 from uuid import uuid4
 
 import fakeredis.aioredis as fakeredis
@@ -188,7 +187,6 @@ async def test_only_the_addressee_can_act_on_an_invitation(db):
 @pytest.mark.asyncio
 async def test_accepting_into_a_second_org_is_refused_for_an_sso_account(db):
     sso_org, other = await _org(db, "sso", sso=True), await _org(db, "other")
-    admin = await _user(db, other, prefix="adm")
     member = await _user(db, sso_org, prefix="m")
     service = _service(db)
     from apex.models.user import OrganizationMember
