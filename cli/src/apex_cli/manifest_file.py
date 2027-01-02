@@ -11,7 +11,7 @@ from apex_cli.client import ApexError
 from apex_cli.safe_yaml import UnsafeYamlError, load_untrusted
 
 MANIFEST_NAME = "apex.yaml"
-MAX_MANIFEST_BYTES = 64 * 1024
+MAX_MANIFEST_BYTES = 2 * 1024 * 1024  # the server's request body limit for apply
 
 
 def load_manifest(directory: Path) -> dict[str, Any]:
@@ -30,6 +30,8 @@ def load_manifest(directory: Path) -> dict[str, Any]:
         raise ApexError(f"{path}: nested too deeply") from None
     except UnicodeDecodeError as exc:
         raise ApexError(f"{path}: not valid UTF-8") from exc
+    except (ValueError, OverflowError):
+        raise ApexError(f"{path}: invalid value (number out of range or impossible date)") from None
     except yaml.YAMLError as exc:
         mark = getattr(exc, "problem_mark", None)
         where = f" at line {mark.line + 1}" if mark is not None else ""

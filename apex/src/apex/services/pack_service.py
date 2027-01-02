@@ -126,12 +126,9 @@ class PackService:
         for kb_id in created.values():
             try:
                 await self.knowledge.delete_knowledge_base(kb_id)
+                await session.commit()
             except NotFoundError:
                 pass  # never committed: the rollback already removed it
             except Exception:
                 await session.rollback()
                 logger.exception("Could not remove knowledge base %s after a failed pack install", kb_id)
-        try:
-            await session.commit()
-        except Exception:
-            logger.exception("Could not commit the cleanup of a failed pack install")

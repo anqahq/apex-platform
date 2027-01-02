@@ -102,6 +102,8 @@ def _read_manifest(root: Path) -> Manifest:
     except SchemaError as exc:
         detail = "; ".join(f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors())
         raise UnprocessableError(f"{MANIFEST_FILE} is invalid: {detail}") from exc
+    except (ValueError, OverflowError) as exc:  # an impossible date or an oversized number in the YAML
+        raise UnprocessableError(f"{MANIFEST_FILE} holds an invalid value (number out of range or impossible date).") from exc
 
 
 def _read_knowledge(root: Path) -> dict[str, list[PackFile]]:

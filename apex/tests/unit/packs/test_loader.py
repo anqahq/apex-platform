@@ -134,3 +134,10 @@ def test_oversize_manifest_is_422_without_parsing(tmp_path: Path):
 def test_oversize_manifest_in_a_zip_is_422():
     with pytest.raises(UnprocessableError, match="larger than"):
         load_zip_pack(make_zip({"apex.yaml": b"version: 1\n# " + b"x" * (64 * 1024)}))
+
+
+@pytest.mark.parametrize("value", ["2024-13-45", "9" * 5000])
+def test_impossible_date_or_huge_number_is_422(tmp_path: Path, value: str):
+    write(tmp_path, {"apex.yaml": f"version: 1\nagent: {{name: a, x: {value}}}\n".encode()})
+    with pytest.raises(UnprocessableError, match="invalid"):
+        load_pack(tmp_path)

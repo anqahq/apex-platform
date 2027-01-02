@@ -60,6 +60,9 @@ async def test_missing_packs_dir_lists_nothing(tmp_path: Path):
         ({"d": datetime.date(2024, 1, 1)}, "date"),
         ({"s": {1, 2}}, "set"),
         ({1: "x"}, "plain string"),
+        ({"f": float("nan")}, "NaN"),
+        ({"f": [float("inf")]}, "infinite"),
+        ({"s": "a\ud800b"}, "surrogate"),
     ],
 )
 def test_unstorable_values_are_named(value: dict, fragment: str):

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import stat
+import struct
 import zipfile
 from pathlib import Path
 
@@ -140,11 +141,26 @@ def test_many_entries_are_refused_from_the_directory_record_alone(tmp_path: Path
         extract_zip(data, tmp_path)
 
 
-def test_zip64_entry_count_is_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    data = _entries_zip(0xFFFF + 1)  # more than 65535 entries: the record holds the count in its ZIP64 form
+def _with_zip64_record(data: bytes, entries: int) -> bytes:
+    """`data` with a ZIP64 end record claiming `entries` inserted before its classic end record."""
+    eocd = data.rfind(b"PK\x05\x06")
+    record = struct.pack("<4sQHHIIQQQQ", b"PK\x06\x06", 44, 45, 45, 0, 0, entries, entries, 46 * entries, 0)
+    locator = struct.pack("<4sIQI", b"PK\x06\x07", 0, eocd, 1)
+    return data[:eocd] + record + locator + data[eocd:]
+
+
+def test_zip64_archives_are_refused_even_when_the_classic_record_looks_small(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    data = _with_zip64_record(_entries_zip(1), 400_000)  # classic record: 1 entry; zipfile would trust the ZIP64 one
+    monkeypatch.setattr(zipfile, "ZipFile", lambda *a, **k: (_ for _ in ()).throw(AssertionError("parsed")))
+    with pytest.raises(ValidationError, match="ZIP64"):
+        extract_zip(data, tmp_path)
+
+
+def test_a_real_zip64_archive_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    data = _entries_zip(0xFFFF + 1)  # more than 65535 entries: zipfile writes a ZIP64 end record
     assert b"PK\x06\x06" in data
     monkeypatch.setattr(zipfile, "ZipFile", lambda *a, **k: (_ for _ in ()).throw(AssertionError("parsed")))
-    with pytest.raises(PayloadTooLargeError):
+    with pytest.raises(ValidationError, match="ZIP64"):
         extract_zip(data, tmp_path)
 
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, replace
 from typing import Any, Literal
 from uuid import UUID, uuid4
@@ -54,17 +55,29 @@ def made_by_manifest(saved: Any) -> bool:
     return all(m.get("role") == "user" or m.get("reference") is True for m in saved.messages or [])
 
 
+def _bad_text(text: str, where: str) -> str | None:
+    if "\x00" in text:
+        return f"{where} contains a NUL character"
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return f"{where} contains a lone surrogate (not valid text)"
+    return None
+
+
 def unstorable(value: Any, where: str) -> str | None:
     """Where `value` holds what the database cannot store as JSON (a NUL in a string, a date, a set...), else None."""
     if isinstance(value, str):
-        return f"{where} contains a NUL character" if "\x00" in value else None
-    if value is None or isinstance(value, (bool, int, float)):
+        return _bad_text(value, where)
+    if isinstance(value, float):
+        return None if math.isfinite(value) else f"{where} is NaN or infinite"
+    if value is None or isinstance(value, (bool, int)):
         return None
     if isinstance(value, list):
         children = ((f"{where}[{i}]", v) for i, v in enumerate(value))
     elif isinstance(value, dict):
         children = ((f"{where}.{k}", v) for k, v in value.items())
-        if bad := next((k for k in value if not isinstance(k, str) or "\x00" in k), None):
+        if bad := next((k for k in value if not isinstance(k, str) or _bad_text(k, where)), None):
             return f"{where}: key {bad!r} must be a plain string"
     else:
         return f"{where} holds a {type(value).__name__}; only strings, numbers, booleans, lists and maps are allowed (quote it)"
