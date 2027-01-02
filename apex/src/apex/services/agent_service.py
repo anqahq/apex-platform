@@ -363,12 +363,19 @@ class AgentService:
             return None
         return await self.version_repo.get_version(agent_id, version_number)
 
-    async def _without_kb_tools(self, tool_ids: list) -> list:
-        """Tool ids minus the managed ``kb-rag-*`` tools; those follow ``knowledge_base_ids``."""
+    async def _without_kb_tools(self, organization_id: UUID, tool_ids: list) -> list:
+        """Tool ids minus the org's managed ``kb-rag-*`` tools (they follow ``knowledge_base_ids``);
+        foreign or unknown ids stay so validation still rejects them."""
         kept = []
         for tool_id in tool_ids:
             tool = await self.tool_repo.get(UUID(str(tool_id)))
-            if not (tool and tool.name.startswith("kb-rag-") and tool.knowledge_base_id):
+            managed = (
+                tool
+                and tool.organization_id == organization_id
+                and tool.name.startswith("kb-rag-")
+                and tool.knowledge_base_id
+            )
+            if not managed:
                 kept.append(tool_id)
         return kept
 
@@ -441,7 +448,7 @@ class AgentService:
         if draft.get("config") is None:
             draft = {k: v for k, v in draft.items() if k != "config"}
         full = {**await self._snapshot_config(live), **draft}
-        full["tool_ids"] = await self._without_kb_tools(full.get("tool_ids", []))
+        full["tool_ids"] = await self._without_kb_tools(organization_id, full.get("tool_ids", []))
         await self._validate_config(organization_id, full)
         agent = await self.agent_repo.update(agent_id, draft_config=full)
         return agent.draft_config if agent else None
