@@ -226,7 +226,7 @@ async def test_partial_draft_ship_keeps_unsent_config(client: AsyncClient):
     assert kb.status_code == 201, kb.text
     kb_id = kb.json()["id"]
     pii = {"input_action": "redact"}
-    resp = await client.patch(
+    resp = await client.put(
         f"/api/v1/agents/{org.agent_id}",
         headers=h,
         json={"pii_config": pii, "knowledge_base_ids": [kb_id], "max_iterations": 25},
