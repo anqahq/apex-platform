@@ -421,3 +421,23 @@ async def test_invite_still_adds_an_account_of_orgs_without_sso(db):
 
     assert result.invite_token is None
     assert await _members(db, user.id) == {org_a.id, org_b.id}
+
+
+@pytest.mark.asyncio
+async def test_attacker_sso_config_cannot_block_later_invites_of_a_non_sso_user(db):
+    org_plain, cfg_plain = await _org(db, "plain")
+    org_attacker, _ = await _org(db, "attacker")  # has an SSO config
+    org_third, cfg_third = await _org(db, "third")
+    await db.delete(cfg_plain)
+    await db.delete(cfg_third)
+    await db.commit()
+    admin_attacker = await _user(db, f"adm-{uuid4().hex[:6]}@example.com", org_attacker)
+    admin_third = await _user(db, f"adm3-{uuid4().hex[:6]}@example.com", org_third)
+    email = f"v-{uuid4().hex[:6]}@example.com"
+    victim = await _user(db, email, org_plain)
+    service = _service(db, fakeredis.FakeRedis())
+
+    await service.invite(admin_attacker, org_attacker.id, email, None)
+    await service.invite(admin_third, org_third.id, email, None)
+
+    assert await _members(db, victim.id) == {org_plain.id, org_attacker.id, org_third.id}

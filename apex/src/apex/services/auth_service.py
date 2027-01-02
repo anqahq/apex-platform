@@ -315,7 +315,8 @@ class AuthService:
         if existing:
             if await self.memberships.get_any(existing.id, org_id):
                 raise ValidationError("User is already a member of this organization")
-            if await self.sso_configs.any_for_orgs(await self.memberships.org_ids_any(existing.id)):
+            orgs = await self.memberships.org_ids_any(existing.id)
+            if len(orgs) == 1 and await self.sso_configs.any_for_orgs(orgs):
                 raise ValidationError("This account cannot be added to another organization")
             await self.memberships.add(
                 OrganizationMember(
