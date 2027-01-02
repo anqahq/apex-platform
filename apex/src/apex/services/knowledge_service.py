@@ -216,8 +216,10 @@ class KnowledgeService:
     async def list_knowledge_bases(self, organization_id: UUID) -> list["KnowledgeBase"]:
         return await self.kb_repo.get_by_organization(organization_id)
 
-    async def list_documents(self, knowledge_base_id: UUID) -> list["Document"]:
-        return await self.doc_repo.get_by_knowledge_base(knowledge_base_id)
+    async def list_documents(
+        self, knowledge_base_id: UUID, skip: int = 0, limit: int = 1000
+    ) -> list["Document"]:
+        return await self.doc_repo.get_by_knowledge_base(knowledge_base_id, skip, limit)
 
     async def search(
         self, knowledge_base_id: UUID, query: str, k: int
