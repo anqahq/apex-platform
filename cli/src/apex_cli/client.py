@@ -1,35 +1,75 @@
-"""HTTP access to the Apex API: one small client, errors as `ApexError`."""
+"""HTTP access to the Apex API: one small client, errors as `ApexError` that never carry the key."""
 
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Mapping
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
+
+MAX_BODY_CHARS = 500
+LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
+_KEY_RE = re.compile(r"[\x21-\x7e]+")
 
 
 class ApexError(Exception):
     """Anything the user can fix: bad configuration, a rejected request, a timeout."""
 
 
+def clean_api_key(raw: str) -> str:
+    key = raw.strip()
+    if not _KEY_RE.fullmatch(key):
+        raise ApexError("APEX_API_KEY must be printable ASCII without spaces or line breaks")
+    return key
+
+
+def check_url(url: str) -> str:
+    parts = urlsplit(url.strip())
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        raise ApexError("APEX_URL must be an http(s) URL such as https://apex.example.com")
+    if parts.scheme == "http" and parts.hostname not in LOCAL_HOSTS:
+        raise ApexError("APEX_URL must use https (http is only allowed for localhost)")
+    return url.strip().rstrip("/")
+
+
+def _truncate(text: str) -> str:
+    return text if len(text) <= MAX_BODY_CHARS else text[:MAX_BODY_CHARS] + "…"
+
+
 class ApexClient:
     def __init__(self, base_url: str, api_key: str, transport: httpx.BaseTransport | None = None):
+        self._key = clean_api_key(api_key)
         self._http = httpx.Client(
-            base_url=f"{base_url.rstrip('/')}/api/v1",
-            headers={"Authorization": f"Bearer {api_key}"},
+            base_url=f"{check_url(base_url)}/api/v1",
+            headers={"Authorization": f"Bearer {self._key}"},
             timeout=60.0,
+            follow_redirects=False,
             transport=transport,
         )
 
+    def _redact(self, text: str) -> str:
+        return text.replace(self._key, "***")
+
     def request(self, method: str, path: str, **kwargs: Any) -> Any:
+        where = f"{method} {path}"
         try:
             response = self._http.request(method, path, **kwargs)
+        except httpx.TimeoutException as exc:
+            raise ApexError(f"{where}: timed out") from exc
         except httpx.HTTPError as exc:
-            raise ApexError(f"{method} {path}: {exc}") from exc
-        if response.is_error:
-            raise ApexError(f"{method} {path}: {response.status_code} {_detail(response)}")
-        return response.json() if response.content else None
+            # the exception text can hold request headers; name the error type only
+            raise ApexError(f"{where}: request failed ({type(exc).__name__})") from exc
+        if not response.is_success:
+            raise ApexError(self._redact(f"{where}: {response.status_code} {_detail(response)}"))
+        if not response.content:
+            return None
+        try:
+            return response.json()
+        except ValueError as exc:
+            raise ApexError(f"{where}: the response is not JSON (is APEX_URL the Apex API?)") from exc
 
     def get(self, path: str, **params: Any) -> Any:
         return self.request("GET", path, params=params)
@@ -40,17 +80,18 @@ class ApexClient:
 
 def _detail(response: httpx.Response) -> str:
     try:
-        detail = response.json().get("detail", response.text)
-    except (ValueError, AttributeError):
-        return response.text
-    return detail if isinstance(detail, str) else str(detail)
+        payload = response.json()
+        detail = payload.get("detail", response.text) if isinstance(payload, dict) else response.text
+    except ValueError:
+        detail = response.text
+    return _truncate(detail if isinstance(detail, str) else str(detail))
 
 
 def client_from_env(
     environ: Mapping[str, str] | None = None, transport: httpx.BaseTransport | None = None
 ) -> ApexClient:
     env = os.environ if environ is None else environ
-    missing = [name for name in ("APEX_URL", "APEX_API_KEY") if not env.get(name)]
+    missing = [name for name in ("APEX_URL", "APEX_API_KEY") if not env.get(name, "").strip()]
     if missing:
         raise ApexError(f"set {' and '.join(missing)}")
     return ApexClient(env["APEX_URL"], env["APEX_API_KEY"], transport)

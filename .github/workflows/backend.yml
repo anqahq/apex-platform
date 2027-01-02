@@ -149,3 +149,9 @@ jobs:
       - run: ruff check .
       - run: mypy src
       - run: pytest -q
+      - name: The hashed lock installs and runs (what the GitHub Action uses)
+        run: |
+          python -m venv "$RUNNER_TEMP/lock-venv"
+          "$RUNNER_TEMP/lock-venv/bin/python" -m pip install --quiet --require-hashes -r requirements.lock
+          "$RUNNER_TEMP/lock-venv/bin/python" -m pip install --quiet --no-deps --no-build-isolation .
+          "$RUNNER_TEMP/lock-venv/bin/apex" --help

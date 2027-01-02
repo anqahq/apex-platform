@@ -17,8 +17,9 @@ checked twice. The CLI's check is the one that gates.
 ## CLI
 
 ```bash
-pip install ./cli            # from a checkout of this repository
-export APEX_URL=https://apex.example.com     # base URL, without /api/v1
+pip install --require-hashes -r cli/requirements.lock && pip install --no-deps --no-build-isolation ./cli
+                             # from a checkout of this repository (a venv is wise); plain `pip install ./cli` also works
+export APEX_URL=https://apex.example.com     # base URL, without /api/v1; https required (http only for localhost)
 export APEX_API_KEY=apex_...                 # an org API key (Settings, API keys)
 
 apex push [dir]              # default dir: .
@@ -29,6 +30,8 @@ apex export [AGENT] [--draft] [--judge NAME] [--output FILE]
 ```
 
 Exit codes: `0` pass, `1` a check failed, `2` error (configuration, rejected request, timeout).
+The CLI strips whitespace from the key, refuses keys with unusual characters, and never prints the key in
+an error. It does not follow redirects and does not follow symlinks in `knowledge/` or `apex.yaml`.
 The API key needs the scopes `agents:write`, `knowledge:write` and `evaluation:write` (or `*`).
 
 ## GitHub Action
@@ -45,6 +48,11 @@ on:
 permissions:
   contents: read
   pull-requests: write   # lets the action post its comment; without it the comment is skipped with a warning
+
+# One check at a time per agent: two pull requests share the agent's single draft (see below).
+concurrency:
+  group: apex-agent-helper
+  cancel-in-progress: false
 
 jobs:
   check:
@@ -66,18 +74,32 @@ Notes:
 
 - **`permissions: pull-requests: write`** is needed in the *caller's* workflow (or job). The action
   never asks for more; it uses the caller's `GITHUB_TOKEN` and no other secret of ours.
-- Pin the action to a full commit SHA, as for any third-party action.
+- Pin the action to a full commit SHA, as for any third-party action. It installs the CLI from its own
+  checkout with `--require-hashes` (`cli/requirements.lock`) into a private venv.
+- **Never use `pull_request_target` with a checkout of the pull request head** for this action: the
+  workflow would hand your API key to code from the pull request. Use `pull_request`.
+- The comment is posted by the token's own user and only a comment of that user carrying the action's
+  hidden marker is edited. If `push` or `test` errors (exit 2), the comment is updated to say "error".
+- **Agent answers appear in the PR comment and the job summary** (regressed items show the live and the
+  draft answer). On a public repository they are public: do not use it with private knowledge, or set
+  `comment: "false"` and keep the job log private.
 - Pull requests from forks get no secrets and a read-only token, so `push` cannot authenticate there.
   Run the workflow on `pull_request` for branches of the same repository.
 - The API key is a secret of your repository. Use a key of a dedicated user and scopes as above.
 
 ## Known limits
 
+- **One draft per agent.** Two pull requests that `push` to the same agent overwrite each other's draft,
+  and a check of one can run against the other's config. Serialise with a `concurrency:` group per agent
+  (example above), or give each pull request its own agent name. A new agent named in `apex.yaml` is
+  created live with the same config as its draft (the CLI says so), so its first check compares like with like.
 - **Knowledge sync changes the live knowledge base.** Only prompt and config changes are isolated in the
   draft; a document pushed from a pull request is live (and queues `live` runs of suites with
   `run_on_change`) before anyone merges. Draft knowledge is out of scope.
-- Only `.md` and `.txt` files are synced (others are skipped with a message). A file is re-uploaded when
-  its sha256 changes; files removed from the folder are not deleted from the knowledge base.
+- Only `.md` and `.txt` files are synced (others are skipped with a message). The CLI marks what it uploads
+  (`managed_by: apex-cli` and a sha256 in the document metadata); a file is re-uploaded when its hash
+  changes, and only marked documents are ever deleted. Documents added in the portal stay, files removed
+  from the folder are not deleted from the knowledge base, and a same-named portal document is not replaced.
 - Judge and model variance: one run per item, so a delta of a few tenths can be noise; read the per-item
   table in the comment before acting on a borderline failure.
 - A check costs (turns x items) agent calls plus judge calls, twice (live and draft), and counts against quota.

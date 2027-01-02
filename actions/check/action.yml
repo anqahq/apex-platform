@@ -12,7 +12,7 @@ inputs:
     description: Directory that holds apex.yaml (and knowledge/).
     default: "."
   suites:
-    description: Comma-separated suite names. Default, all suites in apex.yaml.
+    description: Suite names, separated by commas or new lines. Default, all suites in apex.yaml.
     default: ""
   max-drop:
     description: Largest allowed fall of the overall score (1-5 scale).
@@ -43,8 +43,16 @@ runs:
       shell: bash
       env:
         ACTION_PATH: ${{ github.action_path }}
-      run: python -m pip install --quiet "$ACTION_PATH/../../cli"
+      run: |
+        # Hashed dependencies into a private venv; the CLI itself from this checkout, without dependencies.
+        python -I -m venv "$RUNNER_TEMP/apex-venv"
+        "$RUNNER_TEMP/apex-venv/bin/python" -I -m pip install --quiet --require-hashes \
+          -r "$ACTION_PATH/../../cli/requirements.lock"
+        "$RUNNER_TEMP/apex-venv/bin/python" -I -m pip install --quiet --no-deps --no-build-isolation \
+          "$ACTION_PATH/../../cli"
+        echo "$RUNNER_TEMP/apex-venv/bin" >> "$GITHUB_PATH"
     - name: Push apex.yaml as a draft
+      id: push
       shell: bash
       env:
         APEX_URL: ${{ inputs.apex-url }}
@@ -65,12 +73,12 @@ runs:
         TIMEOUT: ${{ inputs.timeout }}
       run: |
         args=(--max-drop "$MAX_DROP" --timeout "$TIMEOUT" --markdown "$RUNNER_TEMP/apex-check.md")
-        [ -n "$MIN_SCORE" ] && args+=(--min-score "$MIN_SCORE")
-        [ -n "$MAX_REGRESSED" ] && args+=(--max-regressed-items "$MAX_REGRESSED")
-        IFS=',' read -ra names <<< "$SUITES"
+        if [ -n "$MIN_SCORE" ]; then args+=(--min-score "$MIN_SCORE"); fi
+        if [ -n "$MAX_REGRESSED" ]; then args+=(--max-regressed-items "$MAX_REGRESSED"); fi
+        mapfile -t names < <(printf '%s\n' "$SUITES" | tr ',' '\n')
         for name in "${names[@]}"; do
           name="${name#"${name%%[![:space:]]*}"}"; name="${name%"${name##*[![:space:]]}"}"
-          [ -n "$name" ] && args+=(--suite "$name")
+          if [ -n "$name" ]; then args+=(--suite "$name"); fi
         done
         code=0
         apex test "$DIRECTORY" "${args[@]}" || code=$?
@@ -83,20 +91,31 @@ runs:
         COMMENT: ${{ inputs.comment }}
         REPO: ${{ github.repository }}
         PR_NUMBER: ${{ github.event.pull_request.number }}
+        PUSH_OUTCOME: ${{ steps.push.outcome }}
+        TEST_EXIT: ${{ steps.test.outputs.exit-code }}
+        RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       run: |
-        [ -f "$RUNNER_TEMP/apex-check.md" ] || exit 0
-        cat "$RUNNER_TEMP/apex-check.md" >> "$GITHUB_STEP_SUMMARY"
-        [ "$COMMENT" = "true" ] && [ -n "$PR_NUMBER" ] || exit 0
         marker='<!-- apex-check -->'
+        body="$RUNNER_TEMP/apex-comment.md"
+        if [ "$PUSH_OUTCOME" = "success" ] && { [ "$TEST_EXIT" = "0" ] || [ "$TEST_EXIT" = "1" ]; } \
+           && [ -f "$RUNNER_TEMP/apex-check.md" ]; then
+          cp "$RUNNER_TEMP/apex-check.md" "$body"
+        else
+          printf '%s\n## Apex check: error\n\nThe check could not run. See the [job log](%s).\n' "$marker" "$RUN_URL" > "$body"
+        fi
+        cat "$body" >> "$GITHUB_STEP_SUMMARY"
+        if [ "$COMMENT" != "true" ] || [ -z "$PR_NUMBER" ]; then exit 0; fi
         comments="repos/$REPO/issues/$PR_NUMBER/comments"
+        # Only a comment of the token's own user is ever edited.
+        author=$(gh api user --jq .login 2>/dev/null || echo "github-actions[bot]")
         id=$(gh api --paginate "$comments" \
-          --jq "[.[] | select(.body | startswith(\"$marker\"))] | first | .id // empty" \
+          --jq "[.[] | select(.user.login == \"$author\" and (.body | startswith(\"$marker\")))] | first | .id // empty" \
           | head -n1) || id=""
         if [ -n "$id" ]; then
-          gh api --method PATCH "repos/$REPO/issues/comments/$id" -F "body=@$RUNNER_TEMP/apex-check.md" > /dev/null \
+          gh api --method PATCH "repos/$REPO/issues/comments/$id" -F "body=@$body" > /dev/null \
             || echo "::warning::could not update the PR comment (needs pull-requests: write)"
         else
-          gh api --method POST "$comments" -F "body=@$RUNNER_TEMP/apex-check.md" > /dev/null \
+          gh api --method POST "$comments" -F "body=@$body" > /dev/null \
             || echo "::warning::could not post the PR comment (needs pull-requests: write; fork PRs get a read-only token)"
         fi
     - name: Fail on regression

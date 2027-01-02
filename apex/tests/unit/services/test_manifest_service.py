@@ -65,6 +65,19 @@ async def test_ship_mode_writes_the_draft_then_ships_it():
 
 
 @pytest.mark.asyncio
+async def test_draft_mode_on_a_missing_agent_creates_it_and_stores_the_same_draft():
+    service, agents, _ = _service(None)
+    created = MagicMock(id=uuid4())
+    agents.create_agent.return_value = created
+    service._default_model_ref = AsyncMock(return_value=uuid4())
+
+    result = await service.apply(ORG, None, _manifest(), "draft")
+
+    agents.put_draft.assert_awaited_once_with(created.id, ORG, {"system_message": "new"})
+    assert result.created and result.draft and not result.shipped
+
+
+@pytest.mark.asyncio
 async def test_create_mode_refuses_an_existing_agent():
     service, agents, _ = _service(MagicMock(id=uuid4()))
     with pytest.raises(ConflictError):

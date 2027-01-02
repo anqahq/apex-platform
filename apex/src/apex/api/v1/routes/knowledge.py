@@ -6,6 +6,7 @@ from fastapi import (
     APIRouter,
     Depends,
     File,
+    Query,
     Form,
     Request,
     UploadFile,
@@ -179,9 +180,14 @@ async def delete_knowledge_base(
 
 
 @router.get("/knowledge-bases/{kb_id}/documents", response_model=list[DocumentResponse], dependencies=_view)
-async def list_documents(kb: OwnedKnowledgeBase, knowledge_service: KnowledgeServiceDep):
-    """List all documents for a knowledge base."""
-    documents = await knowledge_service.list_documents(kb.id)
+async def list_documents(
+    kb: OwnedKnowledgeBase,
+    knowledge_service: KnowledgeServiceDep,
+    skip: int = Query(0, ge=0),
+    limit: int = Query(1000, ge=1, le=1000),
+):
+    """List the documents (chunks) of a knowledge base, oldest first; page with skip and limit."""
+    documents = await knowledge_service.list_documents(kb.id, skip, limit)
     return [document_row_to_response(doc) for doc in documents]
 
 

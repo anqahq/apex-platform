@@ -32,3 +32,10 @@ def test_markdown_passed_has_no_regressed_table():
 def test_failed_check_status_is_error():
     out = render_table([(SUITE, {"status": "failed", "passed": None, "error": "boom", "regressed_items": []})])
     assert "ERROR" in out and "error: boom" in out
+
+
+def test_markdown_is_truncated_under_the_github_limit():
+    many = {**FAILED, "regressed_items": FAILED["regressed_items"] * 400}
+    out = render_markdown([(SUITE, {**many, "regressed_items": [
+        {**i, "new_answer": "x" * 160} for i in many["regressed_items"]]})])
+    assert len(out) < 65_536 and "Truncated" in out

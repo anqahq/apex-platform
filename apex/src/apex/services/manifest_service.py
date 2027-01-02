@@ -110,7 +110,10 @@ class ManifestService:
         if mode == "create" and existing is not None:
             raise ConflictError(f"Agent {manifest.agent.name!r} already exists; use mode draft or ship")
         if existing is None:
-            return await self._create_agent(org_id, user_id, manifest, config), True, False, False
+            created = await self._create_agent(org_id, user_id, manifest, config)
+            if mode == "draft":
+                await self.agents.put_draft(created.id, org_id, config)
+            return created, True, mode == "draft", False
         await self.agents.put_draft(existing.id, org_id, config)
         if mode == "draft":
             return existing, False, True, False

@@ -94,7 +94,7 @@ def test_run_checks_polls_until_done():
             return httpx.Response(200, json={"check_id": "c1"})
         return httpx.Response(200, json=next(states))
 
-    client = ApexClient("http://x", "k", httpx.MockTransport(handler))
+    client = ApexClient("https://x", "k", httpx.MockTransport(handler))
     sleeps: list[float] = []
     results = checks.run_checks(client, [{"id": "s1", "name": "faq"}], "draft", checks.Thresholds(), 60,
                                 poll_interval=1, sleep=sleeps.append)
@@ -107,7 +107,7 @@ def test_run_checks_times_out():
 
     from apex_cli.client import ApexClient, ApexError
 
-    client = ApexClient("http://x", "k", httpx.MockTransport(
+    client = ApexClient("https://x", "k", httpx.MockTransport(
         lambda r: httpx.Response(200, json={"check_id": "c1", "status": "running"})))
     ticks = iter(range(0, 1000, 100))
     with pytest.raises(ApexError, match="still running"):
@@ -134,3 +134,63 @@ def test_missing_env_exits_2(runner, tmp_path, monkeypatch):
     monkeypatch.delenv("APEX_API_KEY", raising=False)
     result = runner.invoke(app, ["push", str(project(tmp_path))])
     assert result.exit_code == 2 and "APEX_URL" in result.output
+
+
+def test_symlinked_knowledge_file_is_refused(api, runner, tmp_path):
+    secret = tmp_path / "outside.txt"
+    secret.write_text("APEX_API_KEY=hunter2")
+    root = tmp_path / "proj"
+    kb = root / "knowledge" / "handbook"
+    kb.mkdir(parents=True)
+    (kb / "env.md").symlink_to(secret)
+    project(root)
+    result = runner.invoke(app, ["push", str(root)])
+    assert result.exit_code == 2 and "symlink" in result.output
+    assert api.calls == [] and "hunter2" not in result.output
+
+
+def test_symlinked_kb_dir_and_knowledge_root_are_refused(api, runner, tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "a.md").write_text("x")
+    for layout in ("kb", "root"):
+        root = tmp_path / layout
+        (root / "knowledge").mkdir(parents=True)
+        if layout == "kb":
+            (root / "knowledge" / "linked").symlink_to(outside)
+        else:
+            (root / "knowledge").rmdir()
+            (root / "knowledge").symlink_to(outside)
+        project(root)
+        result = runner.invoke(app, ["push", str(root)])
+        assert result.exit_code == 2 and "symlink" in result.output
+    assert api.calls == []
+
+
+def test_symlinked_manifest_is_refused(api, runner, tmp_path):
+    real = tmp_path / "real.yaml"
+    real.write_text(MANIFEST)
+    root = tmp_path / "proj"
+    root.mkdir()
+    (root / "apex.yaml").symlink_to(real)
+    result = runner.invoke(app, ["push", str(root)])
+    assert result.exit_code == 2 and "symlink" in result.output
+
+
+def test_yaml_error_does_not_quote_the_file(api, runner, tmp_path):
+    (tmp_path / "apex.yaml").write_text("agent: {name: a\nsecret: hunter2: [\n")
+    result = runner.invoke(app, ["push", str(tmp_path)])
+    assert result.exit_code == 2 and "invalid YAML" in result.output and "hunter2" not in result.output
+
+
+def test_key_with_newline_exits_2_without_printing_it(runner, tmp_path, monkeypatch):
+    monkeypatch.setenv("APEX_URL", "https://apex.test")
+    monkeypatch.setenv("APEX_API_KEY", "apex_sekret key\n")
+    result = runner.invoke(app, ["push", str(project(tmp_path))])
+    assert result.exit_code == 2 and "sekret" not in result.output
+
+
+def test_push_tells_a_new_agent_was_created(api, runner, tmp_path):
+    api.on("POST", "/manifest/apply", {"agent_id": "a1", "created": True})
+    result = runner.invoke(app, ["push", str(project(tmp_path))])
+    assert result.exit_code == 0 and "created agent helper" in result.output

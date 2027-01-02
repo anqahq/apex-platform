@@ -7,6 +7,7 @@ from typing import Any
 from apex_cli.checks import all_passed, verdict
 
 COMMENT_MARKER = "<!-- apex-check -->"
+MAX_COMMENT_CHARS = 60_000  # GitHub rejects comments of 65,536 characters or more
 Result = tuple[dict[str, Any], dict[str, Any]]
 
 
@@ -80,4 +81,7 @@ def render_markdown(results: list[Result]) -> str:
     lines += ["| " + " | ".join(_summary_row(s, c)) + " |" for s, c in results]
     for suite, check in results:
         lines += ["", *_md_suite(suite, check)]
-    return "\n".join(lines) + "\n"
+    text = "\n".join(lines) + "\n"
+    if len(text) <= MAX_COMMENT_CHARS:
+        return text
+    return text[:MAX_COMMENT_CHARS].rsplit("\n", 1)[0] + "\n\n_Truncated: see the job log for the full table._\n"

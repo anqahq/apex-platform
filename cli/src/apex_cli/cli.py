@@ -13,7 +13,7 @@ import yaml
 from apex_cli import checks, knowledge, manifest_file, report
 from apex_cli.client import ApexClient, ApexError, client_from_env
 
-app = typer.Typer(no_args_is_help=True, help="Test and ship Apex agents from files.")
+app = typer.Typer(no_args_is_help=True, pretty_exceptions_show_locals=False, help="Test and ship Apex agents from files.")
 
 P = ParamSpec("P")
 R = TypeVar("R")
@@ -42,14 +42,19 @@ def push(directory: DirArg = Path(".")) -> None:
     """Sync knowledge/<kb>/ files, then apply apex.yaml as the agent's draft."""
     manifest = manifest_file.load_manifest(directory)
     client = make_client()
-    for path in knowledge.skipped_files(directory):
+    scan = knowledge.scan_knowledge_dir(directory)
+    for path in scan.skipped:
         typer.echo(f"skipped {path} (only .md and .txt are synced)", err=True)
-    for kb, plan in knowledge.sync_all(client, directory).items():
+    for kb, plan in knowledge.sync_all(client, scan.kbs).items():
         typer.echo(
             f"knowledge {kb}: {len(plan.upload)} uploaded, {len(plan.unchanged)} unchanged"
         )
     result = client.post("/manifest/apply", {"manifest": manifest, "mode": "draft"})
-    typer.echo(f"draft applied to agent {manifest_file.agent_name(manifest)} ({result['agent_id']})")
+    name = manifest_file.agent_name(manifest)
+    if result.get("created"):
+        typer.echo(f"created agent {name} ({result['agent_id']}): new agents go live at once; the draft holds the same config")
+    else:
+        typer.echo(f"updated the draft of {name} ({result['agent_id']}); live chats are unchanged until `apex ship`")
 
 
 @app.command()

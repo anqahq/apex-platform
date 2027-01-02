@@ -43,7 +43,7 @@ class FakeApi:
 def api(monkeypatch: pytest.MonkeyPatch) -> FakeApi:
     fake = FakeApi()
     monkeypatch.setattr(
-        cli, "make_client", lambda: ApexClient("http://apex.test", "apex_key", httpx.MockTransport(fake))
+        cli, "make_client", lambda: ApexClient("https://apex.test", "apex_key", httpx.MockTransport(fake))
     )
     return fake
 
