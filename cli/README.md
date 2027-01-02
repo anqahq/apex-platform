@@ -10,4 +10,5 @@ apex push [dir]      # knowledge/<kb>/ files + apex.yaml as the agent's draft
 apex test [dir]      # check the draft against live; exit 1 on regression
 apex ship [dir]      # ship the draft
 apex export [agent]  # write an agent as apex.yaml
+apex pack install <folder | git-url>   # install a pack (agent, documents, tests); a git URL is cloned locally
 ```

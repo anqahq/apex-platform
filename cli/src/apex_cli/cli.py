@@ -10,10 +10,13 @@ from typing import Annotated, Any, ParamSpec, TypeVar
 import typer
 import yaml
 
-from apex_cli import checks, knowledge, manifest_file, report
+from apex_cli import checks, knowledge, manifest_file, pack as pack_files, report
 from apex_cli.client import ApexClient, ApexError, client_from_env
 
 app = typer.Typer(no_args_is_help=True, pretty_exceptions_show_locals=False, help="Test and ship Apex agents from files.")
+
+pack_app = typer.Typer(no_args_is_help=True, help="Install ready-made packs (agent, documents, tests).")
+app.add_typer(pack_app, name="pack")
 
 P = ParamSpec("P")
 R = TypeVar("R")
@@ -121,3 +124,30 @@ def export(
         output.write_text(text, encoding="utf-8")
     else:
         typer.echo(text, nl=False)
+
+
+@pack_app.command("install")
+@_handle_errors
+def pack_install(
+    source: Annotated[str, typer.Argument(help="Pack folder, or a git URL (cloned locally, then uploaded)")],
+    path: Annotated[str, typer.Option(help="Folder inside a cloned repository")] = ".",
+) -> None:
+    """Zip a pack folder and install it: agent, knowledge bases, judge and test suites."""
+    client = make_client()
+    if pack_files.is_git_url(source):
+        with pack_files.clone(source) as repo:
+            data = pack_files.build_zip(_inside(repo, path))
+    else:
+        data = pack_files.build_zip(Path(source))
+    result = client.upload("/packs/install", "pack.zip", data, "application/zip")
+    typer.echo(
+        f"installed agent {result['agent_name']} ({result['agent_id']}) with {result['documents']} document(s); "
+        "run `apex test` to check it"
+    )
+
+
+def _inside(root: Path, sub: str) -> Path:
+    target = (root / sub).resolve()
+    if not target.is_relative_to(root.resolve()):
+        raise ApexError("--path must stay inside the repository")
+    return target
