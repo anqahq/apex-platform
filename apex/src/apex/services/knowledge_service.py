@@ -7,7 +7,7 @@ from collections.abc import Awaitable
 from typing import TYPE_CHECKING, Any, Callable, Optional
 from uuid import UUID, uuid5
 
-from apex.core.exceptions import NotFoundError
+from apex.core.exceptions import NotFoundError, ValidationError
 from apex.ml.rag.embeddings import EmbeddingServiceLike
 from apex.rag import Document as VectorDocument
 from apex.rag import split_document
@@ -276,6 +276,10 @@ class KnowledgeService:
         tool = await self.tool_repo.get(tool_id)
         if not tool or tool.knowledge_base_id != knowledge_base_id:
             raise NotFoundError("Tool not found")
+        if tool.tool_type == "api":
+            raise ValidationError(
+                "API tools are managed via /tools (tools:edit / tools:delete), not the knowledge base"
+            )
         return tool
 
     async def update_tool(
